@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshBuilder, ringSolid, fan, box } from './geometry.js';
 import * as T from './textures.js';
-import { concreteMaterial, groundShade, mesh } from './materials.js';
+import { concreteMaterial, groundShade, mesh, glowAtNight } from './materials.js';
 
 export function buildDrum(D, H, tex, roof) {
   const arc = { th0: Math.PI / 2 - D.half, th1: Math.PI / 2 + D.half, cx: D.u, cz: D.v };
@@ -110,13 +110,14 @@ export function buildDrum(D, H, tex, roof) {
 
   const paint = (c, o = {}) => concreteMaterial(tex, c, { paint: true, roughness: 0.78, ...o });
   const cg = T.curtainGlass();
-  const curtainMat = groundShade(new THREE.MeshStandardMaterial({ map: cg.map, roughnessMap: cg.rm, roughness: .92, envMapIntensity: .36 }));
+  // Lit from inside after dark: the curtains glow warm through the glass.
+  const curtainMat = glowAtNight(groundShade(new THREE.MeshStandardMaterial({ map: cg.map, roughnessMap: cg.rm, roughness: .92, envMapIntensity: .36, emissiveMap: cg.map, emissive: '#ffc58a' })), 1.6);
   const glazing = T.porchGlass();
   const shopMat = new THREE.MeshStandardMaterial({
     map: glazing, roughness: .38, envMapIntensity: .23,
     transparent: true, opacity: .53, depthWrite: false,
   });
-  const upperGlass = new THREE.MeshStandardMaterial({ map: glazing, roughness: .48, envMapIntensity: .19 });
+  const upperGlass = glowAtNight(new THREE.MeshStandardMaterial({ map: glazing, roughness: .48, envMapIntensity: .19, emissiveMap: glazing, emissive: '#ffd6a8' }), 1.4);
   const porcelain = paint('#f6f4ee', { bumpScale: .07 });
   porcelain.emissive.set('#635f58');
   const greyMat = new THREE.MeshStandardMaterial({ map: T.cladding(161), roughness: 1, metalness: 0 });

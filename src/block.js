@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BLOCK, COLLEGE_ENTRY, blockObb, blockToWorld, galleryObbs } from './site.js';
 import { MeshBuilder, cap, rect, box, footprint, loopWalls, loopBand } from './geometry.js';
-import { concreteMaterial, mesh } from './materials.js';
+import { concreteMaterial, mesh, NIGHT } from './materials.js';
 import { solarArray } from './ring.js';
 import { buildDrum } from './drum.js';
 import { entryDoors } from './entry.js';
@@ -53,7 +53,23 @@ function wingWindows(group, loop, B) {
       if(kind!=='orange') piece(0,h*.26,.085,w,.04,.045,'#939e9c');
     }
   }
-  const windows=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({roughness:.74}),parts.length);
+  const windowMat=new THREE.MeshStandardMaterial({roughness:.74});
+  // Dark panes are glass. After dark a seeded share of the rooms behind them glows.
+  windowMat.onBeforeCompile=(sh)=>{
+    sh.uniforms.uNight=NIGHT;
+    sh.vertexShader='varying float vRoom;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      vRoom = 0.;
+      #if defined(USE_INSTANCING) && defined(USE_INSTANCING_COLOR)
+        vec3 ip = instanceMatrix[3].xyz;
+        float h = fract(sin(dot(floor(ip * .5), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float glass = step(dot(instanceColor, vec3(.3, .59, .11)), .25);
+        vRoom = glass * step(.48, h) * (.55 + .45 * fract(h * 7.));
+      #endif`);
+    sh.fragmentShader='uniform float uNight;\nvarying float vRoom;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      totalEmissiveRadiance += mix(vec3(1., .84, .62), vec3(.86, .92, 1.), step(.75, vRoom)) * vRoom * uNight * 2.4;`);
+  };
+  windowMat.customProgramCacheKey=()=>'room-windows';
+  const windows=new THREE.InstancedMesh(new THREE.BoxGeometry(),windowMat,parts.length);
   parts.forEach(({m,color},i)=>{windows.setMatrixAt(i,m); windows.setColorAt(i,new THREE.Color(color));});
   windows.name='wing-window-surrounds';
   windows.castShadow=windows.receiveShadow=true;

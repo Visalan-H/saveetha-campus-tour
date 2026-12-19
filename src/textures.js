@@ -672,6 +672,7 @@ export function facade({
   lit = 0.08,
   size = 512,
   stain = 0.25,
+  nightLit = 0.45,
 } = {}) {
   const W = size;
   const H = size;
@@ -689,6 +690,12 @@ export function facade({
   const rctx = rm.getContext('2d');
   rctx.fillStyle = 'rgb(0,235,0)';
   rctx.fillRect(0, 0, W, H);
+  // Rooms lit after dark. A separate stream keeps the daytime map unchanged.
+  const em = canvas(W, H);
+  const ectx = em.getContext('2d');
+  ectx.fillStyle = '#000';
+  ectx.fillRect(0, 0, W, H);
+  const night = rng(seed + 977);
   const r = rng(seed + 1);
   const cw = W / cols;
   const ch = H / rows;
@@ -712,12 +719,27 @@ export function facade({
       ctx.fillRect(x0, y0, w, h);
       rctx.fillStyle = 'rgb(0,22,200)';
       rctx.fillRect(x0, y0, w, h);
+      const glow = night() < nightLit;
+      if (glow) {
+        // Tube lights read cool white, older fittings and curtains warm.
+        const warm = night() < 0.5;
+        const kk = 0.5 + night() * 0.5;
+        const eg = ectx.createLinearGradient(0, y0, 0, y1);
+        eg.addColorStop(0, rgb(warm ? [255, 206, 150] : [230, 240, 255], kk));
+        eg.addColorStop(1, rgb(warm ? [236, 160, 96] : [176, 198, 236], kk * 0.75));
+        ectx.fillStyle = eg;
+        ectx.fillRect(x0, y0, w, h);
+      }
       if (r() < blinds) {
         const drop = h * (0.2 + r() * 0.6);
         ctx.fillStyle = r() < 0.5 ? 'rgb(214,206,188)' : 'rgb(190,184,170)';
         ctx.fillRect(x0, y0, w, drop);
         rctx.fillStyle = 'rgb(0,140,60)';
         rctx.fillRect(x0, y0, w, drop);
+        if (glow) {
+          ectx.fillStyle = 'rgba(0,0,0,0.55)';
+          ectx.fillRect(x0, y0, w, drop);
+        }
       }
       ctx.fillStyle = rgb(frame);
       rctx.fillStyle = 'rgb(0,120,120)';
@@ -729,9 +751,11 @@ export function facade({
       ];
       for (let mm = 1; mm <= mullions; mm++) bars.push([x0 + (w * mm) / (mullions + 1) - frameW * 0.35, y0, frameW * 0.7, h]);
       if (transom) bars.push([x0, y0 + h * 0.3, w, frameW * 0.7]);
+      ectx.fillStyle = '#000';
       for (const [bx, by, bw, bh] of bars) {
         ctx.fillRect(bx, by, bw, bh);
         rctx.fillRect(bx, by, bw, bh);
+        ectx.fillRect(bx, by, bw, bh);
       }
       ctx.fillStyle = 'rgba(255,255,255,0.18)';
       ctx.fillRect(x0 - frameW, y1 + frameW / 2, w + frameW * 2, 3);
@@ -743,7 +767,7 @@ export function facade({
       }
     }
   }
-  return { map: tex(c), rm: tex(rm, { srgb: false }) };
+  return { map: tex(c), rm: tex(rm, { srgb: false }), em: tex(em), layout: { cols, rows } };
 }
 
 export function solarPanel() {

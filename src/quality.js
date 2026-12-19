@@ -1,7 +1,7 @@
 const TIERS = {
   low: { pixelRatio: 1, shadowMap: 1024, texture: 512, antialias: false, foliage: 0.45, grass: 900, aniso: 2, court: 0.35 },
   mid: { pixelRatio: 1.25, shadowMap: 2048, texture: 1024, antialias: true, foliage: 0.75, grass: 2200, aniso: 4, court: 0.65 },
-  high: { pixelRatio: 1.75, shadowMap: 2048, texture: 1024, antialias: true, foliage: 1, grass: 4000, aniso: 8, court: 1 },
+  high: { pixelRatio: 1.75, shadowMap: 4096, texture: 1024, antialias: true, foliage: 1, grass: 4000, aniso: 8, court: 1 },
 };
 
 // Courtyard detail. court is the share of leaf clumps and cards to build. Low halves canvas textures.

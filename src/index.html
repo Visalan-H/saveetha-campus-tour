@@ -228,6 +228,18 @@
   }
   @media(max-width:900px){.tag{left:18px;max-width:calc(100vw - 85px)}.tools{right:14px;top:18px}.views button{padding:12px 14px}body[data-mode="walk"] .views{bottom:24px}}
   @media(max-width:355px){.views button{padding:12px 9px}}
+  .looks{position:fixed;z-index:2;top:24px;right:84px;display:flex;gap:2px;padding:4px;border-radius:24px;background:#122e2bea;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 3px 14px #0b1e1a55}
+  body:not([data-mode="aerial"]) .looks{right:24px}
+  .looks button{display:flex;align-items:center;gap:7px;white-space:nowrap;border:0;border-radius:20px;padding:9px 14px;background:none;color:#e9f0ea;font:600 13px/1 var(--font);cursor:pointer;transition:background .2s,color .2s}
+  .looks button:hover{background:#ffffff1c}
+  .looks button[aria-pressed="true"]{background:var(--paper);color:var(--ink)}
+  .looks button:focus-visible{outline:3px solid var(--sun);outline-offset:1px}
+  .looks svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  body[data-mode="loading"] .looks,body[data-mode="intro"] .looks{opacity:0;pointer-events:none}
+  #fade{position:fixed;inset:0;z-index:3;background:#04070d;opacity:0;pointer-events:none;transition:opacity .28s ease}
+  #fade.on{opacity:1}
+  @media(max-width:900px){.looks{top:auto;right:auto;left:50%;transform:translateX(-50%);bottom:max(92px,calc(env(safe-area-inset-bottom) + 78px))}body:not([data-mode="aerial"]) .looks{right:auto}body[data-mode="walk"] .looks{bottom:auto;top:max(84px,calc(env(safe-area-inset-top) + 70px))}.looks button{padding:9px 11px}}
+  @media(max-width:420px){.looks span{display:none}.looks button{padding:10px 13px}}
   .destinations {
     position: fixed; z-index: 2; left: 3vw; top: max(98px, calc(env(safe-area-inset-top) + 83px));
     display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100vw - 92px);
@@ -462,6 +474,12 @@
   <div class="tools walker">
     <button id="drop-walker" type="button" aria-label="Drop the walker to start walking" aria-pressed="false" title="Drag or tap to walk" hidden><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="white" stroke="var(--ink)" stroke-width="1.3" stroke-linejoin="round"><circle cx="12" cy="4.8" r="3"/><path d="M8.6 9.2h6.8a1.6 1.6 0 0 1 1.6 1.6v5h-2.1v6.6h-2.3v-5.2h-1.2v5.2H9.1v-6.6H7v-5a1.6 1.6 0 0 1 1.6-1.6z"/></svg></button>
   </div>
+  <div class="looks" role="group" aria-label="Time of day">
+    <button type="button" data-look="day" aria-pressed="true" title="Day (L)"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Day</span></button>
+    <button type="button" data-look="golden" aria-pressed="false" title="Golden hour (L)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17a5 5 0 0 1 10 0M2 17h20M5 21h14M12 3v4M4.2 9.2l1.4 1.4M19.8 9.2l-1.4 1.4"/></svg><span>Golden hour</span></button>
+    <button type="button" data-look="night" aria-pressed="false" title="Night (L)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span>Night</span></button>
+  </div>
+  <div id="fade" aria-hidden="true"></div>
   <button id="walk" class="pill" type="button" hidden>Walk to entrance</button>
   <button id="pin-block" class="pill pin" type="button" hidden>Engineering College</button>
   <button id="pin-ring" class="pill pin" type="button" hidden>University</button>

@@ -347,6 +347,9 @@ export function buildVegetation(scene, tex, layout, q) {
   for (const mat of [frondMat, leafMat, flowerMat]) {
     mat.envMapIntensity = 0.5;
   }
+  // With multisampling, alpha to coverage softens cut-out leaf edges instead
+  // of the hard, shimmering fringe of a plain alpha test.
+  for (const mat of [frondMat, leafMat, flowerMat, grassMat]) mat.alphaToCoverage = q.antialias;
 
   const variants = 4;
   const palmVariants = [];
