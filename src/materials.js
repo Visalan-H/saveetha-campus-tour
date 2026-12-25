@@ -13,7 +13,7 @@ export function glowAtNight(mat, intensity, day = 0) {
 }
 
 // Finishes that only golden hour and night use. Day keeps its own values.
-const finishes = [];
+export const finishes = [];
 export function finishAfterDay(mat, props) {
   finishes.push({ mat, props, day: Object.fromEntries(Object.keys(props).map((k) => [k, mat[k]?.isColor ? mat[k].clone() : mat[k]])) });
 }
@@ -35,7 +35,7 @@ export function shadeAfterDay(mat, change) {
 
 // Some finishes carry a small constant emissive as stand-in bounce light.
 // It reads as a glow after dark, so those fade as night falls.
-const bounce = [];
+export const bounce = [];
 export function findBounceGlow(root) {
   const lit = new Set(nightGlow.map((g) => g.mat));
   const seen = new Set();
@@ -65,6 +65,8 @@ export function groundShade(mat, { reach = 2.6, floor = 0.6 } = {}) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
+    sh.uniforms.uGroundReach = { value: Number(reach.toFixed(3)) };
+    sh.uniforms.uGroundFloor = { value: Number(floor.toFixed(3)) };
     sh.vertexShader = 'varying float vGroundY;\n' + sh.vertexShader.replace(
       '#include <project_vertex>',
       `#include <project_vertex>
@@ -74,13 +76,13 @@ export function groundShade(mat, { reach = 2.6, floor = 0.6 } = {}) {
         vGroundY = (modelMatrix * vec4(transformed, 1.0)).y;
       #endif`,
     );
-    sh.fragmentShader = 'varying float vGroundY;\n' + sh.fragmentShader.replace(
+    sh.fragmentShader = 'uniform float uGroundReach, uGroundFloor;\nvarying float vGroundY;\n' + sh.fragmentShader.replace(
       'vec4 diffuseColor = vec4( diffuse, opacity );',
       `vec4 diffuseColor = vec4( diffuse, opacity );
-      diffuseColor.rgb *= mix(${floor.toFixed(3)}, 1.0, smoothstep(0.0, ${reach.toFixed(3)}, vGroundY));`,
+      diffuseColor.rgb *= mix(uGroundFloor, 1.0, smoothstep(0.0, uGroundReach, vGroundY));`,
     );
   };
-  mat.customProgramCacheKey = () => `ground${reach}${floor}`;
+  mat.customProgramCacheKey = () => 'ground';
   return mat;
 }
 

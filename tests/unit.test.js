@@ -17,7 +17,8 @@ import { buildCourtyards } from '../src/courtyard.js';
 import * as THREE from 'three';
 import { LOOKS } from '../src/looks.js';
 import { createLightPool, createHeadlight } from '../src/night.js';
-import { NIGHT, glowAtNight, finishAfterDay, shadeAfterDay, setNight } from '../src/materials.js';
+import { NIGHT, glowAtNight, finishAfterDay, shadeAfterDay, setNight, groundShade } from '../src/materials.js';
+import { weather } from '../src/weather.js';
 import { buildBenchPath, shadeNetGeometry, NET_RUNS, BENCH, PORCH_SEAT, BENCH_S, PLACEMENT_BANNER, ENTRANCE_BANNER, WORKSHOP_BANNER, FAR_BANNER } from '../src/bench-path.js';
 import { roadsideApproachGeometry } from '../src/landscape.js';
 import { GRATE_S, benchLane, CONCRETE_RING, RING_STACKS, INSPECTION_BOXES, HEAPS, WORKS_TAPE } from '../src/bench-works.js';
@@ -56,7 +57,7 @@ import { GREETINGS, clipsFor, lineSeconds, prepFor } from '../src/canteen-talk.j
 import { CLIP_SECONDS } from '../src/canteen-clips.js';
 import '../canteen-audio.js';
 import { POSTER, posterPlace, trunkSection } from '../src/tree-posters.js';
-import { alarmDistance, buildAnimals } from '../src/animals.js';
+import { alarmDistance, buildAnimals, placeSquirrels } from '../src/animals.js';
 import { ambienceAt, revsAt } from '../src/sounds.js';
 import { VEHICLES, createGarage, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
 import { MAP_PLACES, mapToWorld, nearestStand, placeLabels, worldToMap } from '../src/map.js';
@@ -74,6 +75,27 @@ import { hostelStepHeight, lowRoadZ, onSlopeFoot, PORCH_RAMP, PORCH_STEPS, SLOPE
 import { buildLakeRoad, plantLakeRoad } from '../src/lake-road.js';
 import { lakeRoadHeight } from '../src/terrain.js';
 import { LAKE_ROAD, LAKE_ROAD_LENGTH, lakeRoadPoint, onLakeRoad } from '../src/site.js';
+
+test('shared finish programs keep their own rounded material values', () => {
+  const compile = (material) => {
+    const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: 'vec4 diffuseColor = vec4( diffuse, opacity );\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>' };
+    material.onBeforeCompile(shader);
+    return shader;
+  };
+  const ground = [groundShade(new THREE.MeshStandardMaterial()), groundShade(new THREE.MeshStandardMaterial(), { reach: 1.4, floor: .72 })];
+  const groundShaders = ground.map(compile);
+  assert.equal(ground[0].customProgramCacheKey(), ground[1].customProgramCacheKey());
+  assert.equal(groundShaders[0].fragmentShader, groundShaders[1].fragmentShader);
+  assert.deepEqual(groundShaders.map((s) => [s.uniforms.uGroundReach.value, s.uniforms.uGroundFloor.value]), [[2.6, .6], [1.4, .72]]);
+
+  const finishes = [weather(new THREE.MeshStandardMaterial(), { boxes: [.4, .19, .2], dust: .5 }), weather(new THREE.MeshStandardMaterial(), { boxes: [.24, .46, .492], dust: 1 })];
+  const shaders = finishes.map(compile);
+  assert.equal(finishes[0].customProgramCacheKey(), finishes[1].customProgramCacheKey());
+  assert.equal(shaders[0].vertexShader, shaders[1].vertexShader);
+  assert.equal(shaders[0].fragmentShader, shaders[1].fragmentShader);
+  assert.deepEqual(shaders.map((s) => [s.uniforms.uBox.value.toArray(), s.uniforms.uDust.value]), [[[.4, .19, .2], .5], [[.24, .46, .492], 1]]);
+  assert.notEqual(finishes[0].customProgramCacheKey(), weather(new THREE.MeshStandardMaterial()).customProgramCacheKey());
+});
 
 test('SEC car mirrors and bumpers fit their collision boxes at both parking angles', () => {
   for (const hatch of [false, true]) {
@@ -2358,7 +2380,7 @@ test('pigeons ignore a stroll, scatter from a run or a horn, and land on open gr
   const layout = planSite(pickQuality({ override: 'low' })), camera = new PerspectiveCamera();
   assert.ok(alarmDistance(6.5) > alarmDistance(3.2));
   for (const horn of [false, true]) {
-    const world = openWorld(), animals = buildAnimals(world, layout.trees, pickQuality({ override: 'low' }));
+    const q = pickQuality({ override: 'low' }), world = openWorld(), animals = buildAnimals(world, q, placeSquirrels(world, layout.trees, q));
     assert.ok(animals.flocks.length >= 5 && animals.squirrels.length === 4 && animals.dogSpot);
     const flock = animals.flocks[0], { x, z } = flock.centre, visitor = { x: x + 14, z };
     camera.position.set(x, 2, z);
@@ -2379,7 +2401,7 @@ test('pigeons ignore a stroll, scatter from a run or a horn, and land on open gr
 });
 
 test('squirrels climb when someone comes near and return once it is quiet', () => {
-  const q = pickQuality({ override: 'low' }), animals = buildAnimals(openWorld(), planSite(q).trees, q), camera = new PerspectiveCamera();
+  const q = pickQuality({ override: 'low' }), world = openWorld(), animals = buildAnimals(world, q, placeSquirrels(world, planSite(q).trees, q)), camera = new PerspectiveCamera();
   const squirrel = animals.squirrels[0], visitor = { x: squirrel.feed.x + 9, z: squirrel.feed.z };
   camera.position.set(squirrel.feed.x, 2, squirrel.feed.z);
   for (let i = 0; i < 120; i++) { visitor.x -= 3 / 60; animals.update(1 / 60, camera, visitor); }
@@ -2520,6 +2542,20 @@ function seatedWalker(obbs, at, { thirdPerson = false, circles = [] } = {}) {
   w.update(0);
   return { w, camera, avatar };
 }
+test('a walker stops where the campus has not arrived, turns back, and goes on once it has', () => {
+  const { w } = seatedWalker([], { x: 0, z: 0 });
+  w.yaw = 0;
+  w.world.closed = (to, from) => to.z < -2 && to.z < from.z;
+  const walk = (key, seconds) => { w.held.add(key); for (let t = 0; t < seconds; t += 1 / 60) w.update(1 / 60); w.held.delete(key); };
+  walk('f', 120);
+  assert.ok(w.pos.z >= -2 && w.pos.z < -1.9, `stopped at ${w.pos.z}`);
+  assert.equal(w.wobbleTimer, 0);
+  walk('b', 1);
+  assert.ok(w.pos.z > 0, 'walks back');
+  delete w.world.closed;
+  walk('f', 3);
+  assert.ok(w.pos.z < -4, 'walks on');
+});
 test('a bench at a table is sat on facing the table, and T still turns outward', () => {
   const bench = { ...testBench, seat: { ...testBench.seat, table: true } };
   for (const thirdPerson of [false, true]) {
@@ -3416,6 +3452,15 @@ test('picking and labels follow the bent ground', () => {
 test('the hostel road is clear to walk and its walls stop the walker', () => {
   const scene = new THREE.Scene(), obbs = [], kerbs = [];
   buildHostelRoad(scene, { paint: {}, concrete: {} }, pickQuality({ override: 'low' }), obbs, kerbs);
+  const grainMaterials = ['hostel-road', 'hostel-road-screen'].map((name) => scene.getObjectByName(name).material);
+  const grainShaders = grainMaterials.map((material) => {
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <map_fragment>' };
+    material.onBeforeCompile(shader);
+    return shader;
+  });
+  assert.equal(grainMaterials[0].customProgramCacheKey(), grainMaterials[1].customProgramCacheKey());
+  assert.equal(grainShaders[0].fragmentShader, grainShaders[1].fragmentShader);
+  assert.deepEqual(grainShaders.map((s) => s.uniforms.uGrainContrast.value), [2, 2.4]);
   const world = { circles: [], boxes: [], obbs: [...obbs, ...CONTEXT.map(contextObb)], arcs: [], kerbs };
   const { from, to } = HOSTEL_ROAD, walker = hostelRoadPoint(from, 0), top = hostelRoadPoint(to, 0);
   move(walker, top.x - walker.x, top.z - walker.z, .35, world);

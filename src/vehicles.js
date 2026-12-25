@@ -40,7 +40,7 @@ export const VEHICLES = {
 };
 
 const HAND_REACH = 1.25;
-const parked = [];
+export const parked = [];
 
 // The collision box of a vehicle that stands at height `y` with its nose along
 // `heading`, where 0 is -Z.

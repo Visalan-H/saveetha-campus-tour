@@ -316,12 +316,14 @@ function buildFountain() {
   const drops = fountainDrops(surface);
   group.add(drops);
 
-  // Advance the water with the shared wind clock while the fountain is drawn.
-  water.onBeforeRender = () => {
-    const t = windTime.value;
-    ripples.offset.set(t * .02, t * .03);
-  };
+  rippleWater(water);
   return group;
+}
+
+// Advances the water with the shared wind clock while the fountain is drawn.
+export function rippleWater(water) {
+  const { offset } = water.material.normalMap;
+  water.onBeforeRender = () => offset.set(windTime.value * .02, windTime.value * .03);
 }
 
 // Letter outlines in centimetres from the foot of the first letter, traced from ALlQaSZVbis

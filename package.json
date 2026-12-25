@@ -6,9 +6,11 @@
   "scripts": {
     "build": "node build.mjs",
     "reports": "bun tools/reports/dev.mjs",
-    "test": "node --test tests/unit.test.js tests/vehicles.test.mjs tests/release.test.mjs tests/issue-claim.test.mjs tests/post-report.test.mjs tests/submit-report.test.mjs tests/contributors.test.mjs tools/reports/server.test.mjs",
+    "test": "node --test tests/save-campus.test.mjs tests/unit.test.js tests/vehicles.test.mjs tests/release.test.mjs tests/issue-claim.test.mjs tests/post-report.test.mjs tests/submit-report.test.mjs tests/contributors.test.mjs tools/reports/server.test.mjs tests/campus-files.test.mjs tests/campus-downloads.test.mjs",
+    "smoke:saved": "node tests/saved-campus.mjs",
     "smoke": "node tests/smoke.mjs",
-    "check:changed": "node tools/check-changed.mjs && node build.mjs --check && npm test"
+    "check:changed": "node tools/check-changed.mjs && node build.mjs --check && npm test",
+    "save-campus": "node tools/save-campus.mjs"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

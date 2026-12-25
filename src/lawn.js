@@ -61,7 +61,7 @@ function patch(blades) {
   return g;
 }
 
-let lawn = null;
+export let lawn = null;
 
 export function buildLawn(scene, grass, macro, macroSize, wind, q) {
   const size = SIZES[q.tier];
@@ -98,7 +98,7 @@ export function buildLawn(scene, grass, macro, macroSize, wind, q) {
   mesh.geometry.setAttribute('watered', watered);
   Object.assign(mesh, { name: 'lawn-blades', receiveShadow: true, frustumCulled: false, visible: false, count: 0 });
   scene.add(mesh);
-  lawn = { mesh, cells, reach: size.reach, eye, watered, seen: new Map(), at: null };
+  lawn = { grass, macro, macroSize, mesh, cells, reach: size.reach, eye, watered, seen: new Map(), at: null };
 }
 
 export function updateLawn(eye) {

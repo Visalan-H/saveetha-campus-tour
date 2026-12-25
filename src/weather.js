@@ -34,16 +34,18 @@ export function weather(mat, { boxes = false, dust = 1 } = {}) {
   mat.onBeforeCompile = (sh, r) => {
     prev?.call(mat, sh, r);
     sh.uniforms.uGrain = { value: weatherNoise() };
-    sh.vertexShader = `varying vec3 vStands;\n${boxes ? 'varying vec3 vBox, vBoxSize;\n' : ''}` + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    sh.uniforms.uDust = { value: Number(dust.toFixed(2)) };
+    if (boxes) sh.uniforms.uBox = { value: new THREE.Vector3(...boxes.map((n) => Number(n.toFixed(3)))) };
+    sh.vertexShader = `varying vec3 vStands;\n${boxes ? 'uniform vec3 uBox;\nvarying vec3 vBox, vBoxSize;\n' : ''}` + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       mat4 stands = modelMatrix;
       #ifdef USE_INSTANCING
         stands = modelMatrix * instanceMatrix;
       #endif
       vStands = (stands * vec4(transformed, 1.)).xyz;
       ${boxes ? `
-      vBoxSize = vec3(length(stands[0].xyz), length(stands[1].xyz), length(stands[2].xyz)) * BOX;
-      vBox = position / BOX * vBoxSize;` : ''}`).replaceAll('BOX', boxes ? `vec3(${boxes.map((n) => n.toFixed(3)).join(', ')})` : '');
-    sh.fragmentShader = `uniform sampler2D uGrain;\nvarying vec3 vStands;\n${boxes ? 'varying vec3 vBox, vBoxSize;\n' : ''}` + sh.fragmentShader
+      vBoxSize = vec3(length(stands[0].xyz), length(stands[1].xyz), length(stands[2].xyz)) * uBox;
+      vBox = position / uBox * vBoxSize;` : ''}`);
+    sh.fragmentShader = `uniform sampler2D uGrain;\nuniform float uDust;\nvarying vec3 vStands;\n${boxes ? 'varying vec3 vBox, vBoxSize;\n' : ''}` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 faces = inverseTransformDirection(normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), viewMatrix);
         float upright = 1. - smoothstep(.35, .75, abs(faces.y));
@@ -54,7 +56,7 @@ export function weather(mat, { boxes = false, dust = 1 } = {}) {
         float runs = texture2D(uGrain, vec2(laid.x * .34, laid.y * .028)).g * upright;
         diffuseColor.rgb *= mix(.8, 1.1, patchy) * mix(.93, 1.07, specks) * (1. - .2 * smoothstep(.55, .85, runs));
         // Wind lays soil on level tops, and rain splashes it up the lowest half metre.
-        float soiled = ${dust.toFixed(2)} * (upright * .5 * exp(-max(vStands.y, 0.) * 5.) + (1. - upright) * step(0., faces.y) * .2) * smoothstep(.15, .8, patchy * .6 + specks * .4);
+        float soiled = uDust * (upright * .5 * exp(-max(vStands.y, 0.) * 5.) + (1. - upright) * step(0., faces.y) * .2) * smoothstep(.15, .8, patchy * .6 + specks * .4);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.33, .25, .17), soiled);
         ${boxes ? `
         if (min(vBoxSize.x, min(vBoxSize.y, vBoxSize.z)) > .1) {
@@ -78,7 +80,7 @@ export function weather(mat, { boxes = false, dust = 1 } = {}) {
         }
         #endif`);
   };
-  mat.customProgramCacheKey = () => `weather${boxes || ''}${dust}${prevKey}`;
+  mat.customProgramCacheKey = () => `weather${Boolean(boxes)}${prevKey}`;
   mat.userData.weathered = true;
   mat.needsUpdate = true;
   return mat;

@@ -3,28 +3,21 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { campusRenderer } from './contact-shadows.js';
 import { setupDaylight, capturePorch } from './daylight.js';
 import { loadSurfacePhotos, applySurfacePhotos, photoSky } from './surface-photos.js';
-import { LOOKS, LOOK_KEYS, applyLook, photographDay } from './looks.js';
+import { LOOKS, LOOK_KEYS, applyLook, photographDay, restoreDay } from './looks.js';
 import { buildNightSky, interiorBulbs, createLightPool, createHeadlight } from './night.js';
-import { settleFinishes, findBounceGlow } from './materials.js';
-import * as T from './textures.js';
 import { buildSolai } from './solai.js';
-import { buildRing } from './ring.js';
-import { buildBlock } from './block.js';
-import { buildAhs } from './ahs.js';
 import { captureParking } from './buses.js';
-import { buildLandscape } from './landscape.js';
-import { plantLakeRoad } from './lake-road.js';
 import { diningPoint } from './food-sites.js';
-import { buildFoodCourts } from './food-courts.js';
-import { buildCampusFeatures } from './campus-features.js';
-import { buildTemple, buildEntranceArch } from './temple.js';
-import { buildVegetation, foliageDisturb } from './vegetation.js';
+import { buildCampus } from './campus.js';
+import { EDGE, fetchCampus, liveFiles, openCampus } from './campus-open.js';
+import { captureCampus } from './campus-capture.js';
+import { breathe, compileAhead, idle, uploadAhead } from './warm-up.js';
+import { foliageDisturb } from './vegetation.js';
 import { windTime } from './wind.js';
 import { updateLawn } from './lawn.js';
 import { smoothShadows } from './soft-shadow.js';
 import { updateNearby, vehicleReach } from './nearby.js';
 import { windowDepth } from './window-depth.js';
-import { weatherAll } from './weather.js';
 import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
 import { createWalkerAvatar } from './avatar.js';
@@ -40,9 +33,9 @@ import { TOUR_STOPS, createGuidedTour } from './guided-tour.js';
 import { benchLane } from './bench-works.js';
 import { canStand } from './stand.js';
 import { pickQuality, FrameGovernor } from './quality.js';
-import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, planSite, blockToWorld, worldToBlock, interiorAt, ROADS, SIDE_ROAD, onRoadsideApproach, WALK, walkPoint, pavingRise, SPRINKLERS } from './site.js';
+import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, blockToWorld, worldToBlock, interiorAt, ROADS, SIDE_ROAD, WALK, walkPoint, pavingRise } from './site.js';
 import { move, resolve } from './collision.js';
-import { bendGround, drapeScene, hitOnGround, projectOnGround } from './terrain.js';
+import { bendGround, hitOnGround, projectOnGround } from './terrain.js';
 import { VIEWS, OBSTACLES, clampCamera, keepTargetInside, viewFov } from './views.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,9 +61,24 @@ const q = pickQuality({
 });
 status.quality = q.tier;
 
+// The build sets both. A page opened from disk builds its own campus.
+const stamp = CAMPUS_STAMPS[q.tier], saving = params.has('save');
+const saved = (SAVE_CAMPUS && saving) || location.protocol === 'file:' || params.get('saved') === '0' || params.get('photos') === '0' ? null : fetchCampus(q.tier, stamp, ['localhost', '127.0.0.1'].includes(location.hostname) ? undefined : liveFiles(q.tier, stamp));
+
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
-function boot() {
+// Starts over without the saved files. The page then builds its own campus.
+let startingOver = false;
+function buildInstead() {
+  if (startingOver) return;
+  startingOver = true;
+  const again = new URL(location.href);
+  again.searchParams.set('saved', '0');
+  location.replace(again);
+}
+
+async function boot() {
+  const pack = await saved;
   vehicleReach.value = q.vehicles;
   windowDepth.value = q.tier !== 'low';
   const canvas = $('scene');
@@ -87,7 +95,7 @@ function boot() {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.5, 4200);
-  const { sun, sunDir, sky, fill } = setupDaylight(renderer, scene);
+  const { sun, sunDir, sky, fill } = setupDaylight(renderer, scene, { probe: !pack });
   const nightSky = buildNightSky();
   scene.add(nightSky);
   sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
@@ -123,64 +131,9 @@ function boot() {
 
   const detail = q.tier === 'high' && !mobile && renderer.extensions.has('EXT_color_buffer_float');
   const renderCampus = campusRenderer(renderer, scene, camera, detail);
-  const S = q.texture;
-  const tex = {
-    concrete: T.concrete(S, aniso),
-    paint: T.concrete(S, aniso, 17, { base: [252, 250, 244], dirt: 0.35 }),
-    weathered: T.concrete(S, aniso, 23, { base: [200, 197, 188], dirt: 1.8 }),
-    paving: T.paving(S, aniso),
-    courtPavers: T.canvasTexture(T.interlockingPavers()),
-    grass: T.grass(512, aniso),
-    road: T.road(aniso),
-    glass: T.glass(),
-    frond: T.palmFrond(),
-    leaves: T.leafCluster(71, false),
-    flowers: T.leafCluster(72, true),
-    creeper: T.leafCluster(71, false, true),
-    palmBark: T.palmBark(),
-    royalBark: T.royalBark(),
-    treeBark: T.treeBark(),
-    blob: T.blob(),
-  };
-
-  for (const surface of [tex.grass, tex.paving.map, tex.paving.bump]) {
-    surface.wrapS = surface.wrapT = THREE.RepeatWrapping;
-    surface.anisotropy = aniso;
-  }
-  const campusStart = scene.children.length;
-  const ring = buildRing(tex);
-  scene.add(ring.group);
-  const block = buildBlock(tex, q);
-  scene.add(block.group);
-  scene.add(block.interior);
-  const ahs = buildAhs(scene, tex);
-  const land = buildLandscape(scene, tex, q);
-  const food = buildFoodCourts(scene, tex);
-  const features = buildCampusFeatures(tex, q);
-  scene.add(features.group);
-  const temple = buildTemple(tex), arch = buildEntranceArch(tex);
-  scene.add(temple.group, arch.group);
-  const layout = planSite(q);
-  // Keep the seeded planting lists intact while clearing the new road surface.
-  for (const kind of ['palms', 'trees', 'shrubs', 'flowers', 'grass']) {
-    layout[kind] = layout[kind].map(p => onRoadsideApproach(p.x, p.z) ? { ...p, hidden: true } : p);
-  }
-  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z));
-  layout.trees.push(...food.trees);
-  plantLakeRoad(layout);
-  const vegetation = buildVegetation(scene, tex, layout, q);
-  drapeScene(scene);
-  settleFinishes(scene);
-  findBounceGlow(scene);
-  if (q.tier !== 'low') {
-    block.interior.removeFromParent();
-    weatherAll(scene);
-    scene.add(block.interior);
-  }
+  const opened = pack && openCampus(pack, { scene, renderer, q, aniso });
+  const { group: campus, world, interior, leafBurst, ...built } = opened ?? buildCampus(scene, q, aniso);
   // The indoor food hall has photo references but no verified map position.
-  const campus = new THREE.Group();
-  campus.add(...scene.children.slice(campusStart));
-  scene.add(campus);
   let indoorHall;
   let relight = null;
   function selectSpace(key) {
@@ -198,19 +151,9 @@ function boot() {
     renderer.shadowMap.needsUpdate = true;
   }
 
-  const world = {
-    rotors: food.turnstiles,
-    circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles],
-    boxes: [...land.colliders.boxes, ...food.boxes],
-    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...features.colliders.obbs, ...temple.obbs, ...arch.obbs],
-    arcs: [...ring.colliders.arcs, ...block.colliders.arcs, ...features.colliders.arcs, ...ahs.arcs],
-    polygons: [...(land.colliders.polygons || [])],
-    kerbs: [...(land.colliders.kerbs || [])],
-    foliage: vegetation.foliage,
-    sprinklers: SPRINKLERS,
-    bound: BOUND,
-  };
-  const animals = buildAnimals(world, layout.trees, q, vegetation.meshes.filter((m) => m.material.map === tex.treeBark));
+  // The dog blocks its own spot. A saved campus must leave that spot free for it.
+  const fixedCircles = [...world.circles];
+  const animals = buildAnimals(world, q, built.squirrels);
   const bicycle = createBicycle();
   campus.add(animals.group, bicycle.group);
   const garage = createGarage(campus, { onChange: () => { renderer.shadowMap.needsUpdate = true; } });
@@ -218,13 +161,20 @@ function boot() {
   // Real lights cost every pixel, so phones keep only the glow.
   const pool = createLightPool(scene, q.tier === 'high' ? 12 : q.tier === 'mid' ? 6 : 0);
   const headlight = createHeadlight(campus);
-  const lookCtx = { headlight, renderer, scene, sun, sunDir, sky, nightSky, fill, photo: renderCampus, pool, anchors: [...land.lamps, ...interiorBulbs()] };
+  const lookCtx = { headlight, renderer, scene, sun, sunDir, sky, nightSky, fill, photo: renderCampus, pool, anchors: [...built.lamps, ...interiorBulbs()] };
   let savedLook = null;
   try { savedLook = localStorage.getItem('campus-look'); } catch { /* storage blocked */ }
   let look = LOOKS[params.get('look')] ? params.get('look') : LOOKS[savedLook] ? savedLook : 'day';
-  if (look !== 'day' && params.get('focus') !== 'solai') applyLook(look, lookCtx);
+  if (opened) {
+    lookCtx.dome = photoSky(opened.sky);
+    scene.add(lookCtx.dome);
+    restoreDay(opened.day, lookCtx);
+  }
+  if (params.get('focus') === 'solai') {
+    if (opened) applyLook('day', lookCtx);
+  } else if (opened || look !== 'day') applyLook(look, lookCtx);
   status.colliders = world.circles.length + world.boxes.length + world.obbs.length + world.arcs.length + world.polygons.length;
-  status.beams = ring.beams;
+  status.beams = built.beams;
 
   const orbit = new OrbitControls(camera, canvas);
   // OrbitControls sets an inline cursor that overrides both pan and mouse look.
@@ -365,7 +315,7 @@ function boot() {
     onDizzy: updateDizzyOverlay,
     onSeatChange: syncSeatUi,
     onFoliage: (evt) => {
-      if (evt.type === 'burst') vegetation.leafBurst.burst(evt.x, evt.y, evt.z, evt);
+      if (evt.type === 'burst') leafBurst.burst(evt.x, evt.y, evt.z, evt);
       else if (evt.type === 'rustle') foliageDisturb.value.set(evt.x, evt.intensity, evt.z, 0);
     },
   });
@@ -489,8 +439,68 @@ function boot() {
     hint.timer = setTimeout(() => hint.classList.remove('show'), ms);
   };
 
+  // Parts of a saved campus can still be on their way. A move to such a place waits
+  // for them. A walker who gets there first stops at the edge. Returns true when it waits.
+  let goal = null, afterwards = null, told = -Infinity;
+  const offline = () => navigator.onLine === false;
+  const tellWaiting = (ms = 60000) => showHint(offline() ? 'No internet. This place loads when you are back online.' : 'Loading this place. One moment.', ms);
+  for (const change of ['online', 'offline']) window.addEventListener(change, () => { if (goal) tellWaiting(); });
+  // Starting over needs a network, so without one the loaded parts stay.
+  const giveUp = (spot, reach) => { if (opened.lost(spot, reach) && !offline()) buildInstead(); };
+  if (opened) world.closed = (to, from) => {
+    if (!opened.closed(to, from)) return false;
+    giveUp(to, EDGE);
+    if (performance.now() - told > 2000) {
+      told = performance.now();
+      tellWaiting(3000);
+    }
+    return true;
+  };
+  function letGo() {
+    if (goal) hint.classList.remove('show');
+    goal = afterwards = null;
+  }
+  function hold(spot, go) {
+    letGo();
+    if (!opened || opened.has(spot, 45)) return false;
+    giveUp(spot, 45);
+    goal = { x: spot.x, z: spot.z };
+    afterwards = go;
+    tellWaiting();
+    return true;
+  }
+  function stillArriving() {
+    if (!opened) return false;
+    if (afterwards && opened.has(goal, 45)) {
+      const go = afterwards;
+      letGo();
+      go();
+    }
+    const afoot = (mode === 'walk' || mode === 'tour') && view !== 'solai';
+    // The edge keeps walkers out, so only one who starts inside such a place waits.
+    const [spot, reach] = mode === 'walk' ? [walk.pos, EDGE - 7] : [camera.position, EDGE];
+    if (!afoot || opened.has(spot, reach)) {
+      if (!afterwards) letGo();
+      else giveUp(goal, 45);
+      return false;
+    }
+    giveUp(spot, reach);
+    if (!goal) tellWaiting();
+    if (!afterwards) goal = { x: spot.x, z: spot.z };
+    return true;
+  }
+
   const dropWalker = createDropWalker({ canvas, camera, scene, world, badge: $('drop-walker'), orbit, hint: showHint, onDrop: dropAt, onKeyboard: dropByKeyboard,
     onStart: () => { glide = null; tap = null; lastTap = null; } });
+
+  function jumpTo(spot) {
+    const { yaw } = walk, eye = floorAt(spot.x, spot.z) + 1.65;
+    walk.disable();
+    dropped = true;
+    placeWalker({ pos: new THREE.Vector3(spot.x, eye, spot.z), look: new THREE.Vector3(spot.x - Math.sin(yaw), eye, spot.z - Math.cos(yaw)) });
+    dropped = false;
+    return true;
+  }
 
   const campusMap = createCampusMap({
     button: $('map-near'),
@@ -498,14 +508,7 @@ function boot() {
     onJump: ({ x, z }) => {
       const spot = nearestStand(x, z, (px, pz) => canStand(px, pz, floorAt(px, pz), world));
       if (!spot || mode !== 'walk') return false;
-      const yaw = walk.yaw;
-      walk.disable();
-      const eye = floorAt(spot.x, spot.z) + 1.65;
-      const pos = new THREE.Vector3(spot.x, eye, spot.z);
-      dropped = true;
-      placeWalker({ pos, look: new THREE.Vector3(spot.x - Math.sin(yaw), eye, spot.z - Math.cos(yaw)) });
-      dropped = false;
-      return true;
+      return hold(spot, () => jumpTo(spot)) || jumpTo(spot);
     },
     onMiss: () => showHint('No open ground near there. Tap a road, path or lawn.', 3500),
   });
@@ -546,6 +549,8 @@ function boot() {
   $('tour-start').addEventListener('click', startTour);
 
   const setMode = (m) => {
+    // Any other move replaces the one that was waiting.
+    letGo();
     mode = m;
     tour.inert = m !== 'aerial' && m !== 'walk';
     if (view==='solai') {
@@ -570,7 +575,7 @@ function boot() {
     closeMoves();
     sounds.setActive(m === 'walk' || m === 'tour');
     orbit.enabled = m === 'aerial';
-    block.interior.visible = m === 'walk' || m === 'flying' || m === 'tour';
+    interior.visible = m === 'walk' || m === 'flying' || m === 'tour';
     places.value = ['ring','both','block','free'].includes(view) ? '' : view;
     places.disabled = m!=='aerial' && m!=='walk';
     walkBtn.textContent = ['ring','block'].includes(view) ? 'Walk to entrance' : 'Walk here';
@@ -635,6 +640,7 @@ function boot() {
     if (!VIEWS[key] || mode === 'flying' || mode === 'intro' || mode === 'tour') return;
     if (explorer.matches(':popover-open')) explorer.hidePopover();
     if (mode === 'aerial' && key === view) { resetView(); return; }
+    if (key !== 'free' && key !== 'solai' && hold(VIEWS[key].walkFirst ? spawnFor(key).pos : v3(VIEWS[key].target), () => goToView(key))) return;
     if (mode === 'aerial') lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     if (key === 'free' && mode === 'aerial' && view !== 'solai') {
       // Free roam starts from where the camera already is.
@@ -681,9 +687,10 @@ function boot() {
 
   function enterWalk() {
     if (mode !== 'aerial') return;
+    const s = spawnFor(walkStops[view] ? view : 'block');
+    if (view !== 'solai' && hold(s.pos, enterWalk)) return;
     lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     setMode('flying');
-    const s = spawnFor(walkStops[view] ? view : 'block');
     if (VIEWS[view].walkFirst) {
       placeWalker(s);
       return;
@@ -706,7 +713,7 @@ function boot() {
   }
 
   function dropAt({ x, z }) {
-    if (mode !== 'aerial') return;
+    if (mode !== 'aerial' || hold({ x, z }, () => dropAt({ x, z }))) return;
     lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     const direction = new THREE.Vector3();
     camera.getWorldDirection(direction);
@@ -853,7 +860,7 @@ function boot() {
     if (params.get('tour') === '1') { flight = null; if (mode === 'aerial') startTour(); }
   };
   const home = aerialPose(view);
-  if (VIEWS[view].walkFirst || view==='solai' || reduceMotion || params.get('report') === '1' || params.get('intro') === '0' || params.get('mode') === 'walk') {
+  if (VIEWS[view].walkFirst || view==='solai' || opened || reduceMotion || params.get('report') === '1' || params.get('intro') === '0' || params.get('mode') === 'walk') {
     camera.position.copy(home.pos);
     camera.quaternion.copy(lookQuat(home.pos, home.target));
     introDone();
@@ -869,21 +876,27 @@ function boot() {
     if (!detail) return;
     const visible = campus.visible;
     campus.visible = true;
-    capturePorch(renderer, scene, block.group, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
+    capturePorch(renderer, scene, built.porch, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
     captureParking(renderer, scene, campus);
     campus.visible = visible;
     renderer.shadowMap.needsUpdate = true;
   };
-  reflect();
+  // Saved files hold the reflections of the day.
+  if (!opened) reflect();
 
   // Queue every shader before the first draw so the browser compiles them
   // together instead of stalling on each program in turn. The detail path
   // draws into a render target, which needs the linear, untonemapped variants.
-  const warm = detail ? new THREE.WebGLRenderTarget(1, 1) : null;
-  renderer.setRenderTarget(warm);
-  renderer.compile(scene, camera);
-  renderer.setRenderTarget(null);
-  warm?.dispose();
+  if (!opened) {
+    const warm = detail ? new THREE.WebGLRenderTarget(1, 1) : null;
+    renderer.setRenderTarget(warm);
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(null);
+    warm?.dispose();
+  }
+
+  // While parts arrive, reflections of a new light miss them and need another take.
+  let arriving = Boolean(opened), relit = look !== 'day', redraw = 0;
 
   // Day, golden hour and night. A short fade hides the light rebake.
   const fade = $('fade');
@@ -898,6 +911,7 @@ function boot() {
     applyLook(inside ? 'day' : look, lookCtx);
     refreshShadow();
     if (!inside) reflect();
+    if (arriving) relit = true;
   };
   const switchLook = (key) => {
     look = key;
@@ -1047,9 +1061,10 @@ function boot() {
       // Camera and target move together, so the view needs no further update.
       if (view !== 'solai') keepTargetInside(orbit.target, camera.position, BOUND);
     }
-    guide.update(dt);
+    const waits = stillArriving();
+    if (!waits) guide.update(dt);
     // Nobody drives on behind the open map.
-    if (!$('map-dialog').open) walk.update(dt);
+    if (!waits && !$('map-dialog').open) walk.update(dt);
     orders.update(dt, mode === 'walk' && view !== 'solai');
     if (walk.gesture && walk.gesture.kind !== 'dance') animals.greet();
     const visitor = mode === 'walk' ? walk.pos : mode === 'tour' ? camera.position : null;
@@ -1066,9 +1081,9 @@ function boot() {
     sounds.engine(mode === 'walk' ? walk.ride : null);
     headlight.update(mode === 'walk' ? walk.ride : null, walk.mount?.group);
     castMovingShadow();
-    if (mode === 'walk') for (const turn of food.turnstiles) turn.update(dt, walk.pos);
+    if (mode === 'walk') for (const turn of world.rotors) turn.update(dt, walk.pos);
     updateTourControls();
-    vegetation.leafBurst.update(dt);
+    leafBurst.update(dt);
     if (mode === 'walk' && walk.room !== lastRoom) {
       if (walk.room === 'lobby' && !lastRoom) showHint('Walk around reception to explore the modelled corridor. Room locations are approximate.', 7500);
       if (walk.room === 'corridor' && lastRoom==='lobby') showHint('Computer lab on your right. Classroom farther along on your left.', 5500);
@@ -1080,6 +1095,7 @@ function boot() {
     if (updateNearby(camera.position)) renderer.shadowMap.needsUpdate = true;
     followShadow();
     placeAnchor();
+    if (settled()) return;
     // Resizing the canvas clears it, so change the resolution before drawing.
     // Otherwise the browser shows one blank frame and the page flashes.
     const next = governor.sample(dt);
@@ -1339,18 +1355,101 @@ function boot() {
   const walkBack = Number(params.get('back')) || 0;
   const captureAt = params.has('capture') ? Number(params.get('capture')) || 8 : -1;
   const stopAt = Number(params.get('frames')) || (captureAt > 0 ? captureAt : -1);
+  // While the rest arrives, an unchanged picture is left alone. That frees the
+  // graphics card for the work.
+  const drawn = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+  const settled = () => {
+    // A capture wants only the finished picture. Drawing each step in software takes over 20 minutes.
+    if (captureAt > 0 && opened && status.frames > 3 && document.body.dataset.sharp !== '1') return true;
+    if (!arriving || (status.frames || 0) < 4 || mode !== 'aerial' || flight) return false;
+    if (!redraw && !renderer.shadowMap.needsUpdate && !document.querySelector('dialog[open]') && camera.position.distanceToSquared(drawn.at) < 1e-6 && camera.quaternion.angleTo(drawn.turn) < 1e-5) return true;
+    redraw = 0;
+    drawn.at.copy(camera.position);
+    drawn.turn.copy(camera.quaternion);
+    return false;
+  };
+  // A hidden tab draws nothing, and its campus still arrives.
+  const nextDraw = () => new Promise((done) => {
+    redraw = 1;
+    requestAnimationFrame(() => setTimeout(done));
+    setTimeout(done, 500);
+  });
+  async function openingView() {
+    const first = [];
+    scene.traverseVisible((o) => { if (o.material && o.layers.mask) first.push(o); });
+    await Promise.all([opened.painted(), compileAhead(renderer, scene, camera, detail, first)]);
+    status.photos = true;
+    renderer.shadowMap.needsUpdate = true;
+  }
+  async function restOfCampus() {
+    const ahead = new THREE.Vector3();
+    await opened.whole({
+      focus: () => {
+        if (goal) return goal;
+        if (mode === 'aerial' || mode === 'flying') return orbit.target;
+        return camera.getWorldDirection(ahead).multiplyScalar(30).add(camera.position);
+      },
+      ready: async (meshes) => {
+        // Shaders depend on what a mesh carries, so they wait for the shapes.
+        await compileAhead(renderer, scene, camera, detail, meshes);
+        await uploadAhead(renderer, scene, camera, detail, meshes);
+        for (const o of meshes) {
+          o.layers.set(0);
+          // A shadow comes with its mesh, not after it.
+          if (o.castShadow) renderer.shadowMap.needsUpdate = true;
+        }
+        await nextDraw();
+      },
+      pause: breathe,
+      trouble: () => { if (goal && !startingOver && !offline()) showHint('The connection is slow. Still trying to load this place.', 60000); },
+    });
+    if (relit) reflect();
+    arriving = false;
+    if (!opened.has(orbit.target, Infinity)) console.error('Parts of the saved campus could not be loaded');
+    document.body.dataset.whole = '1';
+    // Full-size surfaces are the largest download, so phones and saved data go without.
+    if (!mobile && !navigator.connection?.saveData) {
+      // Once they are here, the still picture waits again, so the swap takes a moment only.
+      await opened.sharpen(() => {
+        arriving = true;
+        return idle(renderer);
+      }).catch((error) => console.warn('Full-size surfaces unavailable', error));
+      arriving = false;
+    }
+    document.body.dataset.sharp = '1';
+  }
   // Photographed surfaces arrive after the first view. The generated ones stay if they cannot load.
-  const photographed = params.get('photos') === '0' ? Promise.resolve() : loadSurfacePhotos(q.tier).then((photos) => {
+  const photographed = opened || params.get('photos') === '0' ? Promise.resolve() : loadSurfacePhotos(q.tier).then((photos) => {
     if (!photos) return;
-    applySurfacePhotos(photos, tex, scene);
+    applySurfacePhotos(photos, built.tex, scene);
     lookCtx.dome = photoSky(photos.sky);
     scene.add(lookCtx.dome);
     photographDay(look, lookCtx);
     reflect();
     status.photos = true;
   }).catch((error) => console.warn('Surface photos unavailable', error));
-  if (captureAt > 0) photographed.then(() => renderer.setAnimationLoop(frame));
-  else renderer.setAnimationLoop(frame);
+  if (opened) {
+    try {
+      await openingView();
+    } catch (error) {
+      // Nothing is on screen yet, so the page starts again and builds its own campus.
+      console.warn('The saved campus did not open', error);
+      buildInstead();
+      return;
+    }
+  }
+  if (captureAt > 0) await photographed;
+  renderer.setAnimationLoop(frame);
+  if (opened) restOfCampus().catch((error) => console.error('The rest of the campus did not load', error));
+  if (SAVE_CAMPUS && saving) window.__saveCampus = async () => {
+    await photographed;
+    if (!status.photos || look !== 'day') throw new Error('Save the campus by day and with its photographs');
+    renderer.setAnimationLoop(null);
+    return captureCampus({ campus: { group: campus, world: { ...world, circles: fixedCircles }, interior, ...built }, scene, renderer, sky: lookCtx.dome.material.uniforms.map.value, stamp, send: async (name, body) => {
+      const { ok } = await fetch(`/save/${name}`, { method: 'POST', body });
+      if (!ok) throw new Error(`Could not store ${name}`);
+    } });
+  };
 
   const fit = () => {
     controlBoxes = null;
@@ -1358,6 +1457,7 @@ function boot() {
     camera.fov = viewFov(camera.aspect);
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    redraw = 1;
   };
   fit();
   window.addEventListener('resize', fit);
@@ -1389,14 +1489,12 @@ function boot() {
 
 requestAnimationFrame(() =>
   setTimeout(() => {
-    try {
-      boot();
-    } catch (err) {
+    boot().catch((err) => {
       status.errors.push(String(err && err.stack ? err.stack : err));
       document.body.dataset.errors = String(status.errors.length);
       document.body.dataset.firstError = String(err && err.message).slice(0, 300);
       $('loader').querySelector('p').textContent = 'This browser could not start the 3D view. Try a recent Chrome, Edge, Safari or Firefox.';
       throw err;
-    }
+    });
   }, 30),
 );
