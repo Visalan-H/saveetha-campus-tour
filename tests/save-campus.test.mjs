@@ -65,3 +65,13 @@ test('keeps the previous tier when incoming files fail validation', (t) => {
   installTier(root, 'low', temp, [{ name: 'new.bin', bytes: 3 }], 'stamp');
   assert.equal(readFileSync(join(destination, 'new.bin'), 'utf8'), 'new');
 });
+
+test('Campus checks upload the phone preview before the full comparison', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/campus.yml', import.meta.url), 'utf8');
+  const prepare = workflow.indexOf(' --prepare');
+  const preview = workflow.indexOf('name: saved-campus-');
+  const compare = workflow.indexOf(' --compare');
+  assert.ok(prepare >= 0 && prepare < preview && preview < compare);
+  assert.match(workflow.slice(preview, compare), /campus\//);
+  assert.match(workflow.slice(compare), /workflow_dispatch.*--every/);
+});

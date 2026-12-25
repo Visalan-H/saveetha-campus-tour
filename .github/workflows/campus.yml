@@ -80,13 +80,24 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - name: Save the campus and compare it with the built one
-        run: npm run smoke:saved -- ${{ matrix.tier }} ${{ github.event_name == 'workflow_dispatch' && '--every' || '' }}
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Save the campus and the reference frame
+        id: prepare
+        run: npm run smoke:saved -- ${{ matrix.tier }} --prepare
+      - name: Upload phone preview before comparison
+        uses: actions/upload-artifact@v4
         with:
           name: saved-campus-${{ matrix.tier }}
           path: |
             campus/
-            tests/out/saved/
+            index.html
+          if-no-files-found: error
+          retention-days: 3
+      - name: Compare the saved campus with the built one
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: npm run smoke:saved -- ${{ matrix.tier }} --compare ${{ github.event_name == 'workflow_dispatch' && '--every' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comparison-${{ matrix.tier }}
+          path: tests/out/saved/
           retention-days: 3

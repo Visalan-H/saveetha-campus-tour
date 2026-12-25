@@ -1,16 +1,19 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { buildPage } from '../tools/page.mjs';
 import { runPage } from '../tools/run-page.mjs';
-import { saveTier } from '../tools/save-campus.mjs';
+import { saveTier, staleTiers } from '../tools/save-campus.mjs';
 
 // Saves the campus, opens it and compares the picture with the one of the page that
 // saved it. `--every` goes on to the other views, which each build a campus of their own.
 const VIEWS = { opening: 'look=day', night: 'look=night', walk: 'look=day&mode=walk', gate: 'look=day&focus=ring' };
 const OUT = 'tests/out/saved', LIMIT = 6;
-const every = process.argv.includes('--every'), named = process.argv.slice(2).filter((arg) => arg !== '--every');
+const args = process.argv.slice(2), every = args.includes('--every');
+const prepare = args.includes('--prepare'), compare = args.includes('--compare');
+if (prepare && compare) throw new Error('Choose either --prepare or --compare');
+const named = args.filter((arg) => !['--every', '--prepare', '--compare'].includes(arg));
 const tiers = named.length ? named : ['high'];
-const html = await buildPage();
+const html = prepare ? null : await buildPage();
 mkdirSync(OUT, { recursive: true });
 
 const script = (saved) => `
@@ -36,9 +39,16 @@ const script = (saved) => `
 let failed = false;
 for (const tier of tiers) for (const [name, query] of Object.entries(VIEWS).slice(0, every ? undefined : 1)) {
   const pictures = [], results = [];
+  const baseline = `${OUT}/${tier}-opening.json`;
   for (const saved of [false, true]) {
     let png;
-    if (name === 'opening' && !saved) await saveTier(tier, {
+    const path = `${OUT}/${tier}-${name}-${saved ? 'saved' : 'built'}.png`;
+    // Reuse the original reference frame and counters across the upload step.
+    if (name === 'opening' && !saved && compare) {
+      if (staleTiers([tier]).length) throw new Error('Missing or stale saved campus: ' + tier);
+      png = readFileSync(path);
+      results.push(JSON.parse(readFileSync(baseline, 'utf8')));
+    } else if (name === 'opening' && !saved) await saveTier(tier, {
       before: `await fetch('/save/result', { method: 'POST', body: JSON.stringify(await (async () => { ${script(false)} })()) });`,
       keep: (file, body) => {
         if (file === 'picture') png = body;
@@ -48,9 +58,14 @@ for (const tier of tiers) for (const [name, query] of Object.entries(VIEWS).slic
       },
     });
     else results.push(await runPage({ html, query: `q=${tier}&intro=0&capture=100000000&${query}${saved ? '' : '&saved=0'}`, script: script(saved), store: (_, body) => { png = body; } }).catch((error) => { throw new Error(`${tier} ${name}, ${saved ? 'saved' : 'built'}: ${error.message}`); }));
-    writeFileSync(`${OUT}/${tier}-${name}-${saved ? 'saved' : 'built'}.png`, png);
+    if (!compare || name !== 'opening' || saved) writeFileSync(path, png);
+    if (prepare) {
+      writeFileSync(baseline, JSON.stringify(results[0]));
+      break;
+    }
     pictures.push(await sharp(png).removeAlpha().raw().toBuffer());
   }
+  if (prepare) break;
   const [a, b] = pictures;
   let sum = 0;
   for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
