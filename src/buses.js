@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BUS, BUS_LOT, LOT, SEC_COURT, treeBeds, SEC_CAR_WHEELS, busBays, secCars, secBikes, lotLocal, lotPoint } from './site.js';
 import { coachMeshes, coachPosters } from './coach.js';
-import { NearbyDetail, vehicleReach } from './nearby.js';
+import { NearbyDetail, withRough } from './nearby.js';
 import { makeCanvas, canvasTexture, valueNoise, rng } from './textures.js';
 
 function contact(ctx, x, z, width, depth, opacity) {
@@ -180,7 +180,7 @@ export function addBusParking(scene, obbs) {
     sections.get(key).push(place);
   });
   for (const list of sections.values()) {
-    const levels = [false, true].map((far) => ({ within: 26 * vehicleReach.value, meshes: coachMeshes(list.length, { far }) }));
+    const levels = withRough([false, true].map((far) => ({ within: 26, scale: 'vehicles', meshes: coachMeshes(list.length, { far }) })), 0.3);
     for (const { meshes } of levels) for (const m of meshes) {
       m.castShadow = m.userData.cast !== false;
       m.receiveShadow = true;

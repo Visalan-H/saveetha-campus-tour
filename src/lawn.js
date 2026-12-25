@@ -61,7 +61,10 @@ function patch(blades) {
   return g;
 }
 
-let lawn = null;
+let lawn = null, grown = true;
+
+// The lighter graphics levels leave the blades out and keep the lawn below them.
+export const setBlades = (on) => { grown = on; };
 
 export function buildLawn(scene, grass, macro, macroSize, wind, q) {
   const size = SIZES[q.tier];
@@ -104,7 +107,7 @@ export function buildLawn(scene, grass, macro, macroSize, wind, q) {
 export function updateLawn(eye) {
   if (!lawn) return;
   const { mesh, cells, seen, watered } = lawn;
-  mesh.visible = eye.y < 9;
+  mesh.visible = grown && eye.y < 9;
   if (!mesh.visible) return;
   lawn.eye.value.copy(eye);
   const ci = Math.round(eye.x / TILE), cj = Math.round(eye.z / TILE), key = `${ci},${cj}`;

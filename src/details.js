@@ -4,7 +4,7 @@ import { ROADS, BIKES, COURT_PATH, GATE, AVENUE_START, LOT, avenuePoint, bikeSlo
 import { rng } from './rng.js';
 import { mesh } from './materials.js';
 import { bikeMeshes } from './bikes.js';
-import { NearbyDetail, vehicleReach } from './nearby.js';
+import { NearbyDetail, withRough } from './nearby.js';
 import { parkVehicle, standMatrix, vehicleBox } from './vehicles.js';
 
 export const BIKE_COLOURS = ['#1b1c1e', '#1b1c1e', '#8f1d1f', '#24406e', '#c7c8c6', '#5b5f63', '#efefec', '#1b1c1e', '#6a2732'];
@@ -45,7 +45,7 @@ export function standBikes(scene, bays, obbs, y = 0.05) {
       matrix: standMatrix(kind, spots[i], -0.095 - 0.038 * Math.sin(i * 3.7)).clone(),
       color: new THREE.Color(b.colour),
     }));
-    const levels = [false, true].map((far) => ({ within: 22 * vehicleReach.value, meshes: bikeMeshes(kind, list.length, { far }) }));
+    const levels = withRough([false, true].map((far) => ({ within: 22, scale: 'vehicles', meshes: bikeMeshes(kind, list.length, { far }) })), 0.12);
     for (const { meshes } of levels) for (const m of meshes) m.castShadow = m.receiveShadow = true;
     const set = new NearbyDetail(scene, levels, places, { name: 'two-wheelers' });
     spots.forEach((spot, i) => {

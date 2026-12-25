@@ -98,7 +98,7 @@ const SOFT_CONTACT = `
 export function campusRenderer(renderer, scene, camera, enabled) {
   if (!enabled) {
     const direct = () => renderOnGround(renderer, scene, camera);
-    direct.setLook = () => {};
+    direct.setLook = direct.setContact = () => {};
     return direct;
   }
 
@@ -114,6 +114,7 @@ export function campusRenderer(renderer, scene, camera, enabled) {
     projection: { value: camera.projectionMatrix },
     resolution: { value: size },
     shade: { value: null },
+    shaded: { value: true },
     saturation: { value: 1 },
     contrast: { value: 1 },
   };
@@ -136,6 +137,7 @@ export function campusRenderer(renderer, scene, camera, enabled) {
       uniform mat4 projection;
       uniform vec2 resolution;
       uniform float saturation, contrast;
+      uniform bool shaded;
 
       vec3 viewPosition(vec2 uv) {
         float z = texture2D(depth, uv).r * 2. - 1.;
@@ -147,7 +149,7 @@ export function campusRenderer(renderer, scene, camera, enabled) {
       void main() {
         vec3 p = viewPosition(coord);
         vec3 light = texture2D(image, coord).rgb;
-        if (-p.z < 125.) light *= 1. - softContact(-p.z);
+        if (shaded && -p.z < 125.) light *= 1. - softContact(-p.z);
         gl_FragColor = vec4(light, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -163,7 +165,7 @@ export function campusRenderer(renderer, scene, camera, enabled) {
     `,
   }));
   renderer.info.autoReset = false;
-  let photo = null, graded = false;
+  let photo = null, graded = false, close = true;
   const render = () => {
     renderer.info.reset();
     if (graded) return photo.render();
@@ -171,7 +173,7 @@ export function campusRenderer(renderer, scene, camera, enabled) {
     target.setSize(size.x, size.y);
     renderer.setRenderTarget(target);
     renderOnGround(renderer, scene, camera);
-    contact.render(renderer, size);
+    if (close) contact.render(renderer, size);
     renderer.setRenderTarget(null);
     composite.render(renderer);
   };
@@ -183,6 +185,13 @@ export function campusRenderer(renderer, scene, camera, enabled) {
     if (!post) return;
     photo ??= photographic(renderer, scene, camera);
     photo.setLook(post);
+    photo.setContact(close);
+  };
+  // Lighter levels skip the shading passes but keep the same targets, so the graphics chip
+  // has no new shaders to prepare when the level changes.
+  render.setContact = (on) => {
+    close = uniforms.shaded.value = on;
+    photo?.setContact(on);
   };
   return render;
 }
@@ -205,6 +214,7 @@ function photographic(renderer, scene, camera) {
     resolution: { value: size },
     shade: { value: null },
     strength: { value: 1 },
+    shaded: { value: true },
     cap: { value: 32 },
   };
   const contact = contactPass(uniforms.depth, uniforms.projection, uniforms.resolution);
@@ -226,6 +236,7 @@ function photographic(renderer, scene, camera) {
       uniform mat4 projection;
       uniform vec2 resolution;
       uniform float strength, cap;
+      uniform bool shaded;
 
       vec3 viewPosition(vec2 uv) {
         float z = texture2D(depth, uv).r * 2. - 1.;
@@ -256,7 +267,7 @@ function photographic(renderer, scene, camera) {
         vec3 p = viewPosition(coord);
         vec3 n = normalize(cross(dFdx(p), dFdy(p)));
         vec3 light = texture2D(image, coord).rgb;
-        if (-p.z < 125.) {
+        if (shaded && -p.z < 125.) {
           light *= 1. - softContact(-p.z) * strength;
           float c = -p.z >= 90. ? 0. : cavity(p, n) * (1. - smoothstep(30., 90., -p.z));
           light *= 1. + .22 * max(-c, 0.) - .18 * max(c, 0.);
@@ -317,7 +328,7 @@ function photographic(renderer, scene, camera) {
     }
     renderer.setRenderTarget(target);
     renderOnGround(renderer, scene, camera);
-    contact.render(renderer, size);
+    if (uniforms.shaded.value) contact.render(renderer, size);
     renderer.setRenderTarget(hdr);
     composite.render(renderer);
     if (bloom.strength > 0) bloom.render(renderer, null, hdr, 0, false);
@@ -336,5 +347,5 @@ function photographic(renderer, scene, camera) {
     graded.vignette.value = look.vignette;
     graded.grain.value = look.grain;
   };
-  return { render, setLook };
+  return { render, setLook, setContact: (on) => { uniforms.shaded.value = on; } };
 }

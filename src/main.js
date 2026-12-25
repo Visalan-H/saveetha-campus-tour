@@ -5,7 +5,7 @@ import { setupDaylight, capturePorch } from './daylight.js';
 import { loadSurfacePhotos, applySurfacePhotos, photoSky } from './surface-photos.js';
 import { LOOKS, LOOK_KEYS, applyLook, photographDay } from './looks.js';
 import { buildNightSky, interiorBulbs, createLightPool, createHeadlight } from './night.js';
-import { settleFinishes, findBounceGlow } from './materials.js';
+import { settleFinishes, findBounceGlow, joinFaces } from './materials.js';
 import * as T from './textures.js';
 import { buildSolai } from './solai.js';
 import { buildRing } from './ring.js';
@@ -20,9 +20,9 @@ import { buildCampusFeatures } from './campus-features.js';
 import { buildTemple, buildEntranceArch } from './temple.js';
 import { buildVegetation, foliageDisturb } from './vegetation.js';
 import { windTime } from './wind.js';
-import { updateLawn } from './lawn.js';
+import { updateLawn, setBlades } from './lawn.js';
 import { smoothShadows } from './soft-shadow.js';
-import { updateNearby, vehicleReach } from './nearby.js';
+import { updateNearby, setRange } from './nearby.js';
 import { windowDepth } from './window-depth.js';
 import { weatherAll } from './weather.js';
 import { setupReport } from './report.js';
@@ -41,8 +41,9 @@ import { buildWashArea, washColliders, createWashing } from './wash-area.js';
 import { TOUR_STOPS, createGuidedTour } from './guided-tour.js';
 import { benchLane } from './bench-works.js';
 import { canStand } from './stand.js';
-import { pickQuality, FrameGovernor } from './quality.js';
-import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, planSite, blockToWorld, worldToBlock, interiorAt, ROADS, SIDE_ROAD, onRoadsideApproach, WALK, walkPoint, pavingRise, SPRINKLERS } from './site.js';
+import { pickQuality, GraphicsGovernor, LEVELS, LEVEL_NAMES, levelSettings } from './quality.js';
+import { Specks } from './specks.js';
+import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, planSite, blockToWorld, worldToBlock, insideSeenFrom, interiorAt, ROADS, SIDE_ROAD, onRoadsideApproach, WALK, walkPoint, pavingRise, SPRINKLERS } from './site.js';
 import { move, resolve } from './collision.js';
 import { bendGround, drapeScene, hitOnGround, projectOnGround } from './terrain.js';
 import { VIEWS, OBSTACLES, clampCamera, keepTargetInside, viewFov } from './views.js';
@@ -61,19 +62,33 @@ const params = new URLSearchParams(location.search);
 if (params.get('raf') === 'timer') window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
 const mobile = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The graphics chip's name, read from a context that is dropped at once.
+function graphicsChip() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return '';
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return name;
+}
+const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
+const chosenGraphics = [params.get('q'), stored('campus-graphics')].find((level) => LEVELS.includes(level)) ?? null;
 const q = pickQuality({
   mobile,
   dpr: window.devicePixelRatio || 1,
   cores: navigator.hardwareConcurrency || 4,
   memory: navigator.deviceMemory || 4,
-  override: params.get('q'),
+  gpu: chosenGraphics ? '' : graphicsChip(),
+  learned: stored('campus-graphics-learned'),
+  override: chosenGraphics,
 });
 status.quality = q.tier;
 
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
 function boot() {
-  vehicleReach.value = q.vehicles;
+  setRange(q);
   windowDepth.value = q.tier !== 'low';
   const canvas = $('scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
@@ -174,6 +189,7 @@ function boot() {
   const vegetation = buildVegetation(scene, tex, layout, q);
   drapeScene(scene);
   settleFinishes(scene);
+  joinFaces(scene);
   findBounceGlow(scene);
   if (q.tier !== 'low') {
     block.interior.removeFromParent();
@@ -184,6 +200,8 @@ function boot() {
   const campus = new THREE.Group();
   campus.add(...scene.children.slice(campusStart));
   scene.add(campus);
+  const specks = new Specks(campus);
+  const courts = ['court-galleries', 'middle-courts', 'small-courts'].map((name) => campus.getObjectByName(name));
   let indoorHall;
   let relight = null;
   function selectSpace(key) {
@@ -872,6 +890,7 @@ function boot() {
   // The captures attach reflection maps, so they run before the warm-up below.
   const reflect = () => {
     if (!detail) return;
+    updateNearby(camera.position, camera, true);
     const visible = campus.visible;
     campus.visible = true;
     capturePorch(renderer, scene, block.group, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
@@ -926,7 +945,54 @@ function boot() {
     setLook(LOOK_KEYS[(LOOK_KEYS.indexOf(look) + 1) % LOOK_KEYS.length]);
   });
   showLook();
-  const governor = new FrameGovernor(q);
+  // Graphics level. Textures and planting are fixed when the tour opens. Everything else
+  // here changes at once, so a visitor never waits for a reload.
+  const governor = new GraphicsGovernor({ level: q.tier, auto: !chosenGraphics, dpr: window.devicePixelRatio || 1 });
+  const graphicsButtons = [...document.querySelectorAll('[data-graphics]')], graphicsNow = $('graphics-now');
+  let graphics = q.tier, settled = 0, second = 0;
+  const showGraphics = () => {
+    status.graphics = document.body.dataset.graphics = graphics;
+    const pressed = governor.auto ? 'auto' : graphics;
+    for (const b of graphicsButtons) b.setAttribute('aria-pressed', String(b.dataset.graphics === pressed));
+    graphicsNow.textContent = `Graphics: ${governor.auto ? 'Auto, ' : ''}${LEVEL_NAMES[graphics]}${governor.fps ? `, ${Math.round(governor.fps)} fps` : ''}`;
+  };
+  const applyGraphics = ({ level, ratio }) => {
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    if (level === graphics) return;
+    graphics = level;
+    settled = 0;
+    const next = levelSettings(level);
+    setRange(next);
+    setBlades(next.blades);
+    renderCampus.setContact(next.contact);
+    if (sun.shadow.mapSize.x !== next.shadowMap) {
+      sun.shadow.mapSize.set(next.shadowMap, next.shadowMap);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      refreshShadow();
+    }
+    showGraphics();
+  };
+  for (const b of graphicsButtons) b.addEventListener('click', () => {
+    const pick = b.dataset.graphics;
+    governor.auto = pick === 'auto';
+    if (!governor.auto) governor.setLevel(pick);
+    governor.rest(1);
+    store('campus-graphics', pick);
+    applyGraphics(governor);
+    showGraphics();
+    if (LEVELS.indexOf(governor.level) > LEVELS.indexOf(q.tier)) showHint('The finest textures and planting load the next time you open the tour.', 5000);
+  });
+  setBlades(q.blades);
+  showGraphics();
+  // Once a second: the readout, and the level that Auto will start from next time.
+  const everySecond = (now) => {
+    if (now - second < 1000) return;
+    second = now;
+    status.fps = Math.round(governor.fps);
+    if (governor.auto && ++settled === 20) store('campus-graphics-learned', graphics);
+    if (explorer.matches(':popover-open')) showGraphics();
+  };
   const clock = new THREE.Clock();
   const proj = new THREE.Vector3();
   // Measured once per window size; the panels only have a size in aerial mode.
@@ -1035,7 +1101,20 @@ function boot() {
     }
   }
 
-  function frame() {
+  // The lighter levels leave out the courtyards and rooms that the walls hide from a walker.
+  function hideInside() {
+    // The first frames show everything, so nothing waits for its shader later.
+    const all = levelSettings(graphics).inside || mode === 'aerial' || (status.frames || 0) < 4;
+    const seen = all ? { courts: true, rooms: true } : insideSeenFrom(camera.position.x, camera.position.y, camera.position.z);
+    block.interior.visible = seen.rooms && mode !== 'aerial' && mode !== 'intro';
+    if (courts[0].visible === seen.courts) return;
+    for (const court of courts) court.visible = seen.courts;
+    if (seen.courts) renderer.shadowMap.needsUpdate = true;
+  }
+
+  const SHADOW_PAUSE = 1500;
+  let shadowDue = Infinity;
+  function frame(now = performance.now()) {
     const dt = Math.min(clock.getDelta(), 0.1);
     windTime.value += dt;
     nightSky.material.uniforms.time.value = windTime.value;
@@ -1083,14 +1162,21 @@ function boot() {
       document.body.dataset.currentRoom = walk.room || '';
       status.room = walk.room;
     }
+    hideInside();
     updateLawn(camera.position);
-    if (updateNearby(camera.position)) renderer.shadowMap.needsUpdate = true;
+    specks.update(camera.position, window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))), levelSettings(graphics).speck);
+    // A plant that changes detail keeps nearly the same shadow, so gather several changes
+    // into one redraw. Doing it at each one made walking stutter every few steps.
     followShadow();
+    if (now >= shadowDue) renderer.shadowMap.needsUpdate = true;
+    if (renderer.shadowMap.needsUpdate) shadowDue = Infinity;
+    if (updateNearby(camera.position, camera, renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate)) shadowDue = Math.min(shadowDue, now + SHADOW_PAUSE);
     placeAnchor();
     // Resizing the canvas clears it, so change the resolution before drawing.
     // Otherwise the browser shows one blank frame and the page flashes.
-    const next = governor.sample(dt);
-    if (next) renderer.setPixelRatio(next);
+    const next = governor.sample(now);
+    if (next) applyGraphics(next);
+    everySecond(now);
     renderCampus();
     captureReportView(canvas);
     status.frames = (status.frames || 0) + 1;
@@ -1356,6 +1442,7 @@ function boot() {
     scene.add(lookCtx.dome);
     photographDay(look, lookCtx);
     reflect();
+    governor.rest(3);
     status.photos = true;
   }).catch((error) => console.warn('Surface photos unavailable', error));
   if (captureAt > 0) photographed.then(() => renderer.setAnimationLoop(frame));

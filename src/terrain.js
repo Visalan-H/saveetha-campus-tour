@@ -118,10 +118,19 @@ export function bendGround() {
       onGround = instanceMatrix * onGround;
     #endif
     vec4 mvPosition = modelViewMatrix * onGround;
-    mvPosition.xyz += viewMatrix[1].xyz * groundRise((modelMatrix * onGround).xz);
+    // Shadows need the same height again below, and it is the costliest part of a vertex.
+    #define GROUND_LIFT
+    float groundLift = groundRise((modelMatrix * onGround).xz);
+    mvPosition.xyz += viewMatrix[1].xyz * groundLift;
     gl_Position = projectionMatrix * mvPosition;
   `;
-  chunks.worldpos_vertex = chunks.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', '$&\n\tworldPosition.y += groundRise(worldPosition.xz);');
+  chunks.worldpos_vertex = chunks.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', `$&
+    // Water drops place themselves and never reach the code above.
+    #ifdef GROUND_LIFT
+      worldPosition.y += groundLift;
+    #else
+      worldPosition.y += groundRise(worldPosition.xz);
+    #endif`);
   // Bounds are kept on level ground, so shift them the same way before culling.
   const inside = THREE.Frustum.prototype.intersectsSphere;
   THREE.Frustum.prototype.intersectsSphere = function intersectsSphere({ center, radius }) {

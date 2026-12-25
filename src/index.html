@@ -339,6 +339,7 @@
   @media (max-width: 380px) { #map-near { width: 76px; height: 76px; } .tag { bottom: calc(var(--bottom) + 84px); } }
   @media (max-height: 430px) { #map-near { width: 84px; height: 84px; } #tour-panel p { min-height: 0; } }
   .looks { display: flex; gap: 4px; margin: 6px 0; }
+  .graphics-now { margin: 8px 12px 0; font-size: 12px; opacity: 0.8; font-variant-numeric: tabular-nums; }
   #explorer .looks button { flex: auto; width: auto; justify-content: center; padding: 0 10px; white-space: nowrap; }
   #fade { position: fixed; inset: 0; z-index: 1; background: #04070d; opacity: 0; pointer-events: none; transition: opacity .28s ease; }
   #fade.on { opacity: 1; }
@@ -657,6 +658,13 @@
       <button type="button" data-look="day" aria-pressed="true" title="Day (L)">Day</button>
       <button type="button" data-look="golden" aria-pressed="false" title="Golden hour (L)">Golden hour</button>
       <button type="button" data-look="night" aria-pressed="false" title="Night (L)">Night</button>
+    </div>
+    <p class="graphics-now" id="graphics-now">Graphics</p>
+    <div class="looks" role="group" aria-labelledby="graphics-now">
+      <button type="button" data-graphics="auto" aria-pressed="true" title="Match this device">Auto</button>
+      <button type="button" data-graphics="low" aria-pressed="false" title="Highest frame rate">Smooth</button>
+      <button type="button" data-graphics="mid" aria-pressed="false" title="Balanced">Standard</button>
+      <button type="button" data-graphics="high" aria-pressed="false" title="Most detail">Ultra</button>
     </div>
     <button class="report" id="tour-start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>Guided tour</button>
     <button class="report" id="report-open" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7m5-1 4 4-10 10-5 1 1-5zM15 5l4 4"/></svg>Help us improve this place</button>
