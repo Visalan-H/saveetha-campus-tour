@@ -401,12 +401,73 @@ export function coachPosters(places) {
   // Sun fade and dust.
   ctx.fillStyle = 'rgba(222,196,150,.14)'; ctx.fillRect(0, 0, c.width, c.height);
   const mat = new THREE.MeshStandardMaterial({ map: canvasTexture(c, { repeat: false }), roughness: 0.42 }), g = new THREE.PlaneGeometry(1.5, 0.89).rotateY(Math.PI).translate(0, 1.54, REAR - 0.103);
-  mat.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute vec2 notice;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vMapUv * .5 + notice;'); };
-  mat.customProgramCacheKey = () => 'coach-posters';
-  g.setAttribute('notice', new THREE.InstancedBufferAttribute(new Float32Array(places.flatMap((_, i) => { const k = (i * 7 + (i >> 2)) % 4; return [(k % 2) / 2, k < 2 ? 0.5 : 0]; })), 2));
+  return sheetCopies(g, mat, places, 2, 2, (i) => (i * 7 + (i >> 2)) % 4, 'coach-posters');
+}
+
+// One mesh for all copies. Each copy shows its own cell of a shared picture sheet.
+function sheetCopies(g, mat, places, columns, rows, cell, name) {
+  mat.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute vec2 notice;\n' + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vMapUv / vec2(${columns}., ${rows}.) + notice;`); };
+  mat.customProgramCacheKey = () => name;
+  g.setAttribute('notice', new THREE.InstancedBufferAttribute(new Float32Array(places.flatMap((_, i) => { const k = cell(i); return [(k % columns) / columns, 1 - (Math.floor(k / columns) + 1) / rows]; })), 2));
   const mesh = new THREE.InstancedMesh(g, mat, places.length);
   places.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
   mesh.receiveShadow = true;
-  mesh.name = 'coach-posters';
+  mesh.name = name;
   return mesh;
+}
+
+// Route boards on the front glass, as in the campus photographs: a round number
+// sticker just below the blue band on the door side, the place name low on the
+// same side. Each sheet cell holds the name board above the sticker, in pixels.
+const CELL = { w: 256, h: 160, name: 80, columns: 8 };
+const NAME_BOARD = { x0: 0.36, x1: 0.98, y0: 1.69, y1: 1.885 }, STICKER = { x0: 0.76, x1: 0.97, y0: 2.345, y1: 2.555 };
+
+// The boards follow the curve of the screen, a centimetre in front of it.
+function screenPatch({ x0, x1, y0, y1 }, [u0, v0, u1, v1]) {
+  const g = new THREE.PlaneGeometry(x1 - x0, y1 - y0, 6, 2).translate((x0 + x1) / 2, (y0 + y1) / 2, 0), { position: p, uv } = g.attributes;
+  for (let i = 0; i < p.count; i++) {
+    p.setZ(i, FRONT + 0.15 + 0.09 * (1 - (p.getX(i) / 1.26) ** 2) - 0.11 * Math.max(0, p.getY(i) - 1.45));
+    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export function routeBoardGeometry() {
+  const split = 1 - CELL.name / CELL.h;
+  return mergeGeometries([screenPatch(NAME_BOARD, [0, split, 1, 1]), screenPatch(STICKER, [0, 0, (CELL.h - CELL.name) / CELL.w, split])]);
+}
+
+// Long names go on two lines, split at the space nearest the middle.
+export function boardLines(name) {
+  const words = name.toUpperCase(), gaps = [...words.matchAll(/ /g)].map((m) => m.index);
+  if (words.length <= 16 || !gaps.length) return [words];
+  const at = gaps.reduce((a, b) => (Math.abs(b - words.length / 2) < Math.abs(a - words.length / 2) ? b : a));
+  return [words.slice(0, at), words.slice(at + 1)];
+}
+
+export function coachBoards(places, routes) {
+  const { w, h, name, columns } = CELL, mid = (h - name) / 2, rows = Math.ceil(places.length / columns);
+  const c = makeCanvas(w * columns, h * rows), ctx = c.getContext('2d');
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const write = (words, x, y, width, size) => {
+    ctx.font = `bold ${size}px Arial`;
+    ctx.fillText(words, x, y, width);
+  };
+  routes.forEach((route, i) => {
+    ctx.save(); ctx.translate((i % columns) * w, Math.floor(i / columns) * h);
+    ctx.fillStyle = '#1f49ad'; ctx.fillRect(0, 0, w, name);
+    ctx.strokeStyle = '#dfe6f2'; ctx.lineWidth = 3; ctx.strokeRect(5, 5, w - 10, name - 10);
+    ctx.fillStyle = '#f7f9fc';
+    const lines = boardLines(route.name), size = lines.length > 1 ? 30 : 40;
+    lines.forEach((line, k) => write(line, w / 2, name / 2 + 2 + (k - (lines.length - 1) / 2) * 32, w - 26, size));
+    if (route.number) {
+      ctx.fillStyle = '#2a4a94'; ctx.beginPath(); ctx.arc(mid, name + mid, mid - 4, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      write(route.number, mid, name + mid + 2, mid * 2 - 22, 38);
+    }
+    ctx.restore();
+  });
+  const mat = new THREE.MeshStandardMaterial({ map: canvasTexture(c, { repeat: false, aniso: 8 }), roughness: 0.35, alphaTest: 0.5 });
+  return sheetCopies(routeBoardGeometry(), mat, places, columns, rows, (i) => i, 'coach-boards');
 }

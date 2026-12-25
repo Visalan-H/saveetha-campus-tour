@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BUS, BUS_LOT, LOT, SEC_COURT, treeBeds, SEC_CAR_WHEELS, busBays, secCars, secBikes, lotLocal, lotPoint } from './site.js';
-import { coachMeshes, coachPosters } from './coach.js';
+import { coachMeshes, coachPosters, coachBoards } from './coach.js';
+import { parkedRoutes } from './bus-routes.js';
 import { NearbyDetail, vehicleReach } from './nearby.js';
 import { makeCanvas, canvasTexture, valueNoise, rng } from './textures.js';
 
@@ -187,7 +188,7 @@ export function addBusParking(scene, obbs) {
     }
     new NearbyDetail(scene, levels, list, { name: 'coach' });
   }
-  if (places.length) scene.add(coachPosters(places));
+  if (places.length) scene.add(coachPosters(places), coachBoards(places, parkedRoutes(places.length)));
   obbs.push(...busBays);
 }
 

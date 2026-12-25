@@ -42,7 +42,8 @@ import { BUS_LOT, SEC_COURT, divider, treeBeds, GATE, busBays, secCars, secBikes
 import { BUS_APRON, ENTRANCE_TREE, FOOTPATH, SIDE_ROAD, SIDE_WALL, bikeSlots } from '../src/site.js';
 import { FORK_END, ISLAND_PALMS, ISLAND_SHRUBS, SOUTH_ROAD, inPalmIsland, lotLocal, lotPoint, southRoadPoint } from '../src/site.js';
 import { carMeshes } from '../src/cars.js';
-import { coachMeshes } from '../src/coach.js';
+import { coachMeshes, routeBoardGeometry, boardLines } from '../src/coach.js';
+import { BUS_ROUTES, parkedRoutes } from '../src/bus-routes.js';
 import { bikeMeshes } from '../src/bikes.js';
 import { NearbyDetail, updateNearby } from '../src/nearby.js';
 import { TREES, treePlan, treeGeometry } from '../src/foliage.js';
@@ -101,6 +102,34 @@ test('college buses stay inside their bay boxes and stand on the lot', () => {
     assert.ok(Math.max(-box.min.x, box.max.x) <= hu, `width ${box.max.x}`);
     assert.ok(Math.max(-box.min.z, box.max.z) <= hv, `length ${box.min.z} ${box.max.z}`);
     assert.ok(Math.abs(box.min.y - BUS_LOT.y) < 0.02, `tyres at ${box.min.y}`);
+  }
+});
+
+test('every parked bus shows its own route from the pickup list', () => {
+  assert.equal(BUS_ROUTES.length, 121);
+  assert.equal(new Set(BUS_ROUTES.map((r) => r.name)).size, 121);
+  const number = (name) => BUS_ROUTES.find((r) => r.name === name).number;
+  // The number and name on the photographed bus agree with the route sheet.
+  assert.equal(number('Guduvanchery'), '20');
+  assert.equal(number('Tondairpet'), '1B');
+  assert.equal(number('Welding Shop'), '');
+  const parked = parkedRoutes(busBays.length);
+  assert.equal(parked.length, busBays.length);
+  assert.equal(new Set(parked).size, busBays.length);
+  assert.ok(BUS_ROUTES.filter((r) => r.number).every((r) => parked.includes(r)), 'every numbered route is parked');
+  assert.deepEqual(boardLines('Madhavaram Milk Colony'), ['MADHAVARAM', 'MILK COLONY']);
+  assert.deepEqual(boardLines('GRT MV - Nagar-2'), ['GRT MV - NAGAR-2']);
+});
+
+test('route boards lie on the front glass, ahead of the shell at both detail levels', () => {
+  const board = routeBoardGeometry().attributes.position, ray = new THREE.Raycaster();
+  for (const far of [false, true]) {
+    const shell = new THREE.Mesh(coachMeshes(1, { far })[0].geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    for (let i = 0; i < board.count; i++) {
+      ray.set(new THREE.Vector3(board.getX(i), board.getY(i), 9), new THREE.Vector3(0, 0, -1));
+      const gap = board.getZ(i) - ray.intersectObject(shell)[0].point.z;
+      assert.ok(gap > 0.004 && gap < 0.06, `${far ? 'far' : 'near'} gap ${gap} at ${board.getX(i)}, ${board.getY(i)}`);
+    }
   }
 });
 
