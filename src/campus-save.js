@@ -4,7 +4,8 @@ import { sets } from './nearby.js';
 import { parked } from './vehicles.js';
 import { lawn } from './lawn.js';
 import { savedDay } from './looks.js';
-import { LIVE, DRAW_HOOKS, REBUILT } from './campus-open.js';
+import { SPAWN } from './site.js';
+import { EDGE, LIVE, DRAW_HOOKS, REBUILT } from './campus-open.js';
 
 // Writes the finished campus to files that campus-open.js reads. Anything the files
 // cannot hold stops the save, so a new kind of object never goes missing in silence.
@@ -234,11 +235,26 @@ export function freezeCampus(campus, { near, isProbe, sky, renderer = null, stam
   };
   // Every object finds its area first, so a shape that two areas share goes to area 0.
   const cells = new Map(), ball = new THREE.Sphere(), setOf = new Map(sets.flatMap((s) => s.levels.flatMap((l) => l.meshes.map((m) => [m, s]))));
+  // Keep ten metres of walking room beyond the buffer for unfinished areas.
+  const { x, z } = SPAWN.block, radius = EDGE + 10;
+  head.start = { x, z, radius };
+  const box = new THREE.Box3(), point = new THREE.Vector3(x, 0, z);
+  // A nearby set can use its simplest level until the finer meshes arrive.
+  const first = new Set();
+  for (const set of sets) {
+    if (set.places.some(({ matrix: { elements: e } }) => Math.hypot(e[12] - x, e[14] - z) <= radius)) {
+      for (const mesh of set.levels.at(-1).meshes) first.add(mesh);
+    }
+  }
   const areaOf = (o) => {
-    if (!o.isMesh || near(o)) return null;
+    if (!o.isMesh || near(o) || first.has(o)) return null;
     if (setOf.has(o)) ball.copy(setOf.get(o).bounds);
     else {
       const owner = o.isInstancedMesh ? o : o.geometry, field = owner.boundingSphere;
+      if (!owner.boundingBox) owner.computeBoundingBox();
+      box.copy(owner.boundingBox).applyMatrix4(o.matrixWorld);
+      point.y = THREE.MathUtils.clamp(0, box.min.y, box.max.y);
+      if (box.distanceToPoint(point) <= radius) return null;
       if (!field) owner.computeBoundingSphere();
       ball.copy(owner.boundingSphere).applyMatrix4(o.matrixWorld);
       owner.boundingSphere = field;

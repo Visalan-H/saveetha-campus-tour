@@ -16,6 +16,7 @@ globalThis.document ??= { createElement: canvas };
 globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1 });
 globalThis.Path2D ??= function () { return nothing(); };
 
+const { SPAWN } = await import('../src/site.js');
 const { buildCampus } = await import('../src/campus.js');
 const { freezeCampus, packShape } = await import('../src/campus-save.js');
 const { EDGE, openCampus, readHead } = await import('../src/campus-open.js');
@@ -54,7 +55,24 @@ test('a saved campus opens with the same shapes, places, finishes and obstacles'
   assert.ok(late.length > 20);
   assert.ok(late.some((o) => !Object.keys(o.geometry.attributes).length));
 
-  assert.ok(!opened.has(spot, 0));
+  // Direct walk must work before even the shared area arrives.
+  const start = SPAWN.block, step = { x: start.x + 1, z: start.z };
+  const nearby = sets.filter((set) => set.places.some(({ matrix }) => {
+    const pos = new THREE.Vector3().setFromMatrixPosition(matrix);
+    return Math.hypot(pos.x - start.x, pos.z - start.z) < EDGE;
+  }));
+  assert.ok(nearby.length > 0);
+  for (const set of nearby) {
+    assert.ok(set.levels.at(-1).meshes.every((m) => m.layers.mask && m.geometry.attributes.position));
+  }
+  assert.ok(opened.has(start, EDGE));
+  assert.ok(!opened.closed(step, start));
+  assert.ok(!opened.has(start, Infinity));
+  const edge = { x: start.x + near.head.start.radius - EDGE, z: start.z };
+  const beyond = { x: edge.x + 1, z: start.z };
+  assert.ok(opened.closed(beyond, edge));
+  assert.ok(!opened.closed(edge, beyond));
+  assert.ok(!opened.has(beyond, EDGE));
   await opened.whole({ focus: () => spot, ready: async (meshes) => { given.push(...meshes); for (const m of meshes) m.layers.mask = 1; }, pause: () => {}, trouble: () => { troubles++; } });
   assert.equal(given.length, late.length);
   // Shared parts come first, then the nearest area. A failed download is tried again.

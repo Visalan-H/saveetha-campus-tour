@@ -266,12 +266,14 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
     return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
   };
 
-  // Metres to the nearest area still on its way. Without the shared one no place is complete.
+  // The opening includes the start even when a missing area overlaps it on the map.
   const gap = (spot) => {
-    if (missing.has(0)) return -1;
+    const { x, z, radius } = head.start;
+    const room = radius - Math.hypot(spot.x - x, spot.z - z);
+    if (missing.has(0)) return Math.max(-1, room);
     let least = Infinity;
     for (const i of missing) least = Math.min(least, away(i, spot));
-    return least;
+    return Math.max(room, least);
   };
 
   return {
