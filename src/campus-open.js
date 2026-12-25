@@ -93,7 +93,7 @@ export async function fetchCampus(tier, stamp, base = `campus/${tier}`) {
       paint: paint.then((blob) => verify(blob, 'near.paint', files['near.paint'])),
       area: async (i) => {
         const [shape, blob] = await Promise.all(['shape', 'paint'].map((kind) => get(`area${i}.${kind}`, files[`area${i}.${kind}`])));
-        return { bytes: new Uint8Array(await gunzip(shape)), blob };
+        return { ...await unpack(shape, numbersOf(pack.head, i)), blob };
       },
       fine: () => get('fine.paint', files['fine.paint']),
     };
@@ -124,10 +124,54 @@ export function readNumbers(bytes, [at, n, planes, size, step], whole = false) {
   return out;
 }
 
-function fillGeometry(geometry, bytes, d) {
-  for (const [name, a] of Object.entries(d.attrs)) geometry.setAttribute(name, new THREE.BufferAttribute(readNumbers(bytes, a), a[3]));
-  for (const [name, a] of Object.entries(d.each || {})) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(readNumbers(bytes, a), a[3]));
-  const index = readNumbers(bytes, d.index, true);
+// Lists the numbers in the file of area `i`, each with whether they are whole.
+function numbersOf({ geometries, objects }, i) {
+  const out = [];
+  for (const d of geometries) if (d.area === i) out.push(...[...Object.values(d.attrs), ...Object.values(d.each || {})].map((at) => [at, false]), [d.index, true]);
+  for (const d of objects) if (d.area === i) for (const at of [d.im, d.ic]) if (at) out.push([at, false]);
+  return out;
+}
+
+// Reading the numbers of an area takes long on a phone, so a second thread does it.
+let helper, asked = 0;
+const answers = new Map();
+function startHelper() {
+  const work = async ({ data: [id, blob, list] }) => {
+    try {
+      const bytes = new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      const made = list.map(([at, whole]) => read(bytes, at, whole));
+      postMessage([id, made], made.map((a) => a.buffer));
+    } catch {
+      postMessage([id]);
+    }
+  };
+  const url = URL.createObjectURL(new Blob([`const read = ${readNumbers};onmessage = ${work}`], { type: 'text/javascript' }));
+  helper = new Worker(url);
+  helper.onmessage = ({ data: [id, made] }) => {
+    answers.get(id)(made);
+    answers.delete(id);
+  };
+  helper.onerror = () => {
+    helper = null;
+    for (const answer of answers.values()) answer();
+    answers.clear();
+  };
+}
+
+// Gives the numbers by their place in the file, or the plain bytes where no second thread runs.
+async function unpack(blob, list) {
+  if (helper === undefined) try { startHelper(); } catch { helper = null; }
+  const made = helper && await new Promise((done) => {
+    answers.set(++asked, done);
+    helper.postMessage([asked, blob, list]);
+  });
+  return made ? { made: new Map(list.map(([at], k) => [at[0], made[k]])) } : { bytes: new Uint8Array(await gunzip(blob)) };
+}
+
+function fillGeometry(geometry, numbers, d) {
+  for (const [name, a] of Object.entries(d.attrs)) geometry.setAttribute(name, new THREE.BufferAttribute(numbers(a), a[3]));
+  for (const [name, a] of Object.entries(d.each || {})) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(numbers(a), a[3]));
+  const index = numbers(d.index, true);
   geometry.clearGroups();
   geometry.setIndex(new THREE.BufferAttribute(geometry.attributes.position.count < 65536 ? new Uint16Array(index) : index, 1));
   for (const g of d.groups || []) geometry.addGroup(...g);
@@ -135,9 +179,9 @@ function fillGeometry(geometry, bytes, d) {
   geometry.boundingSphere = d.sphere ? new THREE.Sphere(new THREE.Vector3(...d.sphere), d.sphere[3]) : null;
 }
 
-function fillInstances(mesh, bytes, d) {
-  if (d.im) mesh.instanceMatrix.array.set(readNumbers(bytes, d.im));
-  if (d.ic) mesh.instanceColor = new THREE.InstancedBufferAttribute(readNumbers(bytes, d.ic), d.ic[3]);
+function fillInstances(mesh, numbers, d) {
+  if (d.im) mesh.instanceMatrix.array.set(numbers(d.im));
+  if (d.ic) mesh.instanceColor = new THREE.InstancedBufferAttribute(numbers(d.ic), d.ic[3]);
   mesh.boundingSphere = null;
 }
 
@@ -191,10 +235,11 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
     return d.shader ? Object.assign(m, shader(d.shader)) : m;
   });
 
+  const early = (at, whole) => readNumbers(bytes, at, whole);
   const geometries = head.geometries.map((d) => {
     const g = d.copies ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry();
     if (d.copies) g.instanceCount = d.copies;
-    if (d.area === undefined) fillGeometry(g, bytes, d);
+    if (d.area === undefined) fillGeometry(g, early, d);
     return g;
   });
   const material = (m) => (Array.isArray(m) ? m.map((i) => materials[i]) : materials[m]);
@@ -207,7 +252,7 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
     else {
       o = new THREE.InstancedMesh(geometries[d.g], material(d.m), d.room);
       o.count = d.n;
-      if (d.area === undefined) fillInstances(o, bytes, d);
+      if (d.area === undefined) fillInstances(o, early, d);
     }
     objects.push(o);
     o.name = d.name || '';
@@ -253,25 +298,31 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
   }
   if (head.lawn) buildLawn(group, textures[head.lawn.grass], textures[head.lawn.macro], head.lawn.size, windTime, q);
 
-  const paintAll = async (blob, home) => {
+  const paintAll = async (blob, home, pause) => {
     for (const [i, d] of head.textures.entries()) if (d.probe && d.area === home) await fillProbe(renderer, textures[i], d, blob);
     const mine = images.filter((e) => e.area === home);
     // The opening waits for every picture anyway. Later ones leave room for frames.
     if (home === undefined) await Promise.all(mine.map((e) => paintImage(blob, e, e.small)));
-    else for (const e of mine) await paintImage(blob, e, e.small);
+    else for (const e of mine) {
+      await paintImage(blob, e, e.small);
+      await pause();
+    }
   };
   const missing = new Set(head.areas.keys()), lost = new Set();
   const away = (i, { x, z }) => {
+    const { spots, within } = head.areas[i];
+    if (spots) return spots.reduce((least, sx, k) => (k % 2 ? least : Math.min(least, Math.max(0, Math.hypot(sx - x, spots[k + 1] - z) - within))), Infinity);
     const [x0, z0, x1, z1] = head.areas[i];
     return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
   };
 
-  // Metres to the nearest area still on its way. Without the shared one no place is complete.
+  // Metres to the nearest area still on its way. Finer plants hold nobody up. The start of
+  // the walk came with the opening view, and elsewhere no place is complete without area 0.
+  const { start } = head;
   const gap = (spot) => {
-    if (missing.has(0)) return -1;
-    let least = Infinity;
-    for (const i of missing) least = Math.min(least, away(i, spot));
-    return least;
+    let least = missing.has(0) ? -1 : Infinity;
+    for (const i of missing) if (i && !head.areas[i].spots) least = Math.min(least, away(i, spot));
+    return Math.max(least, start.reach - Math.hypot(spot.x - start.x, spot.z - start.z));
   };
 
   return {
@@ -287,17 +338,18 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
     // Tells whether a step leads towards an area that is on its way. Steps back stay free.
     closed: (to, from) => missing.size > 0 && gap(to) < EDGE && gap(to) < gap(from),
     // Tells whether something there could not be had, however often it was tried.
-    lost: (spot, reach) => [...lost].some((i) => !i || away(i, spot) <= reach),
+    lost: (spot, reach) => [...lost].some((i) => !i || (!head.areas[i].spots && away(i, spot) <= reach)),
     // Brings the rest, nearest to `focus()` first. `ready(meshes)` lets the meshes appear,
     // and `trouble()` hears about failed tries. An area that fails holds up no other.
     async whole({ focus, ready, pause, trouble }) {
-      const install = async (i, { bytes: rest, blob }) => {
+      const install = async (i, { bytes: rest, made, blob }) => {
+        const numbers = (at, whole) => made?.get(at[0]) ?? readNumbers(rest, at, whole);
         for (const [k, d] of head.geometries.entries()) if (d.area === i) {
-          fillGeometry(geometries[k], rest, d);
+          fillGeometry(geometries[k], numbers, d);
           await pause();
         }
-        for (const [o, d] of waiting[i]) if (d.room !== undefined) fillInstances(o, rest, d);
-        await paintAll(blob, i);
+        for (const [o, d] of waiting[i]) if (d.room !== undefined) fillInstances(o, numbers, d);
+        await paintAll(blob, i, pause);
         await ready(waiting[i].map(([o]) => o));
         missing.delete(i);
         recheckNearby();

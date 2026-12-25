@@ -15,6 +15,8 @@ const PILE = 100000, ROUGH = { position: 512, normal: 128, color: 256 };
 // Distant parts are saved by area, in squares of CELL metres. Larger ones go together in
 // area 0, and so does all from squares with only a FEW corners to draw.
 const CELL = 90, WIDE = 65, FEW = 4000;
+// All that stands within this many metres of the walk start comes with the opening view.
+const AROUND = 50;
 const LIBRARY = { MeshStandardMaterial: 'physical', MeshPhysicalMaterial: 'physical', MeshBasicMaterial: 'basic', MeshLambertMaterial: 'lambert', MeshPhongMaterial: 'phong', MeshDepthMaterial: 'depth' };
 const TEXTURE = ['name', 'wrapS', 'wrapT', 'rotation', 'colorSpace', 'anisotropy', 'minFilter', 'magFilter', 'generateMipmaps', 'flipY', 'channel', 'matrixAutoUpdate'];
 const NOT_SAVED = new Set(['uuid', 'version', 'type', 'userData', 'onBeforeCompile', 'customProgramCacheKey', '_listeners']);
@@ -63,9 +65,9 @@ function plain(v, path) {
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const all = (attribute) => Float64Array.from({ length: attribute.count * attribute.itemSize }, (_, i) => attribute.getComponent(Math.floor(i / attribute.itemSize), i % attribute.itemSize));
 
-// `near(mesh)` tells what the opening view shows. `isProbe(texture)` marks reflections,
+// `near(mesh)` tells what the opening view shows, and `start` is where a walk begins. `isProbe(texture)` marks reflections,
 // and `sky` is the sky texture. Pictures and reflections are listed for the caller to add.
-export function freezeCampus(campus, { near, isProbe, sky, renderer = null, stamp = '' }) {
+export function freezeCampus(campus, { near, start, isProbe, sky, renderer = null, stamp = '' }) {
   if (NIGHT.value !== 0) throw new Error('Save the campus by day');
   campus.group.updateMatrixWorld(true);
   const bytes = { near: new Bytes(), areas: [new Bytes()] };
@@ -234,9 +236,30 @@ export function freezeCampus(campus, { near, isProbe, sky, renderer = null, stam
   };
   // Every object finds its area first, so a shape that two areas share goes to area 0.
   const cells = new Map(), ball = new THREE.Sphere(), setOf = new Map(sets.flatMap((s) => s.levels.flatMap((l) => l.meshes.map((m) => [m, s]))));
+  const box = new THREE.Box3(), eye = new THREE.Vector3(start.x, 1.65, start.z);
+  const byStart = (o) => {
+    const owner = o.isInstancedMesh ? o : o.geometry;
+    if (!owner.boundingBox) owner.computeBoundingBox();
+    return box.copy(owner.boundingBox).applyMatrix4(o.matrixWorld).distanceToPoint(eye) < AROUND;
+  };
+  const simplest = new Set(sets.flatMap((s) => s.levels.at(-1).meshes));
+  const spots = ({ places }) => places.flatMap(({ matrix: { elements: e } }) => [Math.round(e[12]), Math.round(e[14])]);
+  const setBy = (s) => spots(s).some((x, i, all) => i % 2 === 0 && Math.hypot(x - start.x, all[i + 1] - start.z) < AROUND);
   const areaOf = (o) => {
     if (!o.isMesh || near(o)) return null;
-    if (setOf.has(o)) ball.copy(setOf.get(o).bounds);
+    const set = setOf.get(o);
+    if (set ? simplest.has(o) && setBy(set) : byStart(o)) return null;
+    // Finer levels of the same plant travel together. Until they come, the simple level stands in.
+    if (set && !simplest.has(o)) {
+      const level = set.levels.find(({ meshes }) => meshes.includes(o)), key = level.meshes[0].geometry.uuid;
+      if (!cells.has(key)) cells.set(key, { finer: { within: level.within, spots: [] }, sets: new Set(), shapes: new Set() });
+      const cell = cells.get(key);
+      if (!cell.sets.has(set)) cell.finer.spots.push(...spots(set));
+      cell.sets.add(set);
+      cell.shapes.add(o.geometry);
+      return cell;
+    }
+    if (set) ball.copy(set.bounds);
     else {
       const owner = o.isInstancedMesh ? o : o.geometry, field = owner.boundingSphere;
       if (!field) owner.computeBoundingSphere();
@@ -316,7 +339,8 @@ export function freezeCampus(campus, { near, isProbe, sky, renderer = null, stam
     const home = homeOf(entry);
     if (home !== null) entry.area = home;
   }
-  head.areas = areas.map(({ box }) => (box ? [box.min.x, box.min.y, box.max.x, box.max.y] : null));
+  head.areas = areas.map(({ box: b, finer }) => finer ?? (b ? [b.min.x, b.min.y, b.max.x, b.max.y] : null));
+  head.start = { x: start.x, z: start.z, reach: AROUND };
   return { head, bytes, pictures, probes };
 }
 

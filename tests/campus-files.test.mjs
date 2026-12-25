@@ -23,6 +23,7 @@ const { pickQuality } = await import('../src/quality.js');
 const { photoSky } = await import('../src/surface-photos.js');
 const { sets, vehicleReach } = await import('../src/nearby.js');
 const { parked } = await import('../src/vehicles.js');
+const { SPAWN } = await import('../src/site.js');
 const { batches } = await import('../src/warm-up.js');
 const { nightGlow, finishes, bounce, setNight } = await import('../src/materials.js');
 
@@ -33,14 +34,14 @@ test('a saved campus opens with the same shapes, places, finishes and obstacles'
   vehicleReach.value = q.vehicles;
   const built = buildCampus(scene, q, 2), sky = new THREE.Texture();
   const isNear = (o) => o.name === 'ground' || o.id % 3 === 0;
-  const { head, bytes, pictures } = freezeCampus(built, { near: isNear, isProbe: () => false, sky });
+  const { head, bytes, pictures } = freezeCampus(built, { near: isNear, start: SPAWN.block, isProbe: () => false, sky });
   const before = { sets: sets.splice(0), parked: parked.splice(0), glow: nightGlow.splice(0), finishes: finishes.splice(0), bounce: bounce.splice(0) };
   assert.ok(pictures.length > 20);
 
   const near = await file(head, bytes.near), rest = await Promise.all(bytes.areas.map((b) => file({}, b)));
   assert.deepEqual(Object.keys(near.head), Object.keys(head));
   for (const e of near.head.images) e.small = { rgb: [0, 0] };
-  const again = new THREE.Scene(), order = [], given = [], spot = built.lamps[0];
+  const again = new THREE.Scene(), order = [], given = [], spot = { x: 0, z: 0 };
   let failed = 0, troubles = 0;
   const opened = openCampus({ ...near, area: async (i) => {
     order.push(i);
@@ -55,19 +56,27 @@ test('a saved campus opens with the same shapes, places, finishes and obstacles'
   assert.ok(late.some((o) => !Object.keys(o.geometry.attributes).length));
 
   assert.ok(!opened.has(spot, 0));
+  // A walk begins at once, and stops before places that are on their way.
+  const { block } = SPAWN, step = (d) => ({ x: block.x, z: block.z + d });
+  assert.ok(opened.has(block, 45) && !opened.closed(step(1), block));
+  assert.ok(!opened.closed(step(27), step(26.9)) && opened.closed(step(29), step(28.9)) && !opened.closed(step(28.9), step(29)));
   await opened.whole({ focus: () => spot, ready: async (meshes) => { given.push(...meshes); for (const m of meshes) m.layers.mask = 1; }, pause: () => {}, trouble: () => { troubles++; } });
   assert.equal(given.length, late.length);
   // Shared parts come first, then the nearest area. A failed download is tried again.
-  const away = (i) => { const [x0, z0, x1, z1] = head.areas[i]; return Math.hypot(Math.max(x0 - spot.x, 0, spot.x - x1), Math.max(z0 - spot.z, 0, spot.z - z1)); };
+  const away = (i) => { const { spots, within } = head.areas[i]; if (spots) return Math.max(0, Math.min(...spots.flatMap((x, k) => (k % 2 ? [] : Math.hypot(x - spot.x, spots[k + 1] - spot.z)))) - within); const [x0, z0, x1, z1] = head.areas[i]; return Math.hypot(Math.max(x0 - spot.x, 0, spot.x - x1), Math.max(z0 - spot.z, 0, spot.z - z1)); };
   assert.equal(order[0], 0);
   assert.equal(away(order[1]), Math.min(...head.areas.keys().filter((i) => i).map(away)));
   assert.deepEqual([troubles, order.filter((i) => i === 2).length, new Set(order).size], [1, 2, head.areas.length]);
   assert.ok(opened.has(spot, 1000) && !opened.lost(spot, 1000));
 
+  // Finer plants come by kind and hold nobody up, so losing one kind changes nothing.
+  const finer = head.areas.findIndex((a) => a?.spots), boxes = [...head.areas.keys()].filter((i) => Array.isArray(head.areas[i])), [gone, broken] = boxes;
+  assert.ok(finer > 0 && boxes.length > 3);
+
   // An area that never comes, or that breaks on opening, holds up no other.
   const { setTimeout: later } = globalThis, partly = openCampus({ ...near, area: async (i) => {
-    if (i === 3) throw new Error('gone');
-    return { bytes: i === 4 ? null : rest[i].bytes, blob: new Blob([]) };
+    if (i === gone || i === finer) throw new Error('gone');
+    return { bytes: i === broken ? null : rest[i].bytes, blob: new Blob([]) };
   } }, { scene: new THREE.Scene(), renderer: null, q, aniso: 2 });
   sets.splice(before.sets.length);
   parked.splice(before.parked.length);
@@ -79,11 +88,14 @@ test('a saved campus opens with the same shapes, places, finishes and obstacles'
     globalThis.setTimeout = later;
   }
   const middle = (i) => { const [x0, z0, x1, z1] = head.areas[i]; return { x: (x0 + x1) / 2, z: (z0 + z1) / 2 }; };
-  assert.ok(partly.lost(middle(3), 0) && partly.lost(middle(4), 0) && !partly.has(middle(3), 0));
-  assert.ok(head.areas.some((box, i) => box && partly.has(middle(i), 0)));
+  assert.ok(partly.lost(middle(gone), 0) && partly.lost(middle(broken), 0) && !partly.has(middle(gone), 0));
+  assert.ok(boxes.some((i) => partly.has(middle(i), 0)));
+
+  const [px, pz] = head.areas[finer].spots;
+  assert.equal(partly.lost({ x: px, z: pz }, 0), boxes.slice(0, 2).some((i) => { const [x0, z0, x1, z1] = head.areas[i]; return px >= x0 && px <= x1 && pz >= z0 && pz <= z1; }));
 
   // A place that has not arrived lets nobody closer and everybody away.
-  const inside = middle(3), far = { x: inside.x + 2000, z: inside.z }, at = (k) => ({ x: far.x + (inside.x - far.x) * k, z: far.z });
+  const inside = middle(gone), far = { x: inside.x + 2000, z: inside.z }, at = (k) => ({ x: far.x + (inside.x - far.x) * k, z: far.z });
   let k = 0;
   while (!partly.closed(at(k + .0005), at(k))) k += .0005;
   assert.ok(partly.has(at(k), EDGE) && !partly.has(at(k + .0005), EDGE));

@@ -63,7 +63,7 @@ status.quality = q.tier;
 
 // The build sets both. A page opened from disk builds its own campus.
 const stamp = CAMPUS_STAMPS[q.tier], saving = params.has('save');
-const saved = (SAVE_CAMPUS && saving) || location.protocol === 'file:' || params.get('saved') === '0' || params.get('photos') === '0' ? null : fetchCampus(q.tier, stamp, ['localhost', '127.0.0.1'].includes(location.hostname) ? undefined : liveFiles(q.tier, stamp));
+const saved = (SAVE_CAMPUS && saving) || location.protocol === 'file:' || params.get('saved') === '0' || params.get('photos') === '0' ? null : fetchCampus(q.tier, stamp, location.hostname === 'campus.visalan.me' ? liveFiles(q.tier, stamp) : undefined);
 
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
@@ -1381,8 +1381,18 @@ async function boot() {
     status.photos = true;
     renderer.shadowMap.needsUpdate = true;
   }
+  // Phones get less at a time, so that a walker keeps moving. All shadows are drawn again
+  // for each new one, so phones also gather those.
+  const BATCH = mobile ? 2e6 : 8e6, SHADOWS = mobile ? 3000 : 0;
   async function restOfCampus() {
     const ahead = new THREE.Vector3();
+    let shaded = 0, due = false;
+    const shade = (now = performance.now()) => {
+      if (!due || now - shaded < SHADOWS) return;
+      renderer.shadowMap.needsUpdate = true;
+      shaded = now;
+      due = false;
+    };
     await opened.whole({
       focus: () => {
         if (goal) return goal;
@@ -1392,17 +1402,18 @@ async function boot() {
       ready: async (meshes) => {
         // Shaders depend on what a mesh carries, so they wait for the shapes.
         await compileAhead(renderer, scene, camera, detail, meshes);
-        await uploadAhead(renderer, scene, camera, detail, meshes);
+        await uploadAhead(renderer, scene, camera, detail, meshes, BATCH);
         for (const o of meshes) {
           o.layers.set(0);
-          // A shadow comes with its mesh, not after it.
-          if (o.castShadow) renderer.shadowMap.needsUpdate = true;
+          if (o.castShadow) due = true;
         }
+        shade();
         await nextDraw();
       },
       pause: breathe,
       trouble: () => { if (goal && !startingOver && !offline()) showHint('The connection is slow. Still trying to load this place.', 60000); },
     });
+    shade(Infinity);
     if (relit) reflect();
     arriving = false;
     if (!opened.has(orbit.target, Infinity)) console.error('Parts of the saved campus could not be loaded');

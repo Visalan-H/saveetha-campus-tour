@@ -88,13 +88,13 @@ export function batches(meshes, limit) {
 // Hands `meshes` with their surfaces to the graphics card in batches, without drawing
 // the rest of the scene. Time says little about a batch, because a walker's own frames
 // run in between, so the bytes set its size.
-const AHEAD = 1, BATCH = 8e6;
-export async function uploadAhead(renderer, scene, camera, detail, meshes) {
+const AHEAD = 1;
+export async function uploadAhead(renderer, scene, camera, detail, meshes, limit) {
   const pixel = onePixel(renderer, detail), eye = camera.clone(), { shadowMap } = renderer;
   eye.layers.set(AHEAD);
   // Lights count towards a shader only when the camera sees their layer.
   scene.traverse((o) => { if (o.isLight) o.layers.enable(AHEAD); });
-  for (const batch of batches(meshes, BATCH)) {
+  for (const batch of batches(meshes, limit)) {
     const culled = batch.map((o) => o.frustumCulled), due = shadowMap.needsUpdate;
     for (const o of batch) {
       o.layers.set(AHEAD);

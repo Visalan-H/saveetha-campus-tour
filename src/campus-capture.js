@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { freezeCampus, packShape } from './campus-save.js';
 import { fingerprint } from './campus-open.js';
 import { renderOnGround } from './terrain.js';
+import { SPAWN } from './site.js';
 import { VIEWS, viewFov } from './views.js';
 
 // The browser half of saving: what the opening view shows, pictures and reflections.
@@ -184,7 +185,7 @@ export async function captureCampus({ campus, scene, renderer, sky, stamp, send 
   for (const top of campus.fixed) top.traverse((o) => { if (o.isMesh) meshes.push(o); });
   if (meshes.length > 65535) throw new Error('Too many meshes to tell apart');
   const shown = shownFirst(renderer, scene, meshes, VIEWS.block);
-  const { head, bytes, pictures, probes } = freezeCampus(campus, { near: (o) => shown.get(o) > SHOWN, isProbe: (t) => t.isRenderTargetTexture || t.isCubeTexture, sky, renderer, stamp });
+  const { head, bytes, pictures, probes } = freezeCampus(campus, { near: (o) => shown.get(o) > SHOWN, start: SPAWN.block, isProbe: (t) => t.isRenderTargetTexture || t.isCubeTexture, sky, renderer, stamp });
   const near = new Pictures(), areas = head.areas.map(() => new Pictures()), fine = new Pictures(), home = ({ area }) => (area === undefined ? near : areas[area]);
   for (const { texture, entry } of pictures) await savePicture(texture, entry, home(entry), fine);
   const generator = new THREE.PMREMGenerator(renderer);

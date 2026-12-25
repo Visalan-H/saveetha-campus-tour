@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
+import vm from 'node:vm';
 import * as THREE from 'three';
 import { fetchCampus, fingerprint, liveFiles } from '../src/campus-open.js';
 import { packShape } from '../src/campus-save.js';
@@ -97,6 +98,34 @@ test('files of another campus are refused, even at the same size', async () => {
     await assert.rejects(campus.area(0), /another campus/);
     assert.equal(calls.filter((n) => n === 'area0.paint').length, 3);
   } finally { reset(); }
+});
+
+test('a second thread reads the numbers of an area, and the page does it where there is none', async () => {
+  // Two corners of three numbers in steps of a half, then the order of the corners.
+  const zigzag = (v) => (v << 1) ^ (v >> 31), numbers = [2, 4, 6, 2, -4, 0], order = [0, 1], bytes = Buffer.from([...numbers, ...order].map(zigzag));
+  const area = gzipSync(Buffer.concat([Buffer.from([2, 0, 0, 0]), Buffer.from('{}'), bytes]));
+  const position = [6, 6, 1, 3, 2], index = [12, 2, 1, 1, 1], paint = Buffer.from('abc');
+  const near = await compressed({ stamp: 'one', geometries: [{ area: 1, attrs: { position }, index }], objects: [{ area: 1, g: 0 }], files: { 'near.paint': await named('abc'), 'area1.shape': await named(area), 'area1.paint': await named('abc') } });
+  const blobs = new Map(), { createObjectURL } = URL;
+  let asked = 0;
+  URL.createObjectURL = (blob) => { blobs.set('blob:one', blob); return 'blob:one'; };
+  globalThis.Worker = class {
+    constructor(url) {
+      const inside = vm.createContext({ Response, DecompressionStream, Uint8Array, Uint32Array, Float32Array, Int32Array, postMessage: (data) => this.onmessage({ data }) });
+      this.ready = blobs.get(url).text().then((text) => vm.runInContext(text, inside)).then(() => inside);
+    }
+    async postMessage(data) { asked++; (await this.ready).onmessage({ data }); }
+  };
+  setup(async (url) => reply(name(url) === 'near.shape' ? near : name(url) === 'area1.shape' ? area : paint));
+  try {
+    const campus = await fetchCampus('low', 'one'), { made } = await campus.area(1);
+    assert.equal(asked, 1);
+    assert.deepEqual([[...made.get(6)], [...made.get(12)]], [[1, 2, 3, 2, 0, 3], [0, 1]]);
+  } finally {
+    reset();
+    delete globalThis.Worker;
+    URL.createObjectURL = createObjectURL;
+  }
 });
 
 test('nearby detail keeps the fine level while the simple one is on its way', () => {
