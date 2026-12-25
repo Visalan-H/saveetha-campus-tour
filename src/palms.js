@@ -8,6 +8,7 @@ export const PALM_DETAIL = [
   { leaflets: 78, width: 0.042, bent: true, rib: 9, rings: 34, sides: 18 },
   { leaflets: 44, width: 0.12, bent: false, rib: 5, rings: 14, sides: 10 },
   { leaflets: 17, width: 0.36, bent: false, rib: 0, rings: 6, sides: 6 },
+  { leaflets: 7, width: 0.8, bent: false, rib: 0, rings: 3, sides: 4 },
 ];
 
 class Triangles {

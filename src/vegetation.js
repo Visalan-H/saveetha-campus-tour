@@ -254,9 +254,8 @@ function skyline() {
 }
 
 class Forest {
-  constructor(scene, cell = 220) {
+  constructor(scene) {
     this.scene = scene;
-    this.cell = cell;
     this.meshes = [];
   }
 
@@ -264,37 +263,32 @@ class Forest {
     this.addLevels([{ parts: [[geometry, material, opts]] }], transforms);
   }
 
-  // Each level lists [geometry, material, options] parts and how near it applies.
+  // Each level lists [geometry, material, options] parts and how near it applies. One batch
+  // holds a whole species, because the cost of a draw matters more than its size.
   addLevels(levels, transforms) {
-    const cells = new Map();
-    for (const t of transforms) {
-      const key = `${Math.floor(t.x / this.cell)},${Math.floor(t.z / this.cell)}`;
-      if (!cells.has(key)) cells.set(key, []);
-      cells.get(key).push(t);
-    }
+    if (!transforms.length) return;
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (const list of cells.values()) {
-      const places = list.map((t) => {
-        q.setFromAxisAngle(up, t.rot || 0);
-        const v = Math.sin(t.x * 15.7 + t.z * 7.1), light = 0.9 + 0.16 * Math.cos(t.z * 3.7 + t.x);
-        return {
-          matrix: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y || 0, t.z), q, new THREE.Vector3(t.s, t.sy || t.s, t.s)),
-          color: new THREE.Color(light * (1 + 0.12 * v), light, light * (1 - 0.1 * v)),
-        };
-      });
-      const built = levels.map(({ parts, within }) => ({
-        within,
-        meshes: parts.map(([geometry, material, { shadow = true, receive = true, depth = null } = {}]) => {
-          const m = new THREE.InstancedMesh(geometry, material, list.length);
-          m.castShadow = shadow;
-          m.receiveShadow = receive;
-          if (depth) m.customDepthMaterial = depth;
-          this.meshes.push(m);
-          return m;
-        }),
-      }));
-      new NearbyDetail(this.scene, built, places, { tintAll: true });
-    }
+    const places = transforms.map((t) => {
+      q.setFromAxisAngle(up, t.rot || 0);
+      const v = Math.sin(t.x * 15.7 + t.z * 7.1), light = 0.9 + 0.16 * Math.cos(t.z * 3.7 + t.x);
+      return {
+        matrix: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y || 0, t.z), q, new THREE.Vector3(t.s, t.sy || t.s, t.s)),
+        color: new THREE.Color(light * (1 + 0.12 * v), light, light * (1 - 0.1 * v)),
+      };
+    });
+    const built = levels.map(({ parts, within, limit }) => ({
+      within,
+      limit,
+      meshes: parts.map(([geometry, material, { shadow = true, receive = true, depth = null } = {}]) => {
+        const m = new THREE.InstancedMesh(geometry, material, transforms.length);
+        m.castShadow = shadow;
+        m.receiveShadow = receive;
+        if (depth) m.customDepthMaterial = depth;
+        this.meshes.push(m);
+        return m;
+      }),
+    }));
+    new NearbyDetail(this.scene, built, places, { tintAll: true });
   }
 }
 
@@ -327,11 +321,12 @@ export function buildVegetation(scene, tex, layout, q) {
   // Shapes draw from their own seed, so editing one plant never moves another.
   const shape = rng(405);
   // Low quality skips the finest level.
-  const levels = (build, near, far) => [0, 1, 2].slice(low ? 1 : 0).map((k) => ({ parts: build(k), within: [near, far][k] * q.reach }));
+  // Trees keep a very simple shape beyond the horizon range. Shrubs are too small to see there.
+  const levels = (build, near, far, simplest = 2) => [0, 1, 2, 3].slice(low ? 1 : 0, simplest + 1).map((k) => ({ parts: build(k), within: [near, far][k], limit: k === 2 && simplest > 2 ? 'horizon' : undefined }));
   const plantPalms = (plan, list, bark = palmBarkMat) => forest.addLevels(levels((k) => {
     const g = palmGeometry(plan, k);
     return [[g.trunk, bark], [g.fronds, frondMat]];
-  }, 34, 95), list);
+  }, 34, 95, 3), list);
 
   const variants = 4;
   const palmBuckets = Array.from({ length: variants }, () => []);
@@ -363,7 +358,7 @@ export function buildVegetation(scene, tex, layout, q) {
     const built = levels((k) => {
       const g = treeGeometry(plan, k);
       return [[g.trunk, barkMat], [g.canopy, leafMat, { depth: leafDepth }]];
-    }, 24, 80);
+    }, 24, 80, 3);
     forest.addLevels(built, treeBuckets[v]);
     return built[0].parts[0][0];
   });
@@ -384,14 +379,16 @@ export function buildVegetation(scene, tex, layout, q) {
   const clippedAt = (p) => p.clipped || Math.hypot(p.x, p.z) < 135;
   const plantBushes = (spec, list, mat = shrubLeafMat) => {
     const seed = Math.floor(shape() * 1e6), { tint = [1, 1, 1], thin = 1 } = spec;
-    forest.addLevels(levels((k) => {
+    const shapes = levels((k) => {
       const g = bushGeometry(rng(seed), spec, k), color = g.canopy.attributes.color;
       for (let i = 0; i < color.count; i++) color.setXYZ(i, color.getX(i) * tint[0], color.getY(i) * tint[1], color.getZ(i) * tint[2]);
       g.canopy.scale(1, 1, thin);
       const parts = [[g.canopy, mat, { depth: leafDepth, shadow: k < 2 }]];
       if (g.wood) parts.push([g.wood, barkMat, { shadow: false }]);
       return parts;
-    }, 16, 48), list);
+    }, 16, 48);
+    shapes[shapes.length - 1].limit = 'shrubs';
+    forest.addLevels([...shapes, { parts: [] }], list);
   };
   // A dense inner mass under the leaf cards, so a clipped shrub reads as solid
   // foliage instead of loose cards with sky or lawn showing through.

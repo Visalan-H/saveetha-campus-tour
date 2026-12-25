@@ -143,6 +143,27 @@ export function mesh(geo, mat, { cast = true, receive = true, name } = {}) {
   return m;
 }
 
+// A box with a sign on one face draws once per face. Faces that share a material become one draw.
+export function joinFaces(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !Array.isArray(o.material) || !o.geometry.index) return;
+    const { geometry: g, material } = o, used = [...new Set(g.groups.map(({ materialIndex }) => material[materialIndex]))];
+    if (used.length === g.groups.length) return;
+    const index = [], joined = g.clone();
+    joined.clearGroups();
+    used.forEach((m, k) => {
+      const start = index.length;
+      for (const { start: from, count, materialIndex } of g.groups) {
+        if (material[materialIndex] === m) for (let i = from; i < from + count; i++) index.push(g.index.getX(i));
+      }
+      joined.addGroup(start, index.length - start, k);
+    });
+    joined.setIndex(index);
+    o.geometry = joined;
+    o.material = used;
+  });
+}
+
 // Paint, plastic, stone and cladding are dielectrics. A part-metal value on
 // them tints reflections with the base colour and reads as a plastic sheen
 // under the sky probe. True metals and the glass stand-ins keep their values,
