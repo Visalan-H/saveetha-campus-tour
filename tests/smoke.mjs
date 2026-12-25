@@ -68,8 +68,9 @@ const parts = {
 
   walk() {
     const ring = run('mode=walk&focus=ring&q=low&autowalk=20&jumpTest', '800,600');
-    check(ring['controls-ok'] === 'true', 'FP and TP switch cameras and W hides the walking controls');
-    check(ring.restored === 'true', 'Controls stay hidden through brief pauses and return promptly after movement');
+    check(ring['starts-third'] === 'true', 'Walking starts in third person with its button selected');
+    check(ring['controls-ok'] === 'true', 'FP and TP switch cameras and the walking controls stay up while W is held');
+    check(ring.restored === 'true', 'K hides the walking controls, leaves its own button after movement and brings them back');
     check(ring['camera-key'] === 'true', 'The displayed V shortcut switches between FP and TP');
     check(ring['avatar-toggle'] === 'true', 'Top-bar character toggle switches between male and female avatars');
     check(ring['mouse-ok'] === 'true', 'Mouse look survives button release without pointer lock and Escape restores the cursor');

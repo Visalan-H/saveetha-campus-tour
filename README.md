@@ -72,7 +72,8 @@ Want your profile photo on it? Open a pull request from your own account that ad
 | Go to ground level | Select **Walk here** or **Walk to entrance** | Tap the same button |
 | Move and look | WASD or arrows to move, mouse to look | Drag on the left to move and on the right to look |
 | Run, jump or roll | Hold Shift to run, Space to jump, C or Ctrl to roll | Tap **Jump** or **Roll** |
-| Switch 1st / 3rd person | Press V or select **1st** / **3rd** | Tap **1st** / **3rd** |
+| Switch 3rd / 1st person | Walks start in 3rd person. Press V or select an icon at the top | Tap an icon at the top |
+| Hide or show the walking controls | Press K or select **Hide** / **Show** | Tap **Hide** / **Show** |
 | Return to the sky | Select **Aerial view** | Tap **Aerial view** |
 
 ## Run it offline

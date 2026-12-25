@@ -377,6 +377,8 @@ async function boot() {
       if (event.detail) canvas.focus({ preventScroll: true });
     });
   }
+  // Visitors start behind their walker. Matched photos and captures need the exact eye position.
+  walk.setThirdPerson(!params.has('at') && !params.has('capture'));
   const toggleGender = () => syncGenderUi(avatar.setGender(avatar.gender === 'female' ? 'male' : 'female'));
   maleBtn.addEventListener('click', () => syncGenderUi(avatar.setGender('male')));
   femaleBtn.addEventListener('click', () => syncGenderUi(avatar.setGender('female')));
@@ -385,6 +387,33 @@ async function boot() {
     if (e.code !== 'KeyP' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || mode !== 'walk' ||
       document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
     toggleGender();
+  });
+
+  const controlsBtn = $('toggle-controls');
+  let controlsShown = true;
+  try { controlsShown = localStorage.getItem('campus-controls') !== 'off'; } catch { /* storage blocked */ }
+  const syncControls = () => {
+    document.body.dataset.controls = controlsShown ? 'on' : 'off';
+    const action = controlsShown ? 'Hide' : 'Show';
+    controlsBtn.querySelector('span').textContent = action;
+    controlsBtn.setAttribute('aria-label', `${action} controls`);
+    controlsBtn.title = `${action} controls (K)`;
+    if (!controlsShown) closeMoves();
+  };
+  const toggleControls = () => {
+    controlsShown = !controlsShown;
+    try { localStorage.setItem('campus-controls', controlsShown ? 'on' : 'off'); } catch { /* storage blocked */ }
+    syncControls();
+  };
+  syncControls();
+  controlsBtn.addEventListener('click', (event) => {
+    toggleControls();
+    if (event.detail) canvas.focus({ preventScroll: true });
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyK' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || mode !== 'walk' ||
+      document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    toggleControls();
   });
 
   const walkBtn = $('walk');
@@ -685,6 +714,14 @@ async function boot() {
     setMode('walk');
   }
 
+  // The flight ends at eye level. From there the camera draws back behind the walker.
+  function land() {
+    walk.enable();
+    if (!walk.thirdPerson || reduceMotion) return;
+    walk.camDist = 0.6;
+    walk.camY = camera.position.y;
+  }
+
   function enterWalk() {
     if (mode !== 'aerial') return;
     const s = spawnFor(walkStops[view] ? view : 'block');
@@ -700,7 +737,7 @@ async function boot() {
     via.y = Math.max(camera.position.y * 0.5, 22);
     fitShadow(s.pos.x, s.pos.z, 95);
     flyTo(s.pos, lookQuat(s.pos, s.look), 2.6, via, () => {
-      walk.enable();
+      land();
       setMode('walk');
     });
   }
@@ -727,7 +764,7 @@ async function boot() {
     setMode('flying');
     fitShadow(x, z, 95);
     flyTo(pos, lookQuat(pos, target), 2.6, via, () => {
-      walk.enable();
+      land();
       dropped = true;
       setMode('walk');
       dropped = false;
@@ -1113,21 +1150,37 @@ async function boot() {
       $('loader').classList.add('done');
       if (params.has('shot')) $('loader').remove();
       if (autowalk && mode === 'walk') {
+        document.body.dataset.startsThird = String(walk.thirdPerson && avatar.group.visible &&
+          cam3rdBtn.getAttribute('aria-pressed') === 'true' && cam1stBtn.getAttribute('aria-pressed') === 'false');
+        // The walks below measure eye positions.
+        cam1stBtn.click();
+        walk.update(0);
         if(params.has('jumpTest')){
           cam3rdBtn.click();
           const third = walk.thirdPerson && cam3rdBtn.getAttribute('aria-pressed') === 'true';
           cam1stBtn.click();
+          const faded = () => {
+            void getComputedStyle(tour).opacity; // Starts the fade, so it can be finished here.
+            for (const fade of tour.getAnimations()) fade.finish();
+            return getComputedStyle(tour).opacity === '0';
+          };
+          const pressK = () => canvas.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', bubbles: true }));
+          const keysShown = () => rollBtn.getClientRects().length > 0;
           canvas.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
           updateTourControls();
           document.body.dataset.controlsOk = String(third && !walk.thirdPerson &&
-            walkActions.getClientRects().length && tour.classList.contains('moving'));
+            tour.classList.contains('moving') && keysShown() && !faded());
+          pressK();
+          const hidden = !keysShown() && faded();
           canvas.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
           const stoppedAt = performance.now();
           updateTourControls(stoppedAt);
           updateTourControls(stoppedAt + 100);
-          const heldHidden = tour.classList.contains('moving');
+          const heldHidden = faded();
           updateTourControls(stoppedAt + 200);
-          document.body.dataset.restored = String(heldHidden && !tour.classList.contains('moving'));
+          const switchLeft = !faded() && !keysShown() && controlsBtn.getClientRects().length > 0;
+          pressK();
+          document.body.dataset.restored = String(hidden && heldHidden && switchLeft && keysShown());
           const toggleCamera = () => canvas.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV', bubbles: true }));
           toggleCamera();
           const switched = walk.thirdPerson && cam3rdBtn.getAttribute('aria-pressed') === 'true';
