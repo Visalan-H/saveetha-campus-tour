@@ -59,6 +59,9 @@ test('a saved campus opens with the same shapes, places, finishes and obstacles'
   // A walk begins at once, and stops before places that are on their way.
   const { block } = SPAWN, step = (d) => ({ x: block.x, z: block.z + d });
   assert.ok(opened.has(block, 45) && !opened.closed(step(1), block));
+  // A tap can start a walk anywhere a walker can already reach.
+  assert.ok(opened.has(step(20)) && !opened.has(step(20), 45));
+  assert.ok(!opened.has(step(29)));
   assert.ok(!opened.closed(step(27), step(26.9)) && opened.closed(step(29), step(28.9)) && !opened.closed(step(28.9), step(29)));
   await opened.whole({ focus: () => spot, ready: async (meshes) => { given.push(...meshes); for (const m of meshes) m.layers.mask = 1; }, pause: () => {}, trouble: () => { troubles++; } });
   assert.equal(given.length, late.length);

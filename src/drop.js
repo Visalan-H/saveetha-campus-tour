@@ -117,6 +117,7 @@ export function createDropWalker({ canvas, camera, scene, world, badge, onDrop, 
     if (e.key === 'Escape' && (armed || drag)) reset();
   });
   return {
+    get markerVisible() { return ring.visible; },
     setActive(on) { active = on; badge.hidden = !on; reset(); },
   };
 }

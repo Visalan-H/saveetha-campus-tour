@@ -334,11 +334,11 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
     // Resolves once the surfaces of the opening view are in place.
     painted: () => paint.then((blob) => paintAll(blob)),
     // Tells whether everything within `reach` metres of a spot stands.
-    has: (spot, reach) => !missing.size || gap(spot) > reach,
+    has: (spot, reach = EDGE) => !missing.size || gap(spot) > reach,
     // Tells whether a step leads towards an area that is on its way. Steps back stay free.
     closed: (to, from) => missing.size > 0 && gap(to) < EDGE && gap(to) < gap(from),
     // Tells whether something there could not be had, however often it was tried.
-    lost: (spot, reach) => [...lost].some((i) => !i || (!head.areas[i].spots && away(i, spot) <= reach)),
+    lost: (spot, reach = EDGE) => [...lost].some((i) => !i || (!head.areas[i].spots && away(i, spot) <= reach)),
     // Brings the rest, nearest to `focus()` first. `ready(meshes)` lets the meshes appear,
     // and `trouble()` hears about failed tries. An area that fails holds up no other.
     async whole({ focus, ready, pause, trouble }) {
@@ -376,7 +376,17 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
       const left = new Set([...missing].filter((i) => i));
       const worker = async () => {
         while (left.size) {
-          const spot = focus(), [i] = [...left].sort((a, b) => away(a, spot) - away(b, spot));
+          // Each distance can scan hundreds of plants. Measure each area at most once.
+          const spot = focus();
+          let i, nearest = Infinity;
+          for (const candidate of left) {
+            const distance = away(candidate, spot);
+            if (i === undefined || distance < nearest) {
+              i = candidate;
+              nearest = distance;
+              if (!nearest) break;
+            }
+          }
           left.delete(i);
           await bring(i);
         }

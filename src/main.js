@@ -460,18 +460,18 @@ async function boot() {
     if (goal) hint.classList.remove('show');
     goal = afterwards = null;
   }
-  function hold(spot, go) {
+  function hold(spot, go, reach) {
     letGo();
-    if (!opened || opened.has(spot, 45)) return false;
-    giveUp(spot, 45);
-    goal = { x: spot.x, z: spot.z };
+    if (!opened || opened.has(spot, reach)) return false;
+    giveUp(spot, reach);
+    goal = { x: spot.x, z: spot.z, reach };
     afterwards = go;
     tellWaiting();
     return true;
   }
   function stillArriving() {
     if (!opened) return false;
-    if (afterwards && opened.has(goal, 45)) {
+    if (afterwards && opened.has(goal, goal.reach)) {
       const go = afterwards;
       letGo();
       go();
@@ -481,7 +481,7 @@ async function boot() {
     const [spot, reach] = mode === 'walk' ? [walk.pos, EDGE - 7] : [camera.position, EDGE];
     if (!afoot || opened.has(spot, reach)) {
       if (!afterwards) letGo();
-      else giveUp(goal, 45);
+      else giveUp(goal, goal.reach);
       return false;
     }
     giveUp(spot, reach);
@@ -640,7 +640,10 @@ async function boot() {
     if (!VIEWS[key] || mode === 'flying' || mode === 'intro' || mode === 'tour') return;
     if (explorer.matches(':popover-open')) explorer.hidePopover();
     if (mode === 'aerial' && key === view) { resetView(); return; }
-    if (key !== 'free' && key !== 'solai' && hold(VIEWS[key].walkFirst ? spawnFor(key).pos : v3(VIEWS[key].target), () => goToView(key))) return;
+    if (key !== 'free' && key !== 'solai') {
+      const { walkFirst, target } = VIEWS[key];
+      if (hold(walkFirst ? spawnFor(key).pos : v3(target), () => goToView(key), walkFirst ? EDGE : 45)) return;
+    }
     if (mode === 'aerial') lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     if (key === 'free' && mode === 'aerial' && view !== 'solai') {
       // Free roam starts from where the camera already is.
@@ -691,7 +694,7 @@ async function boot() {
     if (view !== 'solai' && hold(s.pos, enterWalk)) return;
     lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     setMode('flying');
-    if (VIEWS[view].walkFirst) {
+    if (VIEWS[view].walkFirst || (mobile && arriving)) {
       placeWalker(s);
       return;
     }
@@ -722,6 +725,12 @@ async function boot() {
     direction.normalize();
     const pos = new THREE.Vector3(x, floorAt(x, z) + 1.65, z);
     const target = pos.clone().add(direction);
+    if (mobile && arriving) {
+      dropped = true;
+      placeWalker({ pos, look: target });
+      dropped = false;
+      return;
+    }
     const via = camera.position.clone().lerp(pos, 0.5);
     via.y = Math.max(camera.position.y * 0.5, pos.y + 10);
     setMode('flying');
@@ -1092,7 +1101,11 @@ async function boot() {
       status.room = walk.room;
     }
     updateLawn(camera.position);
-    if (updateNearby(camera.position)) renderer.shadowMap.needsUpdate = true;
+    if (updateNearby(camera.position)) {
+      if (mobile && arriving) pendingShadow = true;
+      else renderer.shadowMap.needsUpdate = true;
+    }
+    if (pendingShadow && performance.now() - lastShadow >= SHADOWS) refreshPendingShadow();
     followShadow();
     placeAnchor();
     if (settled()) return;
@@ -1357,11 +1370,13 @@ async function boot() {
   const stopAt = Number(params.get('frames')) || (captureAt > 0 ? captureAt : -1);
   // While the rest arrives, an unchanged picture is left alone. That frees the
   // graphics card for the work.
-  const drawn = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+  const drawn = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), marker: false };
   const settled = () => {
     // A capture wants only the finished picture. Drawing each step in software takes over 20 minutes.
     if (captureAt > 0 && opened && status.frames > 3 && document.body.dataset.sharp !== '1') return true;
     if (!arriving || (status.frames || 0) < 4 || mode !== 'aerial' || flight) return false;
+    if (dropWalker.markerVisible || drawn.marker) redraw = 1;
+    drawn.marker = dropWalker.markerVisible;
     if (!redraw && !renderer.shadowMap.needsUpdate && !document.querySelector('dialog[open]') && camera.position.distanceToSquared(drawn.at) < 1e-6 && camera.quaternion.angleTo(drawn.turn) < 1e-5) return true;
     redraw = 0;
     drawn.at.copy(camera.position);
@@ -1384,15 +1399,14 @@ async function boot() {
   // Phones get less at a time, so that a walker keeps moving. All shadows are drawn again
   // for each new one, so phones also gather those.
   const BATCH = mobile ? 2e6 : 8e6, SHADOWS = mobile ? 3000 : 0;
+  let lastShadow = 0, pendingShadow = false;
+  function refreshPendingShadow() {
+    renderer.shadowMap.needsUpdate = true;
+    lastShadow = performance.now();
+    pendingShadow = false;
+  }
   async function restOfCampus() {
     const ahead = new THREE.Vector3();
-    let shaded = 0, due = false;
-    const shade = (now = performance.now()) => {
-      if (!due || now - shaded < SHADOWS) return;
-      renderer.shadowMap.needsUpdate = true;
-      shaded = now;
-      due = false;
-    };
     await opened.whole({
       focus: () => {
         if (goal) return goal;
@@ -1405,15 +1419,14 @@ async function boot() {
         await uploadAhead(renderer, scene, camera, detail, meshes, BATCH);
         for (const o of meshes) {
           o.layers.set(0);
-          if (o.castShadow) due = true;
+          if (o.castShadow) pendingShadow = true;
         }
-        shade();
         await nextDraw();
       },
       pause: breathe,
       trouble: () => { if (goal && !startingOver && !offline()) showHint('The connection is slow. Still trying to load this place.', 60000); },
     });
-    shade(Infinity);
+    if (pendingShadow) refreshPendingShadow();
     if (relit) reflect();
     arriving = false;
     if (!opened.has(orbit.target, Infinity)) console.error('Parts of the saved campus could not be loaded');

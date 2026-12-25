@@ -33,6 +33,49 @@ const script = (saved) => `
   const { colliders, calls, triangles } = window.__campus;
   return { first, whole, colliders, calls, triangles };`;
 
+// Keep all later downloads pending so a finished campus cannot hide a blocked first step.
+async function checkFirstStep(tier) {
+  const result = await runPage({
+    html: html.replace('<head>', `<head><script>
+      const media = window.matchMedia.bind(window);
+      window.matchMedia = (query) => query === '(pointer: coarse)' ? { matches: true } : media(query);
+      const get = window.fetch;
+      window.fetch = (url, options) => {
+        if (!String(url).includes('/area')) return get(url, options);
+        window.waitingForArea = true;
+        return new Promise(() => {});
+      };
+    </script>`),
+    query: `q=${tier}&intro=0&look=day`,
+    size: '390,844',
+    script: `
+      const frame = () => new Promise(requestAnimationFrame);
+      const deadline = performance.now() + 180000;
+      while (!window.__campus?.ready && !window.__campus?.errors.length) {
+        if (performance.now() > deadline) throw Error('Opening view did not load');
+        await frame();
+      }
+      const tour = window.__campus;
+      if (!window.waitingForArea) throw Error('Expected a saved campus with areas pending');
+      document.getElementById('drop-walker').click();
+      if (tour.mode !== 'walk') throw Error('Walk did not start immediately');
+      for (let i = 0; i < 3 && !tour.position; i++) await frame();
+      if (!tour.position) throw Error('No walking frame after entry');
+      const [x, z] = tour.position, canvas = document.getElementById('scene');
+      const touch = (type, clientY) => canvas.dispatchEvent(new TouchEvent(type, {
+        cancelable: true, changedTouches: [new Touch({ identifier: 1, target: canvas, clientX: 60, clientY })],
+      }));
+      touch('touchstart', 500);
+      touch('touchmove', 440);
+      for (let i = 0; i < 12; i++) {
+        await frame();
+        if (Math.hypot(tour.position[0] - x, tour.position[1] - z) > .1) return tour.position;
+      }
+      throw Error('Touch did not move the walker before the rest arrived');`,
+  });
+  console.log(`ok ${tier} first touch moved the walker to ${result}`);
+}
+
 let failed = false;
 for (const tier of tiers) for (const [name, query] of Object.entries(VIEWS).slice(0, every ? undefined : 1)) {
   const pictures = [], results = [];
@@ -58,5 +101,6 @@ for (const tier of tiers) for (const [name, query] of Object.entries(VIEWS).slic
   const ok = off < LIMIT && results[0].colliders === results[1].colliders && results[0].calls === results[1].calls;
   failed ||= !ok;
   console.log(`${ok ? 'ok' : 'NOT OK'} ${tier} ${name}: difference ${off.toFixed(2)} of 255; built ${seconds[0]}; saved ${seconds[1]}; colliders ${results.map((r) => r.colliders).join(' and ')}; draws ${results.map((r) => r.calls).join(' and ')}; triangles ${results.map((r) => r.triangles).join(' and ')}`);
+  if (name === 'opening' && tier !== 'high') await checkFirstStep(tier);
 }
 if (failed) process.exitCode = 1;
