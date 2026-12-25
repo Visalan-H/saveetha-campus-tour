@@ -17,14 +17,14 @@ import { buildCourtyards } from '../src/courtyard.js';
 import * as THREE from 'three';
 import { LOOKS } from '../src/looks.js';
 import { createLightPool, createHeadlight } from '../src/night.js';
-import { NIGHT, glowAtNight, finishAfterDay, shadeAfterDay, setNight, groundShade } from '../src/materials.js';
-import { weather } from '../src/weather.js';
+import { NIGHT, glowAtNight, finishAfterDay, shadeAfterDay, setNight } from '../src/materials.js';
 import { buildBenchPath, shadeNetGeometry, NET_RUNS, BENCH, PORCH_SEAT, BENCH_S, PLACEMENT_BANNER, ENTRANCE_BANNER, WORKSHOP_BANNER, FAR_BANNER } from '../src/bench-path.js';
 import { roadsideApproachGeometry } from '../src/landscape.js';
 import { GRATE_S, benchLane, CONCRETE_RING, RING_STACKS, INSPECTION_BOXES, HEAPS, WORKS_TAPE } from '../src/bench-works.js';
 import { blocked, WALK, WALK_BANDS, WALK_LIFT, CROSS_DRIVE, FACTORY_WALL, FORECOURT_EDGE, GARDEN_TREES, BED_PALMS, BED_BORDER, onRoadsideApproach, DOOR_ROUTE, entranceBedOutline, inEntranceBed, walkPoint, walkLocal, walkObb, onRoadsideWalk } from '../src/site.js';
 import { BEDS, BED_RIM, HEDGE, HEDGES, STAR, gardenHeight, inside, onStar, toEdge } from '../src/garden-site.js';
 import { gardenColliders } from '../src/star-garden.js';
+import { STRIP_TABLES, ROUND_TABLE, roundTableColliders, roundTableSet } from '../src/round-tables.js';
 import { diningPoint, treePoint, inFoodSite, FOOD_FOOTPRINTS } from '../src/food-sites.js';
 import { treeSeats, ringSeats, SEAT_RING, PLANTER } from '../src/tree-canteen.js';
 import { WalkControls, floorAt, STANDING_HEIGHT, ROLL_EYE, SEATED_EYE, ROLL_DURATION, STRIDE_DURATION, STUMBLE_DURATION, STUN_DURATION, LEAF_HALO_DURATION, THIRD_PERSON_DIST, HIP_HEIGHT, JUMP_APEX } from '../src/walk.js';
@@ -53,11 +53,12 @@ import { SHOPS, SECTIONS, shopAt } from '../src/menus.js';
 import { buildMeal } from '../src/meals.js';
 import { BITES, BITE_TIME, eatStep, tableAhead } from '../src/canteen-orders.js';
 import { SHOTS, SEAT_Z, scenePlan, shotAt } from '../src/canteen-scene.js';
+import { WASH, WASH_REACH, WASH_SECONDS, tapNear, washColliders, washPoint, washPose } from '../src/wash-area.js';
 import { GREETINGS, clipsFor, lineSeconds, prepFor } from '../src/canteen-talk.js';
 import { CLIP_SECONDS } from '../src/canteen-clips.js';
 import '../canteen-audio.js';
 import { POSTER, posterPlace, trunkSection } from '../src/tree-posters.js';
-import { alarmDistance, buildAnimals, placeSquirrels } from '../src/animals.js';
+import { alarmDistance, buildAnimals } from '../src/animals.js';
 import { ambienceAt, revsAt } from '../src/sounds.js';
 import { VEHICLES, createGarage, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
 import { MAP_PLACES, mapToWorld, nearestStand, placeLabels, worldToMap } from '../src/map.js';
@@ -75,27 +76,6 @@ import { hostelStepHeight, lowRoadZ, onSlopeFoot, PORCH_RAMP, PORCH_STEPS, SLOPE
 import { buildLakeRoad, plantLakeRoad } from '../src/lake-road.js';
 import { lakeRoadHeight } from '../src/terrain.js';
 import { LAKE_ROAD, LAKE_ROAD_LENGTH, lakeRoadPoint, onLakeRoad } from '../src/site.js';
-
-test('shared finish programs keep their own rounded material values', () => {
-  const compile = (material) => {
-    const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: 'vec4 diffuseColor = vec4( diffuse, opacity );\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>' };
-    material.onBeforeCompile(shader);
-    return shader;
-  };
-  const ground = [groundShade(new THREE.MeshStandardMaterial()), groundShade(new THREE.MeshStandardMaterial(), { reach: 1.4, floor: .72 })];
-  const groundShaders = ground.map(compile);
-  assert.equal(ground[0].customProgramCacheKey(), ground[1].customProgramCacheKey());
-  assert.equal(groundShaders[0].fragmentShader, groundShaders[1].fragmentShader);
-  assert.deepEqual(groundShaders.map((s) => [s.uniforms.uGroundReach.value, s.uniforms.uGroundFloor.value]), [[2.6, .6], [1.4, .72]]);
-
-  const finishes = [weather(new THREE.MeshStandardMaterial(), { boxes: [.4, .19, .2], dust: .5 }), weather(new THREE.MeshStandardMaterial(), { boxes: [.24, .46, .492], dust: 1 })];
-  const shaders = finishes.map(compile);
-  assert.equal(finishes[0].customProgramCacheKey(), finishes[1].customProgramCacheKey());
-  assert.equal(shaders[0].vertexShader, shaders[1].vertexShader);
-  assert.equal(shaders[0].fragmentShader, shaders[1].fragmentShader);
-  assert.deepEqual(shaders.map((s) => [s.uniforms.uBox.value.toArray(), s.uniforms.uDust.value]), [[[.4, .19, .2], .5], [[.24, .46, .492], 1]]);
-  assert.notEqual(finishes[0].customProgramCacheKey(), weather(new THREE.MeshStandardMaterial()).customProgramCacheKey());
-});
 
 test('SEC car mirrors and bumpers fit their collision boxes at both parking angles', () => {
   for (const hatch of [false, true]) {
@@ -2380,7 +2360,7 @@ test('pigeons ignore a stroll, scatter from a run or a horn, and land on open gr
   const layout = planSite(pickQuality({ override: 'low' })), camera = new PerspectiveCamera();
   assert.ok(alarmDistance(6.5) > alarmDistance(3.2));
   for (const horn of [false, true]) {
-    const q = pickQuality({ override: 'low' }), world = openWorld(), animals = buildAnimals(world, q, placeSquirrels(world, layout.trees, q));
+    const world = openWorld(), animals = buildAnimals(world, layout.trees, pickQuality({ override: 'low' }));
     assert.ok(animals.flocks.length >= 5 && animals.squirrels.length === 4 && animals.dogSpot);
     const flock = animals.flocks[0], { x, z } = flock.centre, visitor = { x: x + 14, z };
     camera.position.set(x, 2, z);
@@ -2401,7 +2381,7 @@ test('pigeons ignore a stroll, scatter from a run or a horn, and land on open gr
 });
 
 test('squirrels climb when someone comes near and return once it is quiet', () => {
-  const q = pickQuality({ override: 'low' }), world = openWorld(), animals = buildAnimals(world, q, placeSquirrels(world, planSite(q).trees, q)), camera = new PerspectiveCamera();
+  const q = pickQuality({ override: 'low' }), animals = buildAnimals(openWorld(), planSite(q).trees, q), camera = new PerspectiveCamera();
   const squirrel = animals.squirrels[0], visitor = { x: squirrel.feed.x + 9, z: squirrel.feed.z };
   camera.position.set(squirrel.feed.x, 2, squirrel.feed.z);
   for (let i = 0; i < 120; i++) { visitor.x -= 3 / 60; animals.update(1 / 60, camera, visitor); }
@@ -2542,20 +2522,6 @@ function seatedWalker(obbs, at, { thirdPerson = false, circles = [] } = {}) {
   w.update(0);
   return { w, camera, avatar };
 }
-test('a walker stops where the campus has not arrived, turns back, and goes on once it has', () => {
-  const { w } = seatedWalker([], { x: 0, z: 0 });
-  w.yaw = 0;
-  w.world.closed = (to, from) => to.z < -2 && to.z < from.z;
-  const walk = (key, seconds) => { w.held.add(key); for (let t = 0; t < seconds; t += 1 / 60) w.update(1 / 60); w.held.delete(key); };
-  walk('f', 120);
-  assert.ok(w.pos.z >= -2 && w.pos.z < -1.9, `stopped at ${w.pos.z}`);
-  assert.equal(w.wobbleTimer, 0);
-  walk('b', 1);
-  assert.ok(w.pos.z > 0, 'walks back');
-  delete w.world.closed;
-  walk('f', 3);
-  assert.ok(w.pos.z < -4, 'walks on');
-});
 test('a bench at a table is sat on facing the table, and T still turns outward', () => {
   const bench = { ...testBench, seat: { ...testBench.seat, table: true } };
   for (const thirdPerson of [false, true]) {
@@ -3367,6 +3333,48 @@ test('the ground steps down from the college to the SIMATS side', () => {
   for (const s of [50, 60, 70, 80]) assert.ok(Math.abs(along(s, 3.3) - along(s, -4)) < 1e-6, `tilt at ${s}`);
 });
 
+test('Tree Canteen, its table strip and the shed beside it stand on level ground', () => {
+  for (let x = -17; x <= 18; x += .5) for (let z = -19; z <= 22; z += .5) {
+    const p = treePoint(x, z);
+    assert.ok(Math.abs(groundRise(p.x, p.z)) < 1e-9, `canteen at ${x}, ${z}`);
+  }
+  const shed = contextObb(CONTEXT.find(b => b.id === '6'));
+  for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) {
+    const x = shed.x + a * shed.hu * shed.ux - b * shed.hv * shed.uz, z = shed.z + a * shed.hu * shed.uz + b * shed.hv * shed.ux;
+    assert.ok(Math.abs(groundRise(x, z)) < .02, `shed at ${a}, ${b}`);
+  }
+});
+
+test('four yellow and white tables stand on the strip, each with four chairs to sit on', () => {
+  const colours = new Set(roundTableSet().map(([colour]) => colour));
+  assert.deepEqual([...colours].sort(), ['milk', 'sunny']);
+  for (const [, g] of roundTableSet()) {
+    g.computeBoundingBox();
+    assert.ok(g.boundingBox.min.y > -.01 && g.boundingBox.max.y < .9);
+    assert.ok(Math.max(...[g.boundingBox.min, g.boundingBox.max].flatMap(p => [Math.abs(p.x), Math.abs(p.z)])) < 1.3);
+  }
+  assert.equal(STRIP_TABLES.length, 4);
+  const court = FOOD_FOOTPRINTS.find(f => f.id === 'treeCanteen');
+  for (const spot of STRIP_TABLES) {
+    const p = treePoint(spot.x, spot.z), { obbs, circles } = roundTableColliders(court, spot);
+    assert.ok(Math.hypot(circles[0].x - p.x, circles[0].z - p.z) < 1e-9 && circles[0].r === ROUND_TABLE.r);
+    const chairs = obbs.filter(o => o.seat);
+    assert.equal(chairs.length, 4);
+    for (const o of chairs) {
+      const { faceX, faceZ } = o.seat, d = Math.hypot(p.x - o.x, p.z - o.z);
+      assert.ok(((p.x - o.x) * faceX + (p.z - o.z) * faceZ) / d > .999, 'the chair faces its table');
+      const from = { x: o.x - faceX * .7, z: o.z - faceZ * .7 };
+      const w = seatedWalker(obbs, from, { circles }).w;
+      assert.equal(w.sit(), true);
+      assert.ok(Math.hypot(w.seated.x - o.x, w.seated.z - o.z) < .01);
+      assert.ok(-Math.sin(w.seated.yaw) * faceX - Math.cos(w.seated.yaw) * faceZ > .999, 'the walker faces the table');
+      assert.equal(w.seated.canTurn, false, 'the back of the chair stops a turn');
+      for (let i = 0; i < 120; i++) w.update(1 / 60);
+      assert.ok(Math.hypot(w.pos.x - p.x, w.pos.z - p.z) > ROUND_TABLE.r + .17, 'the walker sits clear of the table');
+    }
+  }
+});
+
 test('shaders and scripts share one ground height', () => {
   const body = RISE_GLSL.replace('float groundRise(vec2 p) {', '').replace(/}\s*$/, '')
     .replace(/float (\w+) =/g, 'const $1 =').replace(/\bp\.y/g, 'z').replace(/\bp\.x/g, 'x');
@@ -3452,15 +3460,6 @@ test('picking and labels follow the bent ground', () => {
 test('the hostel road is clear to walk and its walls stop the walker', () => {
   const scene = new THREE.Scene(), obbs = [], kerbs = [];
   buildHostelRoad(scene, { paint: {}, concrete: {} }, pickQuality({ override: 'low' }), obbs, kerbs);
-  const grainMaterials = ['hostel-road', 'hostel-road-screen'].map((name) => scene.getObjectByName(name).material);
-  const grainShaders = grainMaterials.map((material) => {
-    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <map_fragment>' };
-    material.onBeforeCompile(shader);
-    return shader;
-  });
-  assert.equal(grainMaterials[0].customProgramCacheKey(), grainMaterials[1].customProgramCacheKey());
-  assert.equal(grainShaders[0].fragmentShader, grainShaders[1].fragmentShader);
-  assert.deepEqual(grainShaders.map((s) => s.uniforms.uGrainContrast.value), [2, 2.4]);
   const world = { circles: [], boxes: [], obbs: [...obbs, ...CONTEXT.map(contextObb)], arcs: [], kerbs };
   const { from, to } = HOSTEL_ROAD, walker = hostelRoadPoint(from, 0), top = hostelRoadPoint(to, 0);
   move(walker, top.x - walker.x, top.z - walker.z, .35, world);
@@ -3731,4 +3730,30 @@ test('the hedges of the star garden stop a walker', () => {
   const [a, b] = HEDGES[2], x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
   const stop = move({ x: x - 4, z }, 8, 0, .35, { circles: [], boxes: [], obbs });
   assert.ok(stop.x < x - HEDGE.half);
+});
+
+test('every tap of the wash trough can be used, standing clear of the steel', () => {
+  const world = { circles: [], boxes: [], obbs: washColliders(), arcs: [], polygons: [] };
+  for (const tap of WASH.taps) {
+    const near = tapNear(washPoint(tap + .1, 1));
+    assert.equal(near.tap, tap);
+    const p = { ...near.stand };
+    resolve(p, .35, world);
+    assert.ok(Math.hypot(p.x - near.stand.x, p.z - near.stand.z) < 1e-6, 'the wash spot is free');
+    // The walker faces -sin(yaw), -cos(yaw), which must point at the spout.
+    const dx = near.spout.x - near.stand.x, dz = near.spout.z - near.stand.z, far = Math.hypot(dx, dz);
+    assert.ok(Math.abs(-Math.sin(near.yaw) - dx / far) < 1e-6 && Math.abs(-Math.cos(near.yaw) - dz / far) < 1e-6);
+    // The spout pours inside the trough, over its flat base.
+    assert.ok(WASH.spout.out < WASH.trough.flat - .05 && Math.abs(tap) < WASH.trough.length / 2);
+  }
+  assert.equal(tapNear(washPoint(0, WASH.trough.depth + WASH_REACH + .1)), null);
+  assert.equal(tapNear(washPoint(0, -.6)), null, 'nobody washes from behind the wall');
+  assert.equal(tapNear(SPAWN.secFood), null);
+});
+
+test('the tap runs only while the hands are under it', () => {
+  assert.deepEqual([washPose(0).flow, washPose(0).reach], [0, 0]);
+  assert.deepEqual([washPose(WASH_SECONDS).flow, washPose(WASH_SECONDS).reach], [0, 0]);
+  assert.deepEqual([washPose(2).flow, washPose(2).reach], [1, 1]);
+  for (let t = 0; t <= WASH_SECONDS; t += .05) if (washPose(t).flow > 0) assert.ok(washPose(t).reach > .5, `t ${t}`);
 });

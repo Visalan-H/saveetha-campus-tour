@@ -191,7 +191,7 @@ function fountainDrops(surface) {
 // Every drop is a quad on a ballistic path, stretched along its travel like a video frame
 // blurs it. start holds the source and the flight time, look the phase, size and opacity.
 // swing turns a source from side to side by that many radians.
-function waterDrops(start, velocity, look, swing = 0) {
+export function waterDrops(start, velocity, look, swing = 0) {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
@@ -316,14 +316,12 @@ function buildFountain() {
   const drops = fountainDrops(surface);
   group.add(drops);
 
-  rippleWater(water);
+  // Advance the water with the shared wind clock while the fountain is drawn.
+  water.onBeforeRender = () => {
+    const t = windTime.value;
+    ripples.offset.set(t * .02, t * .03);
+  };
   return group;
-}
-
-// Advances the water with the shared wind clock while the fountain is drawn.
-export function rippleWater(water) {
-  const { offset } = water.material.normalMap;
-  water.onBeforeRender = () => offset.set(windTime.value * .02, windTime.value * .03);
 }
 
 // Letter outlines in centimetres from the foot of the first letter, traced from ALlQaSZVbis

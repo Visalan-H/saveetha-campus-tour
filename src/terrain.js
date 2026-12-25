@@ -17,12 +17,17 @@ const STEEP = 19, GENTLE = 20, LENGTH = STEEP + GENTLE, BEND = 1.5;
 const G2 = .6 / GENTLE, G1 = (DROP - .6) / STEEP;
 // The top edge crosses the hostel road squarely, `top` metres along it. East of the road
 // wall it turns to run along the college, `out` metres from the centre of the block.
-// The west edge runs north past the back towers, above the pond.
-const EDGE = { top: 86, out: 66.5, turn: [6.5, 24] }, WEST = { from: 184, width: 14 }, SHORE = { from: 1, width: 10 };
+// The west edge runs north past the back towers, above the pond. There the level ground
+// reaches further out, under Tree Canteen and the blue shed beside it, because their
+// paving is flat (contributor who eats there, 25 December 2026). The outline is a guess.
+const EDGE = { top: 86, out: 66.5, turn: [6.5, 24] }, WEST = { from: 184, width: 14 }, SHORE = { from: 1, widths: [10, 10, 10, 3.5] };
+// Level ground as least u, least v and greatest v in college coordinates.
+const TERRACES = [[-104, -31, 36], [-155.5, 10, 36]], EASE = .6;
 const SIN = Math.sin(BLOCK.a), COS = Math.cos(BLOCK.a);
 
-// Only the three banks nearest the college matter. West of them all is low.
-const banks = [7, 6, 5].map((i) => {
+// Only the four banks nearest the college matter. West of them all is low. The blue
+// shed stands 5 m from the last one, so that bank is steep.
+const banks = [7, 6, 5, 4].map((i) => {
   const [ax, az] = BANK[i], [bx, bz] = BANK[i + 1], len = Math.hypot(bx - ax, bz - az);
   const nx = (bz - az) / len, nz = -(bx - ax) / len;
   return [nx, nz, -(nx * ax + nz * az)];
@@ -40,10 +45,12 @@ function below(x, z) {
 // the most that the step could be anywhere that near.
 function step(x, z, reach = 0) {
   // The turn of the edge makes the ground change up to 2.4 times as fast.
-  const south = (below(x, z) + reach * 2.4) / LENGTH, west = (WEST.from - x + reach) / WEST.width;
+  const south = (below(x, z) + reach * 2.4) / LENGTH, u = (x - BLOCK.x) * COS + (z - BLOCK.z) * SIN, v = (z - BLOCK.z) * COS - (x - BLOCK.x) * SIN;
+  const past = TERRACES.map(([u0, v0, v1]) => Math.hypot(Math.max(0, u0 - u), Math.max(0, v0 - v, v - v1)) - EASE);
+  const west = (Math.min(WEST.from - x, ...past) + reach) / WEST.width;
   const corner = south > 0 && west > 0 ? Math.hypot(south, west) : Math.max(south, west);
-  const shore = Math.max(...banks.map(([nx, nz, d]) => nx * x + nz * z + d));
-  return Math.max(corner, 1 - (shore - SHORE.from - reach) / SHORE.width);
+  const shore = Math.max(...banks.map(([nx, nz, d], i) => (nx * x + nz * z + d - SHORE.from - reach) / SHORE.widths[i]));
+  return Math.max(corner, 1 - shore);
 }
 
 const SOFT = BEND / LENGTH;
@@ -78,10 +85,14 @@ float groundRise(vec2 p) {
   float lawn = ((p.y - ${f(BLOCK.z)}) * ${f(COS)} - (p.x - ${f(BLOCK.x)}) * ${f(SIN)} - ${f(EDGE.out)}) / ${f(COS)};
   float turn = clamp((${plane('w')} - ${f(EDGE.turn[0])}) / ${f(EDGE.turn[1] - EDGE.turn[0])}, 0., 1.);
   float south = (road + (lawn - road) * turn * turn * (3. - 2. * turn)) / ${f(LENGTH)};
-  float west = (${f(WEST.from)} - p.x) / ${f(WEST.width)};
+  float u = (p.x - ${f(BLOCK.x)}) * ${f(COS)} + (p.y - ${f(BLOCK.z)}) * ${f(SIN)};
+  float v = (p.y - ${f(BLOCK.z)}) * ${f(COS)} - (p.x - ${f(BLOCK.x)}) * ${f(SIN)};
+  ${TERRACES.map(([u0, v0, v1], i) => `float a${i} = max(0., ${f(u0)} - u);
+  float b${i} = max(0., max(${f(v0)} - v, v - ${f(v1)}));`).join('\n  ')}
+  float west = ${TERRACES.reduce((least, _, i) => `min(${least}, sqrt(a${i} * a${i} + b${i} * b${i}) - ${f(EASE)})`, `${f(WEST.from)} - p.x`)} / ${f(WEST.width)};
   float corner = min(south, west) > 0. ? sqrt(south * south + west * west) : max(south, west);
-  float shore = ${banks.map(([nx, nz, d]) => `p.x * ${f(nx)} + p.y * ${f(nz)} + ${f(d)}`).reduce((a, b) => `max(${a}, ${b})`)};
-  float d = clamp(max(corner, 1. - (shore - ${f(SHORE.from)}) / ${f(SHORE.width)}) * ${f(LENGTH)}, -${f(BEND)}, ${f(LENGTH + BEND)});
+  float shore = ${banks.map(([nx, nz, d], i) => `(p.x * ${f(nx)} + p.y * ${f(nz)} + ${f(d - SHORE.from)}) / ${f(SHORE.widths[i])}`).reduce((a, b) => `max(${a}, ${b})`)};
+  float d = clamp(max(corner, 1. - shore) * ${f(LENGTH)}, -${f(BEND)}, ${f(LENGTH + BEND)});
   return ${f(G1 - G2)} * (${bendGlsl(`(d - ${f(STEEP)})`)}) + ${f(G2)} * (${bendGlsl(`(d - ${f(LENGTH)})`)}) - ${f(G1)} * (${bendGlsl('d')});
 }
 `;
@@ -167,12 +178,17 @@ export function standLevel(positions, corners, from = 0) {
 const downs = [...[0, STEEP, LENGTH].flatMap((at) => [-1.5, -.75, 0, .75, 1.5].map((k) => at + k)), 4, 7, 10, 13, 16, 24, 29, 34];
 const alongRoad = (k, value) => [EAST[k] - ORIGIN[k], NORTH[k] - ORIGIN[k], ORIGIN[k] - value];
 const alongCollege = (out) => [-SIN, COS, BLOCK.x * SIN - BLOCK.z * COS - out];
+const acrossCollege = (u) => [COS, SIN, -BLOCK.x * COS - BLOCK.z * SIN - u];
+// Metres out from the terraces where their ramp bends.
+const outs = [0, .6, 1.2, 4, 7, 8, 11, 14, 15.2];
 const LINES = [
   ...downs.map((d) => alongRoad('s', EDGE.top - d)),
   ...downs.map((d) => alongCollege(EDGE.out + d * COS)),
   ...[6.5, 9, 11.5, 14, 16.5, 19, 21.5, 24].map((w) => alongRoad('w', w)),
   // The steep bank above the pond.
   ...Array.from({ length: 39 }, (_, i) => alongCollege(30 + i)),
+  ...[36.5, 37.5, 38.5, 39.5, 40.5].map(alongCollege),
+  ...TERRACES.flatMap(([u0, v0]) => outs.flatMap((d) => [acrossCollege(u0 - d), alongCollege(v0 - d)])),
   ...Array.from({ length: 33 }, (_, i) => [1, 0, -(WEST.from - WEST.width - 1 + i)]),
 ];
 

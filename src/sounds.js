@@ -237,6 +237,19 @@ export function createSounds(button) {
     }
   }
 
+  // One running tap, built the first time it is opened.
+  let tap = null, tapOpen = false;
+  function runTap(open) {
+    if (!ctx || open === tapOpen) return;
+    tapOpen = open;
+    if (!tap) {
+      tap = bus(0);
+      loop(1500, 0.6, 'bandpass', 0.5).connect(tap);
+      loop(4300, 0.7, 'bandpass', 0.35).connect(tap);
+    }
+    tap.gain.setTargetAtTime(open ? 0.2 : 0, ctx.currentTime, 0.08);
+  }
+
   const audible = () => ctx && ctx.state === 'running' && active && !muted;
   const settle = () => master?.gain.setTargetAtTime(active && !muted ? 0.55 : 0, ctx.currentTime, 0.25);
 
@@ -356,6 +369,7 @@ export function createSounds(button) {
         for (let t = first; t < 15; t += every) play(buffer, out, { at: ctx.currentTime + t, volume });
       });
     },
+    tap: runTap,
     plate(drink) {
       if (audible()) effect(drink ? 'kitchen.glass' : 'kitchen.plate', { volume: 0.8 });
     },

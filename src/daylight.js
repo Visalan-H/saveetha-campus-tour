@@ -30,7 +30,7 @@ function exposeFog() {
 
 // Coastal humidity whitens the horizon and greys distant trees fast, so the
 // sky is hazier than a temperate clear day and the fog takes its horizon tone.
-export function setupDaylight(renderer, scene, { probe = true } = {}) {
+export function setupDaylight(renderer, scene) {
   exposeFog();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.55;
@@ -50,11 +50,21 @@ export function setupDaylight(renderer, scene, { probe = true } = {}) {
   if (su.cloudDensity) su.cloudDensity.value = 0.14;
   su.sunPosition.value.copy(sunDir);
 
-  scene.add(sky);
   // The reflection probe sees the sky over a ground of lawn and laterite, so
   // shaded undersides pick up a warm bounce instead of pure sky blue.
-  if (probe) scene.environment = bakeEnvironment(renderer, sky, '#5a5438').texture;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(sky);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(2500, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#5a5438' }));
+  ground.position.y = -1;
+  envScene.add(ground);
+  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
   scene.environmentIntensity = 0.08;
+  envScene.remove(ground);
+  ground.geometry.dispose();
+  ground.material.dispose();
+  scene.add(sky);
+  pmrem.dispose();
 
   // Pale paving and plaster bounce warm light into the covered galleries.
   // Give diffuse fill more weight than the blue sky probe in deep shade.

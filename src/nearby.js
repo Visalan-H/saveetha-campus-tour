@@ -6,12 +6,12 @@ import * as THREE from 'three';
 const STEP = 3, GONE = 255;
 // Weaker devices swap vehicles to their simple shape sooner. Set before building.
 export const vehicleReach = { value: 1 };
-export const sets = [];
+const sets = [];
 
 export class NearbyDetail {
   // `levels` runs from finest to coarsest as { meshes, within }. The last level
   // takes everything further away. Colours go to the first mesh of each level,
-  // or to all of them when `tintAll` is set. Without a scene the meshes stay where they are.
+  // or to all of them when `tintAll` is set.
   constructor(scene, levels, places, { tintAll = false, name } = {}) {
     this.levels = levels;
     this.places = places;
@@ -21,7 +21,7 @@ export class NearbyDetail {
     this.seen = new THREE.Vector3(1e9, 0, 0);
     for (const { meshes } of levels) for (const m of meshes) {
       if (name) m.name = name;
-      scene?.add(m);
+      scene.add(m);
     }
     this.fill();
     sets.push(this);
@@ -61,14 +61,6 @@ export class NearbyDetail {
     this.fill();
   }
 
-  // The nearest level to `level` that is not still on its way, simpler ones first.
-  arrived(level) {
-    const here = (k) => this.levels[k]?.meshes.every((m) => m.layers.mask), { length } = this.levels;
-    for (let k = level; k < length; k++) if (here(k)) return k;
-    for (let k = level - 1; k >= 0; k--) if (here(k)) return k;
-    return undefined;
-  }
-
   // Returns true when any copy changed level.
   update(eye) {
     if (this.seen.distanceToSquared(eye) < STEP * STEP) return false;
@@ -82,7 +74,6 @@ export class NearbyDetail {
         const d = Math.hypot(e[12] - eye.x, e[13] - eye.y, e[14] - eye.z);
         level = this.levels.findIndex((l, k) => k === last || d < l.within);
       }
-      level = this.arrived(level) ?? this.at[i];
       if (this.at[i] === level) return;
       this.at[i] = level;
       changed = true;
@@ -90,11 +81,6 @@ export class NearbyDetail {
     if (changed) this.fill();
     return changed;
   }
-}
-
-// Looks at every copy again on the next update, for when more levels have arrived.
-export function recheckNearby() {
-  for (const set of sets) set.seen.set(1e9, 0, 0);
 }
 
 export function updateNearby(eye) {

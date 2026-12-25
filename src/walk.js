@@ -108,7 +108,8 @@ export class WalkControls {
     // Food in hand: what the avatar's arms do, and whether they are free.
     this.carry = null;
     this.handsFull = false;
-    // Set while a scene walks the walker: { yaw, move }.
+    // Set while a scene walks the walker: { yaw, move }. An optional face turns the avatar
+    // away from the view.
     this.autopilot = null;
     this.onHandsFull = null;
     this.onSeatChange = onSeatChange;
@@ -953,12 +954,6 @@ export class WalkControls {
           }
         }
       }
-      // Ground that is still loading stops a walker without a knock.
-      if (this.world.closed?.(this.pos, from)) {
-        this.pos.x = prevX;
-        this.pos.z = prevZ;
-        if (this.ride) this.ride.speed = 0;
-      }
       if (this.ride) this.holdBicycle(prevX, prevZ);
       const intended = Math.hypot(dx, dz);
       const actual = Math.hypot(this.pos.x - prevX, this.pos.z - prevZ);
@@ -1108,7 +1103,7 @@ export class WalkControls {
         this.yaw += diff * (1 - Math.exp(-9 * dt));
       }
     }
-    const targetAvatarYaw = this.seated ? this.seated.yaw : this.yaw;
+    const targetAvatarYaw = this.seated ? this.seated.yaw : this.autopilot?.face ?? this.yaw;
     const yawDiff = Math.atan2(Math.sin(targetAvatarYaw - this.avatarYaw), Math.cos(targetAvatarYaw - this.avatarYaw));
     if (dt <= 0) this.swivel = null;
     if (this.swivel) {

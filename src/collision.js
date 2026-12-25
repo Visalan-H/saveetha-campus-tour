@@ -234,6 +234,8 @@ export function moveAndDetect(p, dx, dz, radius, world, maxStep = 0.25, span) {
       rotor.push(p, fromX, fromZ);
       if (rotor.turned) rotorTurned = true;
     }
+    // Bumping into a person only stops the walker. Walls come after, so nobody is pushed into one.
+    if (world.people) for (const person of world.people) if (person.r) pushOutOfCircle(p, radius, person);
     const impact = resolveImpact(p, radius, world, span);
     if (rotors && impact.hit) for (const rotor of rotors) {
       rotor.push(p, p.x, p.z);

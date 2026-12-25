@@ -61,12 +61,6 @@ function dayLight({ renderer, scene, sun, sunDir, sky, fill }) {
   return day;
 }
 
-// A saved campus brings its day light along, so nothing is measured or baked on opening.
-export const savedDay = () => day;
-export function restoreDay(light, ctx) {
-  Object.assign(dayLight(ctx), light);
-}
-
 // Day light measured from the sky photograph. The sun gives about three times
 // the light of the open sky, and sunlit ground bounces the rest into the shade.
 export function photographDay(key, ctx) {
