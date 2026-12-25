@@ -33,9 +33,11 @@ import { createBicycle } from './bicycle.js';
 import { createGarage } from './vehicles.js';
 import { createMovingShadow } from './moving-shadow.js';
 import { buildAnimals } from './animals.js';
+import { createStudents } from './students.js';
 import { createSounds } from './sounds.js';
 import { createCampusMap, nearestStand } from './map.js';
 import { createOrders } from './canteen-orders.js';
+import { buildWashArea, washColliders, createWashing } from './wash-area.js';
 import { TOUR_STOPS, createGuidedTour } from './guided-tour.js';
 import { benchLane } from './bench-works.js';
 import { canStand } from './stand.js';
@@ -171,6 +173,7 @@ function boot() {
   const ahs = buildAhs(scene, tex);
   const land = buildLandscape(scene, tex, q);
   const food = buildFoodCourts(scene, tex);
+  scene.add(buildWashArea());
   const features = buildCampusFeatures(tex, q);
   scene.add(features.group);
   const temple = buildTemple(tex), arch = buildEntranceArch(tex);
@@ -220,7 +223,7 @@ function boot() {
     rotors: food.turnstiles,
     circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles],
     boxes: [...land.colliders.boxes, ...food.boxes],
-    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...features.colliders.obbs, ...temple.obbs, ...arch.obbs],
+    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...temple.obbs, ...arch.obbs],
     arcs: [...ring.colliders.arcs, ...block.colliders.arcs, ...features.colliders.arcs, ...ahs.arcs],
     polygons: [...(land.colliders.polygons || [])],
     kerbs: [...(land.colliders.kerbs || [])],
@@ -530,7 +533,9 @@ function boot() {
   const orders = createOrders({
     scene, camera, walk, avatar, sounds, dialog: $('menu-dialog'), button: $('order'), stage: $('canteen-scene'), soundButton: $('sound'), hint: showHint, reduceMotion,
   });
+  const washing = createWashing({ scene, walk, avatar, sounds, button: $('wash'), hint: showHint, busy: () => Boolean(orders.filming) });
   $('menu-dialog').addEventListener('close', () => canvas.focus({ preventScroll: true }));
+  const students = createStudents({ scene, q, world, camera, canvas, button: $('greet'), bubble: $('student-bubble') });
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyM' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || mode !== 'walk' || view === 'solai') return;
     if (e.target.closest?.('input,select,textarea,dialog')) return;
@@ -1130,9 +1135,11 @@ function boot() {
     // Nobody drives on behind the open map.
     if (!$('map-dialog').open) walk.update(dt);
     orders.update(dt, mode === 'walk' && view !== 'solai');
+    washing.update(dt, mode === 'walk' && view !== 'solai');
     if (walk.gesture && walk.gesture.kind !== 'dance') animals.greet();
     const visitor = mode === 'walk' ? walk.pos : mode === 'tour' ? camera.position : null;
     if (view !== 'solai' && animals.update(dt, camera, visitor)) sounds.flap();
+    students.update(dt, { visitor, ride: mode === 'walk' ? walk.ride : null, canTalk: mode === 'walk' && !orders.filming, outdoors: view !== 'solai' });
     if (visitor) {
       const indoors = view === 'solai' || Boolean(interiorAtWorld(visitor));
       sounds.update(visitor.x, visitor.z, indoors, windTime.value);
@@ -1263,6 +1270,8 @@ function boot() {
       }
       if (params.get('flow') === '1') {
         // Exercise the physical route using the same collision world as the player.
+        // Students are left out, because they move and these checks jump along a fixed line.
+        world.people = [];
         const p = {...SPAWN.ring};
         const path = [{x:0,z:93},{x:21,z:93},{x:21,z:102},{x:102,z:102},{x:102,z:0}];
         for(let i=1;i<=28;i++) {

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FOOD_FOOTPRINTS } from './food-sites.js';
 import { buildTreeCanteen, treeSeats, ringSeats, SEAT_RING, PLANTER } from './tree-canteen.js';
 import { buildCanteenWorks } from './canteen-works.js';
+import { STRIP_TABLES, roundTableColliders, roundTableSet } from './round-tables.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rng } from './rng.js';
 import { diningFloor, membraneMap, pavingDetail, enamel, tileRoof, tableFinish, steelFinish } from './dining-materials.js';
@@ -36,13 +37,16 @@ export function buildFoodCourts(scene, tex) {
     glass:0x36443f, maroon:0x8d4d45, green:0x477b4a, blue:0x527b8e,
     red:0xb86651, yellow:0xb7a654, shutter:0x65615a, counter:0xb6aaa0, awning:0x765546,
     orange:0xb83821, window:0x63716e, lamp:0xffedd2,
-    frame:0xdedcd3, block:0x8f8b82
+    frame:0xdedcd3, block:0x8f8b82, sunny:0xffc000, milk:0xf1eee4
   };
   const mats=Object.fromEntries(Object.entries(materials).map(([k,color])=>[k,new THREE.MeshStandardMaterial({color,roughness:.85,side:THREE.DoubleSide})]));
   mats.paving.map=tex.paving.map;
   // Warm daylight transmitted by the canopy fabric, visible from below.
   mats.fabric.emissive.setHex(0x97866b);
   mats.lamp.emissive.setHex(0x433932);
+  mats.milk.roughness=.5;
+  // Blue sky light turns yellow plastic mustard under the trees. A little warmth keeps it yellow.
+  mats.sunny.emissive.setHex(0x482800);
   Object.assign(mats.window,{transparent:true,opacity:.45,depthWrite:false,roughness:.32});
   const all={};
   const add=(key,g)=>{(all[key] ||= []).push(g);};
@@ -141,9 +145,14 @@ export function buildFoodCourts(scene, tex) {
         box('steel',3.08,.1,.075,-13.38,3.14,z);
       }
       box('steel',.13,.18,23,-11.79,3.15,4.5);
-      // Bare strip and extra tables alongside the court, toward the hall.
+      // Paved strip alongside the court, toward the hall, with round tables.
       box('paving',5,.06,31,14.5,.019,1);
-      for(const z of [-10,-3,4,11]) table(14.35,z,2.55);
+      for(const spot of STRIP_TABLES) {
+        for(const [key,g] of roundTableSet()) add(key,transform(g.translate(spot.x,0,spot.z)));
+        const table=roundTableColliders(f,spot);
+        circles.push(...table.circles);
+        obbs.push(...table.obbs);
+      }
     } else if(f.id==='secFood') {
       // Engineering canteen. Engineering Cafe is the unit beside Sankar Catering.
       const tube=(k,a,b,r=.04)=>{

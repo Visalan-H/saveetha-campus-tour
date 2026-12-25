@@ -339,6 +339,7 @@ export function createWalkerAvatar(initialGender = 'male', palette = null) {
       ride = null,
       gesture = null,
       carry = null,
+      joints = null,
     } = state;
 
     group.position.set(x, y + (ride ? bikeBumpLift(ride) : 0), z);
@@ -615,6 +616,8 @@ export function createWalkerAvatar(initialGender = 'male', palette = null) {
     for (const joint of ['hipZ', 'knees', 'lShYaw', 'rShYaw', 'headNod', 'headTilt']) pose[joint] = mix(pose[joint], 0, kLimb);
     // Damping would drag the shoes off the pedals, so a rider is posed directly.
     if (ride) Object.assign(pose, riderPose(ride));
+    // A passer-by brings their own stride, with lFoot and rFoot as each shoe's pitch from level.
+    if (joints) Object.assign(pose, joints);
     let spin = 0;
     if (gesture) {
       const target = movePose(gesture.kind, gesture.t), blend = moveBlend(gesture.kind, gesture.t);
@@ -648,8 +651,8 @@ export function createWalkerAvatar(initialGender = 'male', palette = null) {
     rightLeg.hip.rotation.set(pose.rThigh, 0, pose.knees);
     rightLeg.knee.rotation.x = pose.rShin;
     const onRest = ride?.spec?.seat?.foot;
-    leftLeg.ankle.rotation.x = onRest ? -pose.lThigh - pose.lShin : 0;
-    rightLeg.ankle.rotation.x = onRest ? -pose.rThigh - pose.rShin : 0;
+    leftLeg.ankle.rotation.x = onRest ? -pose.lThigh - pose.lShin : joints ? joints.lFoot - pose.lThigh - pose.lShin : 0;
+    rightLeg.ankle.rotation.x = onRest ? -pose.rThigh - pose.rShin : joints ? joints.rFoot - pose.rThigh - pose.rShin : 0;
 
     headGroup.rotation.set(pose.headNod, 0, pose.headTilt);
     leftArm.shoulder.rotation.set(pose.lShPitch, pose.lShYaw, pose.lShRoll);

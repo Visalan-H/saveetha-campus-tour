@@ -220,11 +220,11 @@
     .action.keyboard { margin-right: 0; }
     .tour .action { padding: 0 2px; gap: 3px; }
   }
-  /* Eight walking buttons can show at once, so they share a phone's width. */
+  /* Nine walking buttons can show at once, so they share a phone's width. */
   @media (pointer: coarse) and (max-width: 640px) {
     #walk-actions { gap: 0; }
     #walk-actions .action { flex: 0 1 64px; min-width: 0; }
-    #walk-actions:has(:is(#order, #turn-seat):not([hidden])) .touch-help { display: none; }
+    #walk-actions:has(:is(#order, #turn-seat, #greet, #wash):not([hidden])) .touch-help { display: none; }
   }
   @media (max-width: 380px) {
     .tour { --edge: 8px; }
@@ -287,7 +287,11 @@
   #canteen-scene button { position: absolute; z-index: 1; top: calc(11% + 12px); right: 14px; min-width: 64px; min-height: 44px; padding: 0 16px; border: 1px solid #ffffff4d; border-radius: 10px; background: #07100eb3; color: white; font: 600 14px var(--font); cursor: pointer; }
   #canteen-scene button + button { right: auto; left: 14px; }
   #canteen-scene button:focus-visible { outline: 2px solid #f3c969; outline-offset: 2px; }
-  body.filming :is(.tour, #map-near, #hint, #ride-keys, #stick) { visibility: hidden; }
+  #student-bubble { position: fixed; z-index: 2; left: 0; top: 0; width: max-content; max-width: min(300px, calc(100% - 16px)); padding: 8px 14px 10px; border-radius: 12px; background: #07100ed9; color: white; text-align: center; text-wrap: balance; pointer-events: none; opacity: 0; }
+  #student-bubble.show { opacity: 1; }
+  #student-bubble p { margin: 2px 0 0; font: 13px/1.4 var(--font); }
+  #student-bubble p[lang="ta"] { margin: 0; font: 600 17px/1.45 'Nirmala UI', 'Noto Sans Tamil', 'Tamil Sangam MN', var(--font); }
+  body.filming :is(.tour, #map-near, #hint, #ride-keys, #stick, #student-bubble) { visibility: hidden; }
   .menu-find { display: flex; gap: 8px; }
   .menu-find input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #b9c6bf; border-radius: 8px; background: white; color: inherit; font: 16px var(--font); }
   .menu-find button { padding: 0 14px; border: 1px solid #b9c6bf; border-radius: 8px; background: transparent; color: inherit; font: 500 14px var(--font); cursor: pointer; }
@@ -517,9 +521,17 @@
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v10h10v6"/><path d="M6 14v6"/><path d="M16 14h2"/></svg>
         <kbd>E</kbd><span id="sit-label">Sit</span>
       </button>
+      <button id="greet" class="action" aria-keyshortcuts="KeyG" title="Say hi (G)" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H10l-5 4v-4H4zM8 10.5h8"/></svg>
+        <kbd>G</kbd><span>Say hi</span>
+      </button>
       <button id="order" class="action" aria-keyshortcuts="KeyO" title="Menu (O)" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v6a2.5 2.5 0 0 0 5 0V3M8.5 3v18M17 21V3c-2.5 1.5-3.5 4-3.5 7.5 0 1.5 1 2.5 3.5 2.5"/></svg>
         <kbd>O</kbd><span>Menu</span>
+      </button>
+      <button id="wash" class="action" aria-pressed="false" aria-keyshortcuts="KeyJ" title="Wash hands (J)" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h9a5 5 0 0 1 5 5M3 5h9a9 9 0 0 1 9 9h-4M8 5V2M5.5 2h5M19 17.5c1 1.3 1.5 2 1.5 2.7a1.5 1.5 0 0 1-3 0c0-.7.5-1.4 1.5-2.7z"/></svg>
+        <kbd>J</kbd><span>Wash</span>
       </button>
       <button id="jump" class="action" aria-keyshortcuts="Space" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-6 6 6-6 6 6M5 21h14"/></svg>
@@ -556,6 +568,7 @@
     <p id="hint" role="status" aria-live="polite"></p>
   </div>
   <button id="map-near" type="button" aria-label="Open the campus map" aria-keyshortcuts="KeyM" title="Campus map (M)" hidden><canvas width="120" height="120"></canvas></button>
+  <div id="student-bubble" role="status"><p lang="ta"></p><p data-line="en"></p></div>
   <dialog id="map-dialog" aria-labelledby="map-heading">
     <div class="report-heading">
       <h2 id="map-heading">Campus map</h2>

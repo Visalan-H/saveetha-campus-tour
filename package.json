@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "reports": "bun tools/reports/dev.mjs",
-    "test": "node --test tests/unit.test.js tests/vehicles.test.mjs tests/release.test.mjs tests/issue-claim.test.mjs tests/post-report.test.mjs tests/submit-report.test.mjs tests/contributors.test.mjs tools/reports/server.test.mjs",
+    "test": "node --test tests/unit.test.js tests/vehicles.test.mjs tests/student-minds.test.mjs tests/student-bodies.test.mjs tests/student-talk.test.mjs tests/student-canteen.test.mjs tests/student-places.test.mjs tests/students.test.mjs tests/release.test.mjs tests/issue-claim.test.mjs tests/post-report.test.mjs tests/submit-report.test.mjs tests/contributors.test.mjs tools/reports/server.test.mjs",
     "smoke": "node tests/smoke.mjs",
     "check:changed": "node tools/check-changed.mjs && node build.mjs --check && npm test"
   },
