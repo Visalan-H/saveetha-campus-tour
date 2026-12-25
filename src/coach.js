@@ -66,6 +66,39 @@ function coachShell(density) {
 // Finish colours: red lacquer, green roughness, blue the coach's own fade.
 const PAINT = 'rgb(255,105,255)', SATIN = 'rgb(60,110,0)', FILM = 'rgb(255,20,0)', LENS = 'rgb(255,45,0)';
 
+// The Saveetha Engineering College seal, drawn 200 units wide about the origin:
+// a toothed ring, an open book with four science marks and a flame on its spine.
+function collegeSeal(ctx) {
+  const shape = (colour, pts) => { ctx.fillStyle = colour; ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); };
+  const gear = (colour, tip, root, half) => {
+    const pts = [];
+    for (let k = 0; k < 24; k++) for (const [r, side] of [[root, -1], [tip, -1], [tip, 1], [root, 1]]) {
+      const a = (k / 24) * Math.PI * 2 + side * half / r;
+      pts.push([Math.sin(a) * r, -Math.cos(a) * r]);
+    }
+    shape(colour, pts);
+  };
+  gear('#8fbf3a', 100, 87, 8.5); gear('#1b98d5', 96, 83, 5.5);
+  const glow = ctx.createRadialGradient(0, 0, 5, 0, 0, 82);
+  glow.addColorStop(0, '#8fd6f3'); glow.addColorStop(1, '#1b98d5');
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, 82, 0, 7); ctx.fill();
+  for (const s of [-1, 1]) {
+    shape('#1476b4', [[0, 47], [s * 74, 34], [s * 74, 28], [0, 38]]);
+    shape('#c9782f', [[0, -28], [s * 66, -46], [s * 66, 29], [0, 48]]);
+    shape('#ffffff', [[s * 2, -25], [s * 63, -42], [s * 63, 27], [s * 2, 44]]);
+  }
+  ctx.strokeStyle = ctx.fillStyle = '#1c86c4'; ctx.lineWidth = 2.5;
+  ctx.strokeRect(-53, -27, 22, 15); ctx.fillRect(-50, -9, 20, 4);
+  for (const turn of [0, 1, 2]) { ctx.beginPath(); ctx.ellipse(-36, 13, 16, 6, turn * Math.PI / 3, 0, 7); ctx.stroke(); }
+  shape('#1c86c4', [[20, -25], [30, -29], [52, -13], [44, -8]]);
+  shape('#1c86c4', [[22, 12], [50, 2], [40, 22], [34, 14], [28, 28], [24, 28], [31, 15]]);
+  ctx.fillStyle = '#c9782f'; ctx.beginPath(); ctx.moveTo(0, -40); ctx.bezierCurveTo(5, -26, 14, -20, 14, -8); ctx.arc(0, -8, 14, 0, Math.PI); ctx.bezierCurveTo(-14, -20, -5, -26, 0, -40); ctx.fill();
+  ctx.fillRect(-1.6, 4, 3.2, 42);
+  ctx.fillStyle = '#fff'; for (const y of [-12, -8, -4]) ctx.fillRect(-9, y, 18, 2);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const [words, y, size] of [['SAVEETHA', -66, 17], ['ENGINEERING COLLEGE', -52, 10.5], ['BE THE BEST', 58, 13], ['2001', 72, 12]]) { ctx.font = `bold ${size}px Arial`; ctx.fillText(words, 0, y); }
+}
+
 function coachPaint() {
   const c = makeCanvas(SHEET, SHEET), f = makeCanvas(SHEET / 2, SHEET / 2), ctx = c.getContext('2d'), fin = f.getContext('2d'), r = rng(256);
   const both = (draw, colour, finish) => {
@@ -108,8 +141,8 @@ function coachPaint() {
       ctx.fillStyle = g; disc(u, v, rad)(ctx);
     };
     const crest = (u, v, rad) => {
-      both(disc(u, v, rad), '#e9eef2'); both(disc(u, v, rad * 0.9), '#24488f'); both(disc(u, v, rad * 0.62), '#dfe7ee'); both(disc(u, v, rad * 0.5), '#3a7fb4');
-      both(poly([[u - rad * 0.3, v - rad * 0.2], [u, v + rad * 0.32], [u + rad * 0.3, v - rad * 0.2]]), '#f1d26a');
+      const [x, y] = at(u, v), size = rad * scale / 100;
+      ctx.save(); ctx.translate(x, y); ctx.scale(size, size); collegeSeal(ctx); ctx.restore();
     };
     return { at, poly, rect, round, disc, pane, seam, box, text, lamp, crest };
   };
@@ -203,11 +236,17 @@ function coachPaint() {
     both(B.poly(both2([[1.1, 2.95], [1.17, 2.86], [1.19, 1.62], [1.13, 1.42], [0.8, 1.32], [0.3, 1.28]])), BLACK, FILM);
     B.pane(B.poly(both2([[1.06, 2.9], [1.11, 2.82], [1.13, 1.7], [1.06, 1.56], [0.7, 1.49], [0.25, 1.47]])));
     const [bx, by] = B.at(-1.1, 2.9), blue = ctx.createLinearGradient(0, by, 0, by + 0.31 * END_SCALE);
-    blue.addColorStop(0, '#17328c'); blue.addColorStop(1, '#2450c4');
-    both((k) => { if (k === ctx) k.fillStyle = blue; k.fillRect(bx, by, 2.2 * END_SCALE, 0.31 * END_SCALE); }, '#2450c4', FILM);
-    B.text('SAVEETHA', 0.06, 2.745, 0.19, '#f5f7fa', { font: '', gap: 0.028 });
-    B.crest(-0.79, 2.745, 0.09);
-    both(B.round(0.78, 2.67, 0.98, 2.82, 0.01), '#e9edf5'); both(B.rect(0.8, 2.75, 0.96, 2.77), '#2c4da0'); both(B.rect(0.8, 2.71, 0.92, 2.725), '#2c4da0');
+    blue.addColorStop(0, '#2a559f'); blue.addColorStop(1, '#3a6cbd');
+    both((k) => { if (k === ctx) k.fillStyle = blue; k.fillRect(bx, by, 2.2 * END_SCALE, 0.31 * END_SCALE); }, '#3a6cbd', FILM);
+    B.crest(-0.87, 2.742, 0.125);
+    B.text('SAVEETHA', -0.03, 2.74, 0.185, '#f5f7fa', { font: 'italic', gap: 0.04 });
+    // The accreditation mark, a thin slanted box as on the real band.
+    ctx.strokeStyle = '#f5f7fa'; ctx.lineWidth = 0.006 * END_SCALE; ctx.beginPath();
+    for (const [x, y] of [[0.755, 2.635], [0.935, 2.635], [0.975, 2.862], [0.795, 2.862]]) ctx.lineTo(...B.at(x, y));
+    ctx.closePath(); ctx.stroke();
+    B.text('NAAC', 0.876, 2.823, 0.05, '#f5f7fa', { font: 'italic bold' });
+    B.text('A', 0.866, 2.745, 0.115, '#f5f7fa', { font: 'italic bold' });
+    B.text('Grade', 0.853, 2.667, 0.043, '#f5f7fa', { font: 'italic bold' });
     B.text('COLLEGE BUS', 0, 1.385, 0.062, '#eceff0', { gap: 0.02 });
     // Bright bow over a pair of slots, then the badge.
     both(B.poly(both2([[1.13, 1.33], [1.12, 1.28], [0.7, 1.175], [0.25, 1.14], [0.25, 1.175], [0.7, 1.215]])), '#c9ccc9', LENS);
