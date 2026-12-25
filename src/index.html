@@ -124,10 +124,14 @@
   .tour button:hover { background: #ffffff20; border-radius: 8px; }
   .tour :focus-visible, #explorer :focus-visible { outline: 2px solid var(--sun); outline-offset: 1px; }
   .tour button svg { width: 20px; height: 20px; }
-  .tour.moving:not(:has(:focus-visible)), body:not([data-mode="walk"], [data-mode="aerial"]) .tour {
+  /* On foot the controls stay up while moving, unless the visitor hides them. */
+  body:is([data-mode="aerial"], [data-controls="off"]) .tour.moving:not(:has(:focus-visible)), body:not([data-mode="walk"], [data-mode="aerial"]) .tour {
     opacity: 0; transition: opacity 120ms ease;
   }
-  .tour.moving:not(:has(:focus-visible)) > *, body:not([data-mode="walk"], [data-mode="aerial"]) .tour > * { pointer-events: none; }
+  body:is([data-mode="aerial"], [data-controls="off"]) .tour.moving:not(:has(:focus-visible)) > *, body:not([data-mode="walk"], [data-mode="aerial"]) .tour > * { pointer-events: none; }
+  /* Without pointer lock, looking around must not stop where the mouse crosses a control. */
+  #scene.mouse-look ~ .tour.moving > * { pointer-events: none; }
+  body[data-controls="off"] :is(#walk-actions > :not(#toggle-controls), #ride-keys) { display: none; }
   .tag, .navigation, .camera, #explore, #aerial, #walk-actions, .keys, .tools-row {
     display: flex; align-items: center;
   }
@@ -158,6 +162,7 @@
     padding: 4px 8px; border-radius: 5px; background: #122022de; opacity: 0;
   }
   .action:is(:hover,:focus-visible) span:last-child { opacity: 1; }
+  .tour #toggle-controls span { position: static; padding: 0; background: none; opacity: 1; }
   .camera { padding-left: 10px; position: relative; gap: 2px; }
   .camera::before { content: ""; position: absolute; left: 0; height: 17px; border-left: 1px solid #fff6; }
   .camera span { opacity: .45; user-select: none; }
@@ -203,11 +208,24 @@
     #hint { bottom: 170px; }
     .tour { --edge: 14px; background: linear-gradient(#06131ba6, transparent 90px), linear-gradient(to top, #041517e6, transparent 215px); }
   }
+  /* The full key row needs the width, so the place title wraps or moves above it. */
+  @media (min-width: 901px) {
+    body[data-mode="walk"][data-controls="on"] .tag div { max-width: calc(100vw - 930px); }
+  }
+  @media (min-width: 901px) and (max-width: 1500px) {
+    body[data-mode="walk"][data-controls="on"] .tag { bottom: calc(var(--bottom) + 56px); }
+    body[data-mode="walk"][data-controls="on"] .tag div { max-width: none; }
+    body[data-mode="walk"][data-controls="on"] #hint { bottom: 170px; }
+  }
+  @media (min-width: 901px) and (max-width: 1000px) {
+    #walk-actions { gap: 4px; }
+    .action.keyboard { margin-right: 0; }
+  }
   @media (pointer: coarse) {
     .keyboard, .action kbd, #explorer kbd, #switch-camera, #switch-avatar { display: none; }
     #walk-actions { justify-content: flex-end; gap: 16px; pointer-events: none; }
     #walk-actions .action { pointer-events: auto; flex-direction: column; min-width: 48px; gap: 3px; }
-    .touch-help { margin-right: auto; display: block; font-size: 12px; line-height: 1.5; }
+    .touch-help { margin-right: auto; display: block; font-size: 12px; line-height: 1.5; white-space: nowrap; }
     .action span:last-child:not(.keys) { position: static; opacity: 1; background: none; padding: 0; }
     .tour .camera button { min-width: 36px; }
   }
@@ -220,11 +238,11 @@
     .action.keyboard { margin-right: 0; }
     .tour .action { padding: 0 2px; gap: 3px; }
   }
-  /* Nine walking buttons can show at once, so they share a phone's width. */
+  /* Eleven walking buttons can show at once, so they share a phone's width. */
   @media (pointer: coarse) and (max-width: 640px) {
     #walk-actions { gap: 0; }
     #walk-actions .action { flex: 0 1 64px; min-width: 0; }
-    #walk-actions:has(:is(#order, #turn-seat, #greet, #wash):not([hidden])) .touch-help { display: none; }
+    #walk-actions:has(:is(#sit, #order, #turn-seat, #greet, #wash):not([hidden])) .touch-help { display: none; }
   }
   @media (max-width: 380px) {
     .tour { --edge: 8px; }
@@ -235,6 +253,7 @@
     .tour .camera button { min-width: 26px; }
     .keys { gap: 1px; }
   }
+  @media (max-width: 350px) { #walk-actions .touch-help { display: none; } }
   @media (prefers-reduced-motion: reduce) {
     #loader, #hint, #stick, .tour .camera button { transition: none; }
     #tour { transition-duration: 0s; }
@@ -473,12 +492,12 @@
         <span>Explore<span class="long"> grounds</span></span> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 9 7 7 7-7"/></svg>
       </button>
       <div id="perspective" class="camera" hidden role="group" aria-label="Camera perspective">
-        <button id="cam-1st" type="button" aria-pressed="true" aria-keyshortcuts="V" aria-label="First person" title="First person (V)">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <button id="cam-3rd" type="button" aria-pressed="true" aria-keyshortcuts="V" aria-label="Third person" title="Third person (V)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M4 12l3-4 5 1 3 4h5M12 9l-3 6 6 2 1 5M9 15l-3 5H2"/></svg>
         </button>
         <span aria-hidden="true">/</span>
-        <button id="cam-3rd" type="button" aria-pressed="false" aria-keyshortcuts="V" aria-label="Third person" title="Third person (V)">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M4 12l3-4 5 1 3 4h5M12 9l-3 6 6 2 1 5M9 15l-3 5H2"/></svg>
+        <button id="cam-1st" type="button" aria-pressed="false" aria-keyshortcuts="V" aria-label="First person" title="First person (V)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
         <button id="switch-camera" type="button" aria-label="Switch camera" title="Switch camera (V)"><kbd>V</kbd></button>
       </div>
@@ -543,6 +562,10 @@
       <button id="roll" class="action" aria-keyshortcuts="Control C" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg>
         <kbd>Ctrl</kbd><span>Spin</span>
+      </button>
+      <button id="toggle-controls" class="action" type="button" aria-label="Hide controls" aria-keyshortcuts="KeyK" title="Hide controls (K)">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+        <kbd>K</kbd><span>Hide</span>
       </button>
     </div>
     <div id="moves-menu" role="group" aria-label="Avatar moves" hidden>
