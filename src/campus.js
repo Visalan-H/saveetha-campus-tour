@@ -12,7 +12,7 @@ import { buildTemple, buildEntranceArch } from './temple.js';
 import { buildVegetation } from './vegetation.js';
 import { settleFinishes, findBounceGlow } from './materials.js';
 import { weatherAll } from './weather.js';
-import { BOUND, SPRINKLERS, planSite, onRoadsideApproach } from './site.js';
+import { BOUND, SPRINKLERS, planSite, onRoadsideApproach, inHospital } from './site.js';
 import { drapeScene } from './terrain.js';
 import { placeSquirrels } from './animals.js';
 
@@ -64,7 +64,7 @@ export function buildCampus(scene, q, aniso) {
   for (const kind of ['palms', 'trees', 'shrubs', 'flowers', 'grass']) {
     layout[kind] = layout[kind].map(p => onRoadsideApproach(p.x, p.z) ? { ...p, hidden: true } : p);
   }
-  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z));
+  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z) && !inHospital(p.x, p.z, 4.5));
   layout.trees.push(...food.trees);
   plantLakeRoad(layout);
   const vegetation = buildVegetation(scene, tex, layout, q);

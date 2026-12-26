@@ -77,6 +77,8 @@ import { hostelStepHeight, lowRoadZ, onSlopeFoot, PORCH_RAMP, PORCH_STEPS, SLOPE
 import { buildLakeRoad, plantLakeRoad } from '../src/lake-road.js';
 import { lakeRoadHeight } from '../src/terrain.js';
 import { LAKE_ROAD, LAKE_ROAD_LENGTH, lakeRoadPoint, onLakeRoad } from '../src/site.js';
+import { buildHospital } from '../src/hospital.js';
+import { HOSPITAL, hospitalRoad, inHospital } from '../src/site.js';
 
 test('shared finish programs keep their own rounded material values', () => {
   const compile = (material) => {
@@ -3801,4 +3803,42 @@ test('the tap runs only while the hands are under it', () => {
   assert.deepEqual([washPose(WASH_SECONDS).flow, washPose(WASH_SECONDS).reach], [0, 0]);
   assert.deepEqual([washPose(2).flow, washPose(2).reach], [1, 1]);
   for (let t = 0; t <= WASH_SECONDS; t += .05) if (washPose(t).flow > 0) assert.ok(washPose(t).reach > .5, `t ${t}`);
+});
+
+// The solar panels need a canvas, so only the low tier is built here.
+function hospital() {
+  const scene = new THREE.Scene(), polygons = [];
+  buildHospital(scene, { paint: {}, concrete: {} }, pickQuality({ override: 'low' }), polygons);
+  return { scene, world: { circles: [], boxes: [], obbs: CONTEXT.filter((b) => !b.gone).map(contextObb), arcs: [], polygons } };
+}
+
+test('the drive round the north of the hospital is clear and its walls stop the walker', () => {
+  const { world } = hospital();
+  for (const [x, z] of [[-102, 165], [-102, HOSPITAL.roadEnd], ...HOSPITAL.drive]) {
+    const p = { x, z };
+    resolve(p, .35, world);
+    assert.ok(Math.hypot(p.x - x, p.z - z) < 1e-6 && inBound(x, z), `free at ${x} ${z}`);
+  }
+  // South into the central slab, and west into the east wings.
+  assert.ok(move({ x: -90, z: 170 }, 0, 60, .35, world).z < 188);
+  assert.ok(move({ x: 20, z: 258 }, -40, 0, .35, world).x > 4);
+});
+
+test('the hospital stays on its own ground and clears what is planted there', () => {
+  const box = new THREE.Box3().setFromObject(hospital().scene);
+  assert.ok(box.max.x < 14 && box.min.x > -206, `x ${box.min.x} to ${box.max.x}`);
+  assert.ok(box.min.z > 168 && box.max.z < 332, `z ${box.min.z} to ${box.max.z}`);
+  for (const tier of ['low', 'high']) {
+    const site = planSite(pickQuality({ override: tier }));
+    for (const list of [site.trees, site.palms, site.far, site.shrubs, site.grass, site.flowers]) {
+      assert.ok(!list.some((p) => !p.hidden && inHospital(p.x, p.z)), 'nothing seeded grows through it');
+    }
+  }
+  assert.ok(HOSPITAL.masses.every((m) => m.pts.every(([x, z]) => inHospital(x, z, .1))));
+});
+
+test('the model road stops at the hospital drive', () => {
+  const road = ROADS.map(hospitalRoad).find((r) => r.a?.x === -102 && r.a.z === 102);
+  assert.equal(road.b.z, HOSPITAL.roadEnd);
+  assert.equal(ROADS.find((r) => r.a?.x === -102 && r.a.z === 102).b.z, 265, 'the planting still sees the old line');
 });

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './rng.js';
-import { BOUND, onRoad } from './site.js';
+import { BOUND, onRoad, inHospital } from './site.js';
 import { finishAfterDay } from './materials.js';
 import { buildTreePosters } from './tree-posters.js';
 import { windTime } from './wind.js';
@@ -377,8 +377,8 @@ export function buildVegetation(scene, tex, layout, q) {
 
   const horizon = treeGeometry(treePlans[2], 3), quiet = { shadow: false, receive: false };
   const backdrop = [{ parts: [[horizon.trunk, barkMat, quiet], [horizon.canopy, leafMat, quiet]] }];
-  forest.addLevels(backdrop, layout.far.map((p) => ({ ...p, rot: r() * Math.PI * 2 })));
-  forest.addLevels(backdrop, low ? [] : skyline());
+  forest.addLevels(backdrop, layout.far.map((p) => ({ ...p, rot: r() * Math.PI * 2 })).filter((p) => !p.hidden));
+  forest.addLevels(backdrop, low ? [] : skyline().filter((p) => !inHospital(p.x, p.z, 4.5)));
 
   // Photographs show clipped balls around the lattice building and loose bushes elsewhere.
   const clippedAt = (p) => p.clipped || Math.hypot(p.x, p.z) < 135;
