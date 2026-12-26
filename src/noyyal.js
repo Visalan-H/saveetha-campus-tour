@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildNoyyalWorks } from './noyyal-works.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concreteMaterial, mesh } from './materials.js';
 import { canvasMap, gardenSoil, SOIL_TILE } from './roadside-textures.js';
@@ -253,4 +254,5 @@ export function buildNoyyal(scene, tex, q, obbs, kerbs) {
   steps(scene, tex);
   fittings(scene);
   bikes(scene, obbs);
+  buildNoyyalWorks(scene, obbs);
 }
