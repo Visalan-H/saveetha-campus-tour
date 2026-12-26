@@ -17,6 +17,7 @@ const LEAN_ON_STAND = 0.14;
 export const BIKE_BUMP_DURATION = 0.46;
 export const BIKE_BUMP_COOLDOWN = 0.65;
 export const BIKE_HIGH_KERB_SPEED = 2.2;
+export const CAR_CRASH_COOLDOWN = 0.42;
 
 // How the bicycle rides. Every other vehicle fills in the same fields. Speeds
 // are m/s, pushes m/s2 and lengths metres. Rider positions have -Z in front.
@@ -34,6 +35,8 @@ export const newRide = (heading, spec = BICYCLE) => ({
   bump: 0, bumpDuration: BIKE_BUMP_DURATION, bumpStrength: 0, bumpDir: 1, bumpSide: 1,
   bumpKind: 'low', bumpCooldown: 0, climbOffset: 0,
   braking: false, reversing: false, brakeJerk: 0, brakeJerkStrength: 0, brakeSpeed: 0,
+  damage: 0, stalled: false, stallFlare: 0, crash: 0, crashDuration: 0.48, crashStrength: 0, crashDir: 1, crashSide: 1,
+  crashCooldown: 0, hoodAngle: 0, smokeLevel: 0,
 });
 
 // Smooth damped nose-dip and rebound pitch (rad) when a car brakes hard to a sudden halt.
@@ -57,6 +60,48 @@ export function carTelemetry(ride) {
   const high = gears[idx];
   const rpm = THREE.MathUtils.clamp(0.18 + ((abs - low) / Math.max(1, high - low)) * 0.78, 0.16, 1);
   return { kmh, gear: String(idx + 1), rpm };
+}
+
+// Records a car collision against a tree/pole ('small') or wall/building ('large').
+// Scales recoil, suspension jolt, cumulative body damage, hood lift and smoke by speed and obstacle size.
+export function triggerCarCrash(ride, impactSpeed, hitKind = 'large', hitEnd = 1) {
+  if (!ride?.spec.cabin || ride.crashCooldown > 0 || impactSpeed < 1.35) return false;
+  const surfaceScale = hitKind === 'small' ? 0.68 : 1.22;
+  const speedFactor = THREE.MathUtils.clamp((impactSpeed - 1.1) / 13.5, 0.14, 1.35);
+  const severity = THREE.MathUtils.clamp(speedFactor * surfaceScale, 0.12, 1);
+  const deltaDamage = THREE.MathUtils.clamp(severity * 0.62, 0.12, 0.72);
+  ride.damage = Math.min(1, ride.damage + deltaDamage);
+  if (ride.damage >= 1) ride.stalled = true;
+  const duration = 0.36 + severity * 0.26;
+  ride.crash = duration;
+  ride.crashDuration = duration;
+  ride.crashStrength = severity;
+  ride.crashDir = Math.sign(ride.speed) || hitEnd || 1;
+  ride.crashSide = -ride.crashSide;
+  ride.crashCooldown = CAR_CRASH_COOLDOWN;
+  // Bounce back gently on impact rather than sliding silently to zero.
+  ride.speed = -ride.crashDir * Math.min(3.5, impactSpeed * (0.2 + 0.14 * severity));
+  // Brief steam puff on light bumps, thicker persistent engine smoke as damage accumulates.
+  ride.smokeLevel = Math.min(1, Math.max(ride.smokeLevel, 0.28 + severity * 0.45, ride.damage * 0.9));
+  return true;
+}
+
+export function carCrashPitch(ride) {
+  if (!ride || ride.crash <= 0) return 0;
+  const u = 1 - ride.crash / (ride.crashDuration || 0.48);
+  return -Math.sin(u * Math.PI * 2.5) * Math.exp(-u * 2.6) * 0.085 * ride.crashStrength * ride.crashDir;
+}
+
+export function carCrashRoll(ride) {
+  if (!ride || ride.crash <= 0) return 0;
+  const u = 1 - ride.crash / (ride.crashDuration || 0.48);
+  return Math.sin(u * Math.PI * 3.5) * Math.exp(-u * 2.8) * 0.055 * ride.crashStrength * ride.crashSide;
+}
+
+export function carCrashShake(ride) {
+  if (!ride || ride.crash <= 0) return 0;
+  const u = 1 - ride.crash / (ride.crashDuration || 0.48);
+  return Math.sin(u * Math.PI * 5) * Math.exp(-u * 3.2) * 0.045 * ride.crashStrength;
 }
 
 // Triggers a realistic hit -> slowdown -> rise-and-fall bump when rolling across a kerb.
@@ -128,6 +173,26 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
   if (ride.bump > 0) ride.bump = Math.max(0, ride.bump - dt);
   if (ride.bumpCooldown > 0) ride.bumpCooldown = Math.max(0, ride.bumpCooldown - dt);
   if (ride.brakeJerk > 0) ride.brakeJerk = Math.max(0, ride.brakeJerk - dt);
+  if (ride.crash > 0) ride.crash = Math.max(0, ride.crash - dt);
+  if (ride.crashCooldown > 0) ride.crashCooldown = Math.max(0, ride.crashCooldown - dt);
+  if (spec.cabin) {
+    const baseHood = ride.stalled ? 0.72 : (ride.damage > 0.08 ? 0.05 + ride.damage * 0.46 : 0);
+    const crashPop = ride.crash > 0 ? Math.sin((1 - ride.crash / (ride.crashDuration || 0.48)) * Math.PI) * 0.14 * ride.crashStrength : 0;
+    const targetHood = Math.min(0.82, baseHood + crashPop);
+    ride.hoodAngle = dt > 0 ? ride.hoodAngle + (targetHood - ride.hoodAngle) * (1 - Math.exp(-10 * dt)) : targetHood;
+    const baseSmoke = ride.stalled ? 1 : (ride.damage > 0.3 ? (ride.damage - 0.25) * 0.95 : 0);
+    if (ride.smokeLevel > baseSmoke && dt > 0) {
+      ride.smokeLevel = Math.max(baseSmoke, ride.smokeLevel - dt * 0.14);
+    } else if (ride.smokeLevel < baseSmoke) {
+      ride.smokeLevel = baseSmoke;
+    }
+    const cranking = ride.stalled && !ride.stopping && Math.abs(throttle) > 0.1;
+    if (dt > 0) {
+      ride.stallFlare = cranking
+        ? Math.min(1, ride.stallFlare + dt * 2.8)
+        : Math.max(0, ride.stallFlare - dt * 0.85);
+    }
+  }
   if (ride.climbOffset) {
     ride.climbOffset *= Math.exp(-11 * dt);
     if (Math.abs(ride.climbOffset) < 0.002) ride.climbOffset = 0;
@@ -137,15 +202,20 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
     ? 0.2
     : ride.bump > dur * 0.65 ? 0.35 : 1;
   const top = sprint ? spec.sprint : spec.cruise;
-  const slow = (rate) => Math.sign(ride.speed) * Math.max(0, Math.abs(ride.speed) - rate * dt);
+  const slow = (rate) => (Math.sign(ride.speed) * Math.max(0, Math.abs(ride.speed) - rate * dt)) || 0;
   ride.braking = Boolean((ride.stopping && ride.speed > 0.25) || (throttle < -0.1 && ride.speed > 0.25) || (throttle > 0.1 && ride.speed < -0.25));
-  ride.pedalling = !ride.stopping && throttle > 0.1 && ride.speed < top + 0.2;
-  if (ride.stopping) ride.speed = slow(spec.brake);
+  ride.pedalling = !ride.stopping && !ride.stalled && throttle > 0.1 && ride.speed < top + 0.2;
+  if (ride.stopping || ride.stalled) ride.speed = slow(spec.brake);
   else if (throttle > 0.1) {
-    const goal = top * throttle;
-    // An engine pulls less as it nears its top speed.
-    const push = spec.push * (1 - spec.fade * Math.max(0, ride.speed) / top);
-    ride.speed = ride.speed < goal ? Math.min(goal, ride.speed + push * bumpClimb * dt) : Math.max(goal, ride.speed - spec.coast * 2 * dt);
+    if (ride.speed < 0) ride.speed = Math.min(0, ride.speed + spec.brake * dt);
+    else {
+      const goal = top * throttle;
+      // An engine pulls less as it nears its top speed.
+      const push = spec.push * (1 - spec.fade * Math.max(0, ride.speed) / top);
+      ride.speed = ride.speed < goal
+        ? Math.min(goal, ride.speed + push * bumpClimb * dt)
+        : Math.max(goal, ride.speed - (spec.drag ?? spec.coast) * 2 * dt);
+    }
   } else if (throttle < -0.1) {
     ride.speed = ride.speed > 0 ? Math.max(0, ride.speed - spec.brake * dt) : Math.max(-spec.back, ride.speed - spec.push * dt);
   } else ride.speed = slow(spec.coast);

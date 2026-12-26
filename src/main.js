@@ -81,6 +81,11 @@ function buildInstead() {
 
 async function boot() {
   const pack = await saved;
+  // Building blocks the page, so the picture of the sign has to be on screen first. It gets a second at most.
+  await Promise.race([window.signPicture, new Promise((done) => setTimeout(done, 1000))]);
+  // Neither picture has arrived, so the drawn sign takes over.
+  if (!$('loader').style.length) $('loader').classList.remove('lit');
+  await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
   vehicleReach.value = q.vehicles;
   windowDepth.value = q.tier !== 'low';
   const canvas = $('scene');
@@ -709,6 +714,23 @@ async function boot() {
     });
   }
 
+  function leaveLoader() {
+    $('loader').classList.add('done');
+    // The frames of the sign take memory that a phone needs for the campus.
+    setTimeout(() => document.querySelector('#loader .scene')?.remove(), 1000);
+  }
+
+  function offerStart() {
+    const start = $('start-walk');
+    $('loader').querySelector('p').hidden = true;
+    start.hidden = false;
+    start.addEventListener('click', leaveLoader, { once: true });
+    if (params.has('tapStart')) {
+      document.body.dataset.startFrom = mode;
+      start.click();
+    }
+  }
+
   // Views with a spawn keep their old walk start; free roam starts at the orbit centre when open.
   function dropByKeyboard() {
     const { x, z } = orbit.target;
@@ -1140,7 +1162,10 @@ async function boot() {
     if (status.frames === 3) {
       status.ready = true;
       document.body.dataset.ready = '1';
-      $('loader').classList.add('done');
+      $('loader').classList.add('ready');
+      // A phone that opens the plain link waits for a tap. Links to a place or a view open at once.
+      if (onFoot && mobile && !params.has('mode') && !params.has('focus')) offerStart();
+      else leaveLoader();
       if (params.has('shot')) $('loader').remove();
       if (autowalk && mode === 'walk') {
         if(params.has('jumpTest')){
@@ -1525,6 +1550,7 @@ requestAnimationFrame(() =>
       status.errors.push(String(err && err.stack ? err.stack : err));
       document.body.dataset.errors = String(status.errors.length);
       document.body.dataset.firstError = String(err && err.message).slice(0, 300);
+      $('loader').classList.replace('lit', 'failed') || $('loader').classList.add('failed');
       $('loader').querySelector('p').textContent = 'This browser could not start the 3D view. Try a recent Chrome, Edge, Safari or Firefox.';
       throw err;
     });

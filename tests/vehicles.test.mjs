@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Color, Scene } from 'three';
-import { newRide, stepRide, carBrakeJerkPitch, carTelemetry } from '../src/bicycle.js';
+import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, carCrashPitch, carCrashShake } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
 import { BOUND, bikeSlots, LOT, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
 import { createGarage, parkVehicle, vehicleBox, VEHICLES } from '../src/vehicles.js';
+import { carPieces } from '../src/cars.js';
 
 const EXIT_DISTANCE = 15;
 const MAX_REVERSALS = 2;
@@ -213,4 +214,105 @@ test('hard braking a car lights brake lamps, triggers a stopping jerk on halt, a
   for (let i = 0; i < 20; i++) stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
   assert.equal(car.reversing, true, 'car.reversing should activate in reverse');
   assert.equal(carTelemetry(car).gear, 'R');
+});
+
+test('car impacts scale by obstacle size and speed, accumulate damage/hood lift/smoke, and stall at breakdown', () => {
+  const spec = VEHICLES.saloon;
+  // moveLongAndDetect classifies circle obstacles (trees) as small and box/obb obstacles (buildings) as large.
+  const treeWorld = { circles: [{ x: 0, z: -2.2, r: 0.4, maxY: 5 }], boxes: [], obbs: [], arcs: [], polygons: [], foliage: [] };
+  const wallWorld = { circles: [], boxes: [{ minX: -4, maxX: 4, minZ: -3.2, maxZ: -2.0, maxY: 6 }], obbs: [], arcs: [], polygons: [], foliage: [] };
+  const treeHit = moveLongAndDetect({ x: 0, z: 0 }, 0, -1.5, { ux: 0, uz: -1, reach: spec.reach, radius: spec.radius }, treeWorld);
+  const wallHit = moveLongAndDetect({ x: 0, z: 0 }, 0, -1.5, { ux: 0, uz: -1, reach: spec.reach, radius: spec.radius }, wallWorld);
+  assert.equal(treeHit.hit, true);
+  assert.equal(treeHit.hitKind, 'small');
+  assert.equal(wallHit.hit, true);
+  assert.equal(wallHit.hitKind, 'large');
+
+  // Same speed into a building causes more damage and stronger bounce than a small tree bump.
+  const treeCar = newRide(0, spec);
+  treeCar.speed = 6;
+  assert.equal(triggerCarCrash(treeCar, 6, 'small', 1), true);
+  const wallCar = newRide(0, spec);
+  wallCar.speed = 6;
+  assert.equal(triggerCarCrash(wallCar, 6, 'large', 1), true);
+  assert.ok(wallCar.damage > treeCar.damage, `building impact (${wallCar.damage}) should exceed tree impact (${treeCar.damage})`);
+  assert.ok(treeCar.speed < 0 && wallCar.speed < treeCar.speed, 'impact should bounce car back proportionally');
+  assert.ok(treeCar.smokeLevel > 0.25 && wallCar.smokeLevel > treeCar.smokeLevel);
+
+  // Step frames to verify hood lifts, shake/pitch activate, and repeated crashes accumulate to full stall.
+  stepRide(treeCar, { throttle: 0, steer: 0, sprint: false }, 0.08);
+  assert.ok(Math.abs(carCrashPitch(treeCar)) > 0 || Math.abs(carCrashShake(treeCar)) > 0);
+  assert.ok(treeCar.hoodAngle > 0.02, `hood should lift slightly on bump, got ${treeCar.hoodAngle}`);
+
+  // Repeated heavy hits push cumulative damage to 1, pop the hood wide open, and stall the engine.
+  for (let hit = 0; hit < 4; hit++) {
+    wallCar.crashCooldown = 0;
+    wallCar.speed = 14;
+    triggerCarCrash(wallCar, 14, 'large', 1);
+  }
+  assert.equal(wallCar.damage, 1);
+  assert.equal(wallCar.stalled, true);
+  for (let i = 0; i < 40; i++) stepRide(wallCar, { throttle: 1, steer: 0, sprint: true }, 1 / 60);
+  assert.equal(wallCar.speed, 0, 'stalled car should no longer drive under throttle');
+  assert.ok(wallCar.stallFlare > 0.7, `trying to drive a stalled car should flare fiery smoke/soot, got ${wallCar.stallFlare}`);
+  for (let i = 0; i < 90; i++) stepRide(wallCar, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(wallCar.stallFlare, 0, 'stall flare should settle once throttle is released');
+  assert.ok(wallCar.hoodAngle > 0.65, `stalled car hood should be fully popped open, got ${wallCar.hoodAngle}`);
+  assert.equal(wallCar.smokeLevel, 1);
+
+  // Denting a driven saloon must not mutate the shared geometry used by parked saloons.
+  const parkedSnapshot = new Float32Array(carPieces('saloon').hull[0].geometry.attributes.position.array);
+  const garage = createGarage(new Scene());
+  const set = { places: [{ color: new Color(0xcccccc) }], take() {}, put() {} };
+  const spot = { ...cars[0], y: 0 };
+  const box = vehicleBox('saloon', spot);
+  parkVehicle('saloon', set, 0, { ...spot, box });
+  const vehicle = garage.near(spot);
+  const mount = garage.take(vehicle);
+  mount.update(spot.x, 0, spot.z, wallCar, 1 / 60);
+  const afterParked = carPieces('saloon').hull[0].geometry.attributes.position.array;
+  assert.deepEqual(Array.from(afterParked), Array.from(parkedSnapshot), 'parked car geometry should stay untouched');
+
+  // Near a tree beside a wall corner, moveLongAndDetect keeps using multi-pass resolveHit so the car does not sink in.
+  const cornerWorld = {
+    circles: [{ x: 0.9, z: -2.2, r: 0.45, maxY: 5 }],
+    boxes: [{ minX: -4, maxX: 0.3, minZ: -3.5, maxZ: -2.0, maxY: 6 }],
+    obbs: [], arcs: [], polygons: [], foliage: [],
+  };
+  const pos = { x: 0.2, z: -0.5 };
+  moveLongAndDetect(pos, 0, -2.0, { ux: 0, uz: -1, reach: spec.reach, radius: spec.radius }, cornerWorld);
+  const noseZ = pos.z - spec.reach;
+  assert.ok(noseZ >= -2.0 + spec.radius - 0.05, `car nose sank into wall corner (noseZ=${noseZ.toFixed(2)})`);
+});
+
+test('releasing throttle brings cars to a smooth stop while bicycles keep coasting with momentum', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  const bike = newRide(0, BICYCLE);
+  car.speed = VEHICLES.saloon.cruise;
+  bike.speed = BICYCLE.cruise;
+
+  // Release throttle for 2 seconds.
+  for (let i = 0; i < 120; i++) {
+    stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+    stepRide(bike, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  }
+  assert.equal(car.speed, 0, `car should come to a stop within 2 s of releasing throttle, got ${car.speed.toFixed(2)}`);
+  assert.ok(bike.speed > 5, `bicycle should keep coasting with momentum, got ${bike.speed.toFixed(2)}`);
+
+  // Adding steering (W + A) while cruising does not brake the car sharply.
+  const turning = newRide(0, VEHICLES.saloon);
+  turning.speed = VEHICLES.saloon.cruise;
+  const diag = Math.SQRT1_2;
+  for (let i = 0; i < 15; i++) stepRide(turning, { throttle: diag, steer: -diag, sprint: false }, 1 / 60);
+  assert.ok(turning.speed > 10.2, `W + A should ease gently rather than brake hard, got ${turning.speed.toFixed(2)}`);
+
+  // Pressing W while reversing stops faster than letting go of S.
+  const revBrake = newRide(0, VEHICLES.saloon);
+  const revCoast = newRide(0, VEHICLES.saloon);
+  revBrake.speed = revCoast.speed = -VEHICLES.saloon.back;
+  for (let i = 0; i < 15; i++) {
+    stepRide(revBrake, { throttle: 1, steer: 0, sprint: false }, 1 / 60);
+    stepRide(revCoast, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  }
+  assert.ok(Math.abs(revBrake.speed) < Math.abs(revCoast.speed), 'pressing W in reverse should brake faster than coasting');
 });
