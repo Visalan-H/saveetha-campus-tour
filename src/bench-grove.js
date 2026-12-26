@@ -11,7 +11,7 @@ import { rng } from './rng.js';
 export const GROVE_HOUSE = { x0: 116, x1: 128, z0: -103, z1: -93, height: 10.2 };
 export const GROVE_BENCHES = [
   ...[144, 157, 171, 183, 192].map((x) => ({ x, z: lowRoadZ(x) + 7.8, yaw: Math.PI })),
-  ...[-101.5, -97.5].flatMap((z, row) => [162, 166, 170, 174, 178, 182].map((x, i) =>
+  ...[-105, -101.5, -97.5].flatMap((z, row) => [164, 169, 174, 179].map((x, i) =>
     ({ x: x + .13 * Math.sin(i * 2 + row), z: z + .12 * Math.sin(i * 3), yaw: .04 * Math.sin(i * 2.3 + row) }))),
 ];
 
@@ -25,7 +25,7 @@ function ground(scene, q) {
   const geo = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .025, 0);
   const p = geo.attributes.position, uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / GRIT_TILE, p.getZ(i) / GRIT_TILE);
-  const mat = new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: '#c6b9ad', roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  const mat = new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: '#ffffff', emissive: '#55504c', emissiveIntensity: .38, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   scene.add(mesh(geo, mat, { name: 'grove-soil', cast: false }));
   const random = rng(1581), count = q.tier === 'low' ? 240 : 700;
   scatter(scene, 'grove-leaves', new THREE.PlaneGeometry(.12, .055).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide }), count, () => {
@@ -87,6 +87,7 @@ function house(scene, tex, obbs) {
     for (const h of [.35, .65, .95]) rail.push(box(.06, .045, 4.4, 127.8, y + h, -97.7));
     for (const z of [-99.9, -97.7, -95.5]) rail.push(box(.06, 1.05, .06, 127.8, y + .5, z));
   }
+  dark.push(box(.06, 2.5, 3.6, 126.09, 1.3, -97.7));
   // Low boundary and open gate on the grove side.
   for (const [z, length] of [[-101.7, 2.6], [-94.1, 2.2]]) {
     grey.push(box(.23, .5, length, 129.1, .25, z));
@@ -98,10 +99,19 @@ function house(scene, tex, obbs) {
     obbs.push({ x: 129.1, z, hu: .12, hv: length / 2, ux: 1, uz: 0 });
   }
   // Red tiled lean-to over the door and porch.
-  tile.push(new THREE.BoxGeometry(2.6, .12, 8.2).rotateZ(-.1).translate(128.2, 3.15, -98));
+  tile.push(new THREE.BoxGeometry(2.8, .16, 8.2).rotateZ(-.28).translate(128.3, 3.25, -98));
+  for (let z = -102; z <= -94; z += .18) tile.push(box(2.7, .045, .035, 128.3, 3.34, z).rotateZ(-.002));
   pale.push(box(.2, 3, .2, 129.25, 1.5, -95), box(.2, 3, .2, 129.25, 1.5, -101));
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512; signCanvas.height = 96;
+  const ctx = signCanvas.getContext('2d');
+  ctx.fillStyle = '#202020'; ctx.fillRect(0, 0, 512, 96);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('PAALARU RESIDENCY', 256, 60);
+  const signMap = new THREE.CanvasTexture(signCanvas); signMap.colorSpace = THREE.SRGBColorSpace;
+  const sign = mesh(new THREE.PlaneGeometry(1.9, .36).rotateY(Math.PI / 2).translate(128.08, 4.45, -101.7), new THREE.MeshStandardMaterial({ map: signMap }), { name: 'grove-house-sign' });
+  scene.add(sign);
   const materials = [
-    ['grove-house-plaster', pale, concreteMaterial(tex, '#e6e4df', { roughness: .9 })],
+    ['grove-house-plaster', pale, new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: .9 })],
     ['grove-house-grey', grey, concreteMaterial(tex, '#8d9092', { roughness: .95 })],
     ['grove-house-windows', dark, new THREE.MeshStandardMaterial({ color: '#303d40', roughness: .55 })],
     ['grove-house-metal', rail, new THREE.MeshStandardMaterial({ color: '#454b49', roughness: .55, metalness: .55 })],

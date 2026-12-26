@@ -4146,3 +4146,12 @@ test('the hospital sign wall bulges over a porch the walker can cross to the hal
   const stop = move({ x, z: z + rz + drive / 2 }, 0, -drive, .35, world);
   assert.ok(stop.z > z + rz - 1 && stop.z < z + rz, 'the fence stops a walker beside the drive');
 });
+
+test('grove benches and the house clear the road', async () => {
+  const { GROVE_BENCHES, GROVE_HOUSE } = await import('../src/bench-grove.js');
+  assert.ok(GROVE_BENCHES.length >= 14);
+  for (let x = GROVE_HOUSE.x0; x <= GROVE_HOUSE.x1; x += 1) {
+    for (let z = GROVE_HOUSE.z0; z <= GROVE_HOUSE.z1; z += 1) assert.ok(!onRoad(x, z, .2));
+  }
+  for (const b of GROVE_BENCHES) assert.ok(!onRoad(b.x, b.z, .5));
+});
