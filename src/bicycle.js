@@ -35,6 +35,7 @@ export const newRide = (heading, spec = BICYCLE) => ({
   bump: 0, bumpDuration: BIKE_BUMP_DURATION, bumpStrength: 0, bumpDir: 1, bumpSide: 1,
   bumpKind: 'low', bumpCooldown: 0, climbOffset: 0,
   braking: false, reversing: false, brakeJerk: 0, brakeJerkStrength: 0, brakeSpeed: 0,
+  throttle: 0, boosting: false, hornUntil: 0,
   damage: 0, stalled: false, stallFlare: 0, crash: 0, crashDuration: 0.48, crashStrength: 0, crashDir: 1, crashSide: 1,
   crashCooldown: 0, hoodAngle: 0, smokeLevel: 0,
 });
@@ -202,6 +203,8 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
     ? 0.2
     : ride.bump > dur * 0.65 ? 0.35 : 1;
   const top = sprint ? spec.sprint : spec.cruise;
+  ride.throttle = throttle;
+  ride.boosting = Boolean(sprint);
   const slow = (rate) => (Math.sign(ride.speed) * Math.max(0, Math.abs(ride.speed) - rate * dt)) || 0;
   ride.braking = Boolean((ride.stopping && ride.speed > 0.25) || (throttle < -0.1 && ride.speed > 0.25) || (throttle > 0.1 && ride.speed < -0.25));
   ride.pedalling = !ride.stopping && !ride.stalled && throttle > 0.1 && ride.speed < top + 0.2;

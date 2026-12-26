@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Color, Scene } from 'three';
 import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, carCrashPitch, carCrashShake } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
@@ -180,6 +181,17 @@ test('parked vehicle collision boxes start without overlaps', () => {
       assert.ok(!boxesOverlap(a.box, b.box), `${a.spot.label} overlaps ${b.spot.label}`);
     }
   }
+});
+
+test('the cockpit card has every element the dash code looks up, and cars report their pedal input', () => {
+  const page = readFileSync('src/index.html', 'utf8'), code = readFileSync('src/dash-card.js', 'utf8');
+  const ids = [...code.matchAll(/\$\('([\w-]+)'\)/g)].map(([, id]) => id).concat([...code.matchAll(/lamp\('([\w-]+)'/g)].map(([, id]) => id));
+  assert.ok(ids.length > 15, 'expected the dash code to look up its parts');
+  for (const id of new Set(ids)) assert.ok(page.includes(`id="${id}"`), `missing #${id} in src/index.html`);
+  const car = newRide(0, VEHICLES.saloon);
+  stepRide(car, { throttle: 1, steer: 0, sprint: true }, 1 / 60);
+  assert.equal(car.throttle, 1);
+  assert.equal(car.boosting, true);
 });
 
 test('hard braking a car lights brake lamps, triggers a stopping jerk on halt, and reports speed/gear telemetry', () => {

@@ -340,7 +340,7 @@
   #student-bubble.show { opacity: 1; }
   #student-bubble p { margin: 2px 0 0; font: 13px/1.4 var(--font); }
   #student-bubble p[lang="ta"] { margin: 0; font: 600 17px/1.45 'Nirmala UI', 'Noto Sans Tamil', 'Tamil Sangam MN', var(--font); }
-  body.filming :is(.tour, #map-near, #hint, #ride-keys, #car-hud, #stick, #student-bubble) { visibility: hidden; }
+  body.filming :is(.tour, #map-near, #hint, #ride-keys, #dash-card, #stick, #student-bubble) { visibility: hidden; }
   .menu-find { display: flex; gap: 8px; }
   .menu-find input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #b9c6bf; border-radius: 8px; background: white; color: inherit; font: 16px var(--font); }
   .menu-find button { padding: 0 14px; border: 1px solid #b9c6bf; border-radius: 8px; background: transparent; color: inherit; font: 500 14px var(--font); cursor: pointer; }
@@ -359,23 +359,26 @@
     padding: 12px 14px; border: 1px solid #ffffff36; border-radius: 12px; background: #102022e0;
     color: white; font: 13px/1 var(--font); pointer-events: none;
   }
-  #ride-keys[hidden], #car-hud[hidden] { display: none; }
-  #car-hud {
-    position: fixed; z-index: 2; right: max(18px, 2.2vw); bottom: max(18px, env(safe-area-inset-bottom));
-    min-width: 122px; padding: 10px 13px; border: 1px solid #ffffff36; border-radius: 12px;
-    background: #102022e8; color: white; font: 500 12px var(--font); pointer-events: none;
+  #ride-keys[hidden], #dash-card[hidden] { display: none; }
+  #dash-card {
+    position: fixed; z-index: 2; left: max(18px, 2.2vw); top: calc(max(16px, env(safe-area-inset-top)) + 58px);
+    width: min(372px, calc(100vw - 36px)); padding: 12px 12px 10px; border-radius: 16px; color: white; font: 500 12px var(--font);
+    background: linear-gradient(160deg, #141f24f0, #091013f0); border: 1px solid #ffffff33;
+    box-shadow: 0 14px 34px #00000073, inset 0 1px 0 #ffffff14; backdrop-filter: blur(8px);
   }
-  #car-hud .car-top { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
-  #car-gear {
-    display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px;
-    border-radius: 5px; background: #ffffff26; font: 700 12px ui-monospace, monospace;
-  }
-  #car-speed { font: 700 24px/1 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-  #car-hud .car-unit { opacity: .72; font-size: 11px; }
-  #car-rpm-track { height: 4px; margin-top: 7px; border-radius: 99px; background: #ffffff26; overflow: hidden; }
-  #car-rpm-bar { height: 100%; width: 15%; border-radius: 99px; background: #38bdf8; transition: width 70ms linear; }
-  #car-state { margin-top: 5px; min-height: 14px; font: 600 11px/1 ui-monospace, monospace; letter-spacing: .04em; text-align: right; color: #f87171; }
-  #car-state[data-state="rev"] { color: #e2e8f0; }
+  #dash-card .dc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  #dash-card .dc-title { font: 700 11px/1 var(--font); letter-spacing: .16em; color: #94a3b8; text-transform: uppercase; }
+  #dash-tip { min-width: 120px; padding: 2px 8px; border-radius: 6px; background: #38bdf829; color: #7dd3fc; font: 600 11px/1.4 var(--font); text-align: center; }
+  #dash-card svg { display: block; width: 100%; height: auto; }
+  #dash-card .part { cursor: default; transition: opacity .15s ease, filter .15s ease; }
+  #dash-card svg.focus .part { opacity: .38; }
+  #dash-card svg.focus .part.hot { opacity: 1; filter: drop-shadow(0 0 7px #38bdf8e6); }
+  #dash-card .part.on { filter: drop-shadow(0 0 6px #38bdf8d9); }
+  #dash-card .keycap { font: 700 8.5px ui-monospace, 'Cascadia Mono', monospace; fill: #e2e8f0; }
+  #dash-card .dc-foot { display: flex; justify-content: space-between; margin-top: 6px; padding-top: 6px; border-top: 1px solid #ffffff1a; color: #94a3b8; font-size: 10.5px; }
+  #dash-card .dc-foot b { color: #e2e8f0; font-weight: 600; }
+  @media (pointer: coarse) { #dash-card { width: min(236px, calc(100vw - 28px)); padding: 8px; pointer-events: none; } #dash-card .dc-foot, #dash-card .dc-head { display: none; } }
+  @media (max-height: 520px) { #dash-card { width: 252px; padding: 8px; } #dash-card .dc-foot { display: none; } }
   #ride-keys h2 { margin: 0 0 10px; font: 600 13px/1 var(--font); }
   #ride-keys dl { display: grid; gap: 6px; margin: 0; }
   #ride-keys dl div { display: flex; align-items: center; gap: 10px; }
@@ -679,14 +682,85 @@
       <div><dt><kbd>B</kbd></dt><dd id="ride-off">Get off</dd></div>
     </dl>
   </section>
-  <aside id="car-hud" aria-label="Car speed and gear" hidden>
-    <div class="car-top">
-      <span id="car-gear">N</span>
-      <span id="car-speed">0</span>
-      <span class="car-unit">km/h</span>
-    </div>
-    <div id="car-rpm-track"><div id="car-rpm-bar"></div></div>
-    <div id="car-state"></div>
+  <aside id="dash-card" aria-label="Car cockpit and controls" hidden>
+    <div class="dc-head"><span class="dc-title">Cockpit</span><span id="dash-tip">Hover a control</span></div>
+    <svg id="dash" viewBox="0 0 360 286" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="dc-cowl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232f34"/><stop offset="1" stop-color="#0e1518"/></linearGradient>
+        <linearGradient id="dc-chrome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset=".45" stop-color="#8b98a3"/><stop offset=".55" stop-color="#cbd5e1"/><stop offset="1" stop-color="#56616b"/></linearGradient>
+        <radialGradient id="dc-dial" cx=".5" cy=".42" r=".7"><stop offset="0" stop-color="#16262c"/><stop offset="1" stop-color="#070d10"/></radialGradient>
+        <linearGradient id="dc-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+        <linearGradient id="dc-leather" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2f33"/><stop offset=".5" stop-color="#15181b"/><stop offset="1" stop-color="#24282c"/></linearGradient>
+        <linearGradient id="dc-metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6b7782"/><stop offset=".5" stop-color="#cfd8df"/><stop offset="1" stop-color="#5d6872"/></linearGradient>
+        <pattern id="dc-carbon" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#10171a"/><path d="M0 0h3v3H0zM3 3h3v3H3z" fill="#1a2327"/></pattern>
+        <pattern id="dc-rubber" width="6" height="4" patternUnits="userSpaceOnUse"><rect width="6" height="4" fill="#161a1d"/><rect y="2.4" width="6" height="1.1" fill="#2b3237"/></pattern>
+        <filter id="dc-glow"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <path d="M8 84 Q180 40 352 84 L358 150 Q180 126 2 150 Z" fill="url(#dc-cowl)" stroke="#ffffff26" stroke-width="1.2"/>
+      <path d="M16 90 Q180 52 344 90" stroke="url(#dc-chrome)" stroke-width="1.6" opacity=".7"/>
+      <path d="M40 142 Q180 120 320 142 L316 150 Q180 130 44 150 Z" fill="url(#dc-carbon)" opacity=".9"/>
+      <g class="part" data-tip="V · Change view">
+        <path d="M138 8 h84 a10 10 0 0 1 10 10 v8 a10 10 0 0 1 -10 10 h-84 a10 10 0 0 1 -10 -10 v-8 a10 10 0 0 1 10 -10z" fill="#0f1a1e" stroke="url(#dc-chrome)" stroke-width="1.8"/>
+        <path d="M142 12 h76 a6 6 0 0 1 6 6 v6 h-88 v-6 a6 6 0 0 1 6 -6z" fill="url(#dc-glass)"/>
+        <text x="180" y="28" text-anchor="middle" class="keycap">V · VIEW</text>
+      </g>
+      <g class="part" data-tip="Live speed, rpm and gear">
+        <rect x="38" y="46" width="284" height="92" rx="46" fill="#080d10" stroke="url(#dc-chrome)" stroke-width="2"/>
+        <g id="dc-speedo" transform="translate(98,92)"></g>
+        <g id="dc-tacho" transform="translate(262,92)"></g>
+        <rect x="140" y="62" width="80" height="62" rx="9" fill="#050a0c" stroke="#ffffff30"/>
+        <text id="dc-gear" x="180" y="94" text-anchor="middle" fill="#7dd3fc" font-size="26" font-family="ui-monospace, 'Cascadia Mono', monospace" font-weight="700" filter="url(#dc-glow)">N</text>
+        <text id="dc-kmh" x="180" y="110" text-anchor="middle" fill="#f8fafc" font-size="11" font-family="ui-monospace, monospace" font-weight="700">0 km/h</text>
+        <rect x="150" y="115" width="60" height="3" rx="1.5" fill="#ffffff22"/>
+        <rect id="dc-bar" x="150" y="115" width="6" height="3" rx="1.5" fill="#38bdf8"/>
+        <circle id="dc-lamp-brake" cx="152" cy="70" r="3" fill="#3b1111"/>
+        <circle id="dc-lamp-rev" cx="180" cy="70" r="3" fill="#2a2f35"/>
+        <circle id="dc-lamp-horn" cx="208" cy="70" r="3" fill="#3b2f0b"/>
+      </g>
+      <g class="part" data-tip="Automatic gears">
+        <rect x="308" y="152" width="40" height="86" rx="11" fill="url(#dc-carbon)" stroke="#ffffff33" stroke-width="1.2"/>
+        <g font-family="ui-monospace, monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#64748b">
+          <text x="328" y="174">P</text><text x="328" y="194">R</text><text x="328" y="214">N</text><text x="328" y="234">D</text>
+        </g>
+        <rect id="dc-gear-pick" x="311" y="203" width="34" height="16" rx="5" fill="none" stroke="#38bdf8" stroke-width="1.4"/>
+      </g>
+      <g class="part" id="dc-boost" data-tip="Shift · Go faster">
+        <rect x="12" y="152" width="44" height="26" rx="8" fill="url(#dc-leather)" stroke="url(#dc-chrome)" stroke-width="1.2"/>
+        <path d="M22 171 l7 -9 l7 9" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="46" y="168" text-anchor="middle" class="keycap" fill="#fbbf24" font-size="7.5">SHIFT</text>
+      </g>
+      <g class="part" data-tip="B · Step out of the car">
+        <rect x="12" y="198" width="44" height="30" rx="9" fill="url(#dc-leather)" stroke="url(#dc-chrome)" stroke-width="1.2"/>
+        <rect x="20" y="208" width="28" height="9" rx="4.5" fill="url(#dc-metal)"/>
+        <text x="34" y="226" text-anchor="middle" class="keycap" font-size="7.5">B · OUT</text>
+      </g>
+      <g class="part" id="dc-brake" data-tip="S · Brake, then reverse">
+        <rect id="dc-brake-pad" x="82" y="236" width="40" height="34" rx="6" fill="url(#dc-rubber)" stroke="url(#dc-metal)" stroke-width="2"/>
+        <text x="102" y="282" text-anchor="middle" class="keycap">S · BRAKE</text>
+      </g>
+      <g class="part" id="dc-gas" data-tip="W · Accelerate">
+        <rect id="dc-gas-pad" x="238" y="226" width="26" height="46" rx="6" fill="url(#dc-rubber)" stroke="url(#dc-metal)" stroke-width="2"/>
+        <text x="251" y="282" text-anchor="middle" class="keycap">W · GAS</text>
+      </g>
+      <g id="dc-wheel" transform="translate(180,206)">
+        <g class="part" data-tip="A / D · Steer">
+          <circle r="56" stroke="url(#dc-leather)" stroke-width="12" fill="none"/>
+          <circle r="56" stroke="#ffffff22" stroke-width="12" stroke-dasharray="1 5" fill="none" opacity=".45"/>
+          <circle r="52.5" stroke="#d4a373" stroke-width=".9" stroke-dasharray="2.2 2.2" fill="none" opacity=".75"/>
+          <circle r="59.5" stroke="#ffffff30" stroke-width=".8" fill="none"/>
+          <path d="M-50 4 Q-26 -2 -14 6 L-14 16 Q-30 14 -48 18 Z" fill="url(#dc-cowl)" stroke="#ffffff22"/>
+          <path d="M50 4 Q26 -2 14 6 L14 16 Q30 14 48 18 Z" fill="url(#dc-cowl)" stroke="#ffffff22"/>
+          <path d="M-14 14 Q0 24 14 14 L12 52 Q0 58 -12 52 Z" fill="url(#dc-cowl)" stroke="#ffffff22"/>
+          <rect x="-3" y="-62" width="6" height="12" rx="2" fill="#38bdf8"/>
+        </g>
+        <g class="part" id="dc-horn" data-tip="H / Space · Horn">
+          <circle id="dc-horn-pad" r="17" fill="url(#dc-cowl)" stroke="url(#dc-chrome)" stroke-width="1.6"/>
+          <circle r="12" stroke="#ffffff22" fill="none"/>
+          <text y="4" text-anchor="middle" class="keycap" font-size="11">H</text>
+        </g>
+      </g>
+    </svg>
+    <div class="dc-foot"><span><b>W A S D</b> drive</span><span><b>M</b> map</span><span><b>V</b> view</span><span><b>B</b> exit</span></div>
   </aside>
   <div id="explorer" popover aria-label="Explore grounds">
     <nav class="views" aria-label="Choose a landmark">

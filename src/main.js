@@ -22,7 +22,8 @@ import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
 import { createWalkerAvatar } from './avatar.js';
 import { createDropWalker } from './drop.js';
-import { createBicycle, carTelemetry } from './bicycle.js';
+import { createBicycle } from './bicycle.js';
+import { createDashCard } from './dash-card.js';
 import { createGarage } from './vehicles.js';
 import { createMovingShadow } from './moving-shadow.js';
 import { buildAnimals } from './animals.js';
@@ -292,6 +293,7 @@ async function boot() {
     },
     onStep: (running) => sounds.step(running, Boolean(walk.room) || view === 'solai'),
     onHorn: () => {
+      if (walk.ride) walk.ride.hornUntil = performance.now() + 240;
       sounds.horn(walk.ride?.spec.name);
       animals.honk();
     },
@@ -311,7 +313,7 @@ async function boot() {
       jumpLabel.textContent = riding ? 'Horn' : 'Jump';
       strideBtn.hidden = rollBtn.hidden = movesBtn.hidden = riding || mode !== 'walk';
       closeMoves();
-      $('ride-keys').hidden = !riding || mobile;
+      $('ride-keys').hidden = !riding || mobile || Boolean(spec?.cabin);
       if (riding && mobile) showHint(`Push up to ${engine ? 'go' : 'pedal'}, sideways to steer, down to brake.`, 5000);
       else hint.classList.remove('show');
     },
@@ -1071,24 +1073,11 @@ async function boot() {
     }
   }
 
-  const carHud = $('car-hud'), carGearEl = $('car-gear'), carSpeedEl = $('car-speed'), carRpmEl = $('car-rpm-bar'), carStateEl = $('car-state');
-  let lastHudKey = '';
-  const updateCarHud = () => {
+  const dashCard = $('dash-card'), dash = createDashCard(dashCard);
+  const updateCarHud = (dt) => {
     const ride = mode === 'walk' && walk.ride?.spec.cabin && walk.thirdPerson ? walk.ride : null;
-    carHud.hidden = !ride;
-    if (!ride) return;
-    const { kmh, gear, rpm } = carTelemetry(ride);
-    const state = ride.braking ? 'BRAKE' : ride.reversing ? 'REV' : '';
-    const key = `${kmh}|${gear}|${state}`;
-    if (key !== lastHudKey) {
-      lastHudKey = key;
-      carGearEl.textContent = gear;
-      carSpeedEl.textContent = String(kmh);
-      carStateEl.textContent = state;
-      carStateEl.dataset.state = ride.reversing ? 'rev' : 'brk';
-    }
-    carRpmEl.style.width = `${Math.round(rpm * 100)}%`;
-    carRpmEl.style.background = rpm > 0.85 ? '#f87171' : rpm > 0.62 ? '#fbbf24' : '#38bdf8';
+    dashCard.hidden = !ride;
+    if (ride) dash.update(ride, dt);
   };
 
   function frame() {
@@ -1130,7 +1119,7 @@ async function boot() {
       }
     }
     sounds.engine(mode === 'walk' ? walk.ride : null);
-    updateCarHud();
+    updateCarHud(dt);
     headlight.update(mode === 'walk' ? walk.ride : null, walk.mount?.group);
     castMovingShadow();
     if (mode === 'walk') for (const turn of world.rotors) turn.update(dt, walk.pos);
