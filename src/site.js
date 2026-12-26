@@ -1144,6 +1144,11 @@ export const MEDICAL = {
   annex: medLine([[642, 466], [742, 472], [735, 562], [640, 570]]),
   // The lit entrance stands out from the middle of the west front.
   door: { x: CORE[0] - 19.6, z0: CORE[1] - 5.5, z1: CORE[1] + 5.5 },
+  // The flat porch over the drop-off and its four round columns, after two daytime photos.
+  // Its clear height and depth are estimates.
+  porch: { x0: 64.6, x1: 76.6, z0: 198.4, z1: 218.6, under: 7, columns: [[65.4, 200], [65.4, 217.2], [73.9, 200], [73.9, 217.2]], r: .6 },
+  // Hedged lawns in front of the porch, either side of the way in. Each is x0, x1, z0, z1.
+  lawns: [[57, 63.2, 193, 206.6], [57, 63.2, 217, 229]],
   // Paving from the front walk's arcade to the doors.
   court: [[55.7, 188], [73, 188], [81, 196], [76, 202], [76, 215], [81, 222], [73, 232], [55.7, 232]],
 };

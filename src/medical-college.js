@@ -6,14 +6,32 @@ import { facadeMaterial, concreteMaterial, glowAtNight, mesh } from './materials
 import { rng } from './rng.js';
 import { AHS, MEDICAL, inMedical, inOutline } from './site.js';
 
-// Saveetha Medical College after the March 2026 satellite view, two 2025 drone films and one
-// night photo of December 2026 from across the front road. Footprint and roof layout are
-// seen. Six floors, colours in daylight and every size on the ground are estimates.
+// Saveetha Medical College after the March 2026 satellite view, two 2025 drone films, one
+// night photo of December 2026 from across the front road and two edited daytime photos of
+// the front and porch. Footprint, roof layout and paint order are seen. Six floors and
+// every size on the ground are estimates.
 const FLOOR = 3.4;
 const WING_H = 6 * FLOOR;
 const HALL_H = 17.5;
 const ANNEX_H = 7;
-const BLUE = '#6f93b8', TRIM = '#e6e6e0', CREAM = '#e3d6b4', ROOF = '#8f8a80', DARK = '#262b2e';
+const BLUE = '#008cff', TRIM = '#e6e6e0', CREAM = '#e3d6b4', ROOF = '#8f8a80', DARK = '#262b2e';
+const YELLOW = '#ffc81e', TAN = '#e59a58', CORAL = '#f4603e', ORANGE = '#ff9526', GREEN = '#4cab3c', WHITE = '#f4f1e6';
+const PANEL = '#f6c445', CHARCOAL = '#343c45', TERRACOTTA = '#c9583a';
+
+// A lighter or darker coat of one paint. Uneven coats keep large walls from looking moulded,
+// and darker ones stand for the shade light alone does not give.
+const coat = (color, k) => '#' + new THREE.Color(color).multiplyScalar(k).getHexString();
+
+// The curved front's paint, floor by floor from the first, each list from the bottom up:
+// stripes beside the windows, the ledge over them, then the bands up to the next sill. The
+// last bands are the parapet. Floors behind the porch are read from its side photo.
+const PAINT = [
+  { row: [TAN, GREEN], ledge: WHITE, over: [WHITE, TAN, CORAL] },
+  { row: [WHITE, GREEN], ledge: WHITE, over: [ORANGE, WHITE] },
+  { row: [ORANGE, CORAL, GREEN, ORANGE], ledge: YELLOW, over: [YELLOW, WHITE, ORANGE, GREEN] },
+  { row: [ORANGE, GREEN], ledge: WHITE, over: [CORAL, TAN, YELLOW] },
+  { row: [WHITE, GREEN], ledge: WHITE, over: [CORAL, TAN, YELLOW] },
+];
 
 // Painted solid parts of one building share a mesh. Each colour is collected apart and
 // written to the vertices.
@@ -120,14 +138,15 @@ export function buildMedicalCollege(tex, q) {
     paint.prism(color, [p, r, [r[0] + nx * deep, r[1] + nz * deep], [p[0] + nx * deep, p[1] + nz * deep]], y0, y1, deep >= .3);
   const solid = ({ p, q: r, len }) => obbs.push({ x: (p[0] + r[0]) / 2, z: (p[1] + r[1]) / 2, hu: len / 2, hv: .25, ux: (r[0] - p[0]) / len, uz: (r[1] - p[1]) / len });
 
-  // Walls with a window bay every 3 m, a blue band at each floor and a pale parapet.
+  // Walls with a window bay every 3 m, a band at each floor and a pale parapet.
   const shell = (pts, h, { into = wing, band = BLUE, inward = false, from = 0 } = {}) => {
     let run = 0;
     for (let e of edges(pts)) {
       if (inward) e = { ...e, nx: -e.nx, nz: -e.nz };
       wall(into, e.p, e.q, from, h, new THREE.Vector3(e.nx, 0, e.nz), 12, 4 * FLOOR, run);
       run += e.len;
-      for (let y = Math.max(FLOOR, from); y < h - 1; y += FLOOR) strip(band, e, y - .22, y + .1, .22);
+      const [down, up, deep] = band === BLUE ? [.5, .5, .3] : [.22, .1, .22];
+      for (let y = Math.max(FLOOR, from); y < h - 1; y += FLOOR) strip(band, e, y - down, y + up, deep);
       strip(TRIM, e, h - .2, h + 1, .3);
       if (!inward) solid(e);
     }
@@ -190,20 +209,51 @@ export function buildMedicalCollege(tex, q) {
     cap(paint.tone(TRIM), [p, rimOut[j], rimIn[j], rimIn[i]], core.h + .15);
   });
 
-  // The curved west front: open at the ground, ringed floors above with deep sills.
+  // The curved west front: open at the ground, striped floors above with a ledge over each
+  // row of windows. Each of its flat faces holds one pair of windows.
   const arc = MEDICAL.front.arc(MEDICAL.front.r), inner = MEDICAL.front.arc(MEDICAL.front.r - 2.6);
-  const bend = edges(MEDICAL.front.outline);
-  let run = 0;
+  const faces = 8, bend = edges([...MEDICAL.front.arc(MEDICAL.front.r, faces), ...MEDICAL.front.arc(11).reverse()]);
+  // A flat patch of paint just off one face, between two shares of its length.
+  const patch = (color, { p, q: r, nx, nz }, from, to, y0, y1) => {
+    const [s, t] = [from, to].map((k) => [p[0] + (r[0] - p[0]) * k + nx * .04, p[1] + (r[1] - p[1]) * k + nz * .04]);
+    wall(paint.tone(color), s, t, y0, y1, new THREE.Vector3(nx, 0, nz));
+  };
+  const fade = rng(5173);
+  const bands = (colors, e, from, to, y0, y1) => colors.forEach((color, k) =>
+    patch(coat(color, [.95, 1, 1.03][Math.floor(fade() * 3)]), e, from, to, y0 + (y1 - y0) * k / colors.length, y0 + (y1 - y0) * (k + 1) / colors.length));
   for (const [i, e] of bend.entries()) {
-    const curved = i < arc.length - 1, ends = i === arc.length - 1 || i === bend.length - 1;
-    if (!curved && !ends) continue;
-    wall(front, e.p, e.q, FLOOR + .5, WING_H, new THREE.Vector3(e.nx, 0, e.nz), 12, 4 * FLOOR, run);
-    run += e.len;
-    for (let y = FLOOR; y < WING_H - 1; y += FLOOR) {
-      strip(CREAM, e, y - .1, y + .5, curved ? .75 : .2);
-      if (curved) strip('#9c7457', e, y + .5, y + .66, .8);
+    const curved = i < faces;
+    if (!curved && i !== faces && i !== bend.length - 1) continue;
+    wall(front, e.p, e.q, FLOOR + .5, WING_H, new THREE.Vector3(e.nx, 0, e.nz), curved ? 4 * e.len : 12, 4 * FLOOR);
+    bands([YELLOW], e, 0, 1, FLOOR + .5, FLOOR + .82);
+    PAINT.forEach(({ row, ledge, over }, k) => {
+      const y = (k + 1) * FLOOR, top = k === PAINT.length - 1;
+      if (curved) for (const [from, to] of [[0, .2], [.8, 1]]) {
+        bands(row, e, from, to, y + .82, y + 2.4);
+        patch(coat(row.at(-1), .72), e, from, to, y + 2.4, y + 2.62);
+      }
+      strip(ledge, e, y + 2.62, y + 2.86, curved ? .75 : .2);
+      bands(over, e, 0, 1, y + 2.86, top ? WING_H + 1.1 : y + FLOOR + .82);
+    });
+    strip(PAINT.at(-1).over.at(-1), e, WING_H - .25, WING_H + 1.1, .02);
+  }
+  // A pale pipe column closes each end of the curve, and painted beams bow from it to the
+  // wing beside it at every floor.
+  const horn = [bend[0].p, bend[faces - 1].q];
+  for (const [side, to] of [[0, [84.6, 191]], [1, [82.6, 226]]]) {
+    const [x, z] = horn[side];
+    paint.prism('#c9ccce', ring(x - .35, z, .32), 0, WING_H + 1.1);
+    circles.push({ x: x - .35, z, r: .32 });
+    const bow = [(x + to[0]) / 2 - 2.2, (z + to[1]) / 2];
+    const at = (t) => [0, 1].map((k) => (1 - t) ** 2 * [x, z][k] + 2 * t * (1 - t) * bow[k] + t * t * to[k]);
+    for (const [k, color] of [TAN, YELLOW, YELLOW, WHITE, GREEN].entries()) {
+      const y = (k + 1) * FLOOR + 2.6;
+      for (let j = 0, n = low ? 4 : 8; j < n; j++) {
+        const [a, b] = [at(j / n), at((j + 1) / n)], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const w = [-(b[1] - a[1]) / len * .22, (b[0] - a[0]) / len * .22];
+        paint.prism(color, [[a[0] - w[0], a[1] - w[1]], [b[0] - w[0], b[1] - w[1]], [b[0] + w[0], b[1] + w[1]], [a[0] + w[0], a[1] + w[1]]], y, y + .4, true);
+      }
     }
-    strip(CREAM, e, WING_H - .25, WING_H + 1.1, .5);
   }
   const ground = edges([...inner, ...MEDICAL.front.arc(11).reverse()]);
   for (const [i, e] of ground.entries()) {
@@ -218,7 +268,7 @@ export function buildMedicalCollege(tex, q) {
   const roofShape = new THREE.Shape(MEDICAL.front.outline.map(([x, z]) => new THREE.Vector2(x, -z)));
   flat(paint.tone(ROOF), roofShape, WING_H + .02);
 
-  // Lit entrance: glass doors in a white frame under a flat canopy with the college's name.
+  // Lit entrance: wide glass doors in a white frame under a wall of yellow panels.
   const mid = (door.z0 + door.z1) / 2, wide = door.z1 - door.z0, deep = core.x - MEDICAL.front.r + 2.6;
   glass.push(new THREE.PlaneGeometry(wide - .6, 3.1).rotateY(-Math.PI / 2).translate(door.x, 1.7, mid));
   for (let i = 0; i <= 6; i++) {
@@ -227,10 +277,33 @@ export function buildMedicalCollege(tex, q) {
   }
   for (const z of [door.z0, door.z1]) block(TRIM, door.x - .15, deep + .2, z - .3, z + .3, 0, 4.1);
   block('#d9a514', door.x - .2, door.x - .1, mid - .2, mid + 3, .7, 1.25);
-  block(TRIM, door.x - 1.5, deep + .2, door.z0 - .6, door.z1 + .6, 4.1, 4.45);
+  const face = door.x - .2, panels = [door.z0 - 1, door.z1 + 1.6];
+  block(PANEL, face, deep + .2, ...panels, 3.25, MEDICAL.porch.under + .3);
+  const uneven = rng(5174);
+  for (let z = panels[0]; z < panels[1] - .1; z += 1.7) {
+    for (const [y0, y1] of [[3.8, 5.66], [5.7, 6.55]]) {
+      wall(paint.tone(coat(PANEL, .95 + .08 * uneven())), [face - .006, z + .02], [face - .006, Math.min(z + 1.68, panels[1])], y0, y1, new THREE.Vector3(-1, 0, 0));
+    }
+  }
+  // The joints between the panels, and the shade where the wall meets the porch roof.
+  for (let z = panels[0] + 1.7; z < panels[1] - 1; z += 1.7) block('#9a7a2a', face - .012, face, z - .02, z + .02, 3.8, MEDICAL.porch.under);
+  block('#9a7a2a', face - .012, face, ...panels, 5.66, 5.7);
+  wall(paint.tone(coat(PANEL, .66)), [face - .008, panels[0]], [face - .008, panels[1]], 6.55, MEDICAL.porch.under, new THREE.Vector3(-1, 0, 0));
+  for (const z of [mid - 4, mid, mid + 4]) {
+    block(TRIM, face - .05, face, z - .85, z + .85, 5.75, 6.85);
+    block(DARK, face - .07, face - .05, z - .75, z + .75, 5.83, 6.77);
+  }
+  block('#1d2740', face - .12, face, door.z0, door.z1, 3.25, 3.8);
+  // The round logo: four coloured leaves about one centre, left of the name.
+  for (const [k, color] of ['#d8323c', '#2457c5', '#2f9e44', '#f08c1a'].entries()) {
+    const turn = k * Math.PI / 2 + .3, at = (r, t) => new THREE.Vector3(face - .03 - k * .002, 4.85 + r * Math.sin(t), mid - 4.6 + r * Math.cos(t));
+    const pts = [at(.08, turn), at(.6, turn), at(.66, turn + .9), at(.36, turn + 1.5)];
+    paint.tone(color).quad(pts, new THREE.Vector3(-1, 0, 0), pts.map((v) => [v.z, v.y]));
+  }
   // The yellow and white shop front to the left of the doors.
   const shop = door.z0 - 7.2;
   block(TRIM, door.x + .3, door.x + 3.6, shop, door.z0 - .3, 0, 4.1);
+  block('#8d9093', door.x + .22, door.x + .3, shop, door.z0 - .3, 0, .75);
   glass.push(new THREE.PlaneGeometry(5.8, 1.7).rotateY(-Math.PI / 2).translate(door.x + .28, 2.1, shop + 3.4));
   block('#d9a514', door.x - .15, door.x + .3, shop + .4, shop + 6.4, .75, 1.25);
   block('#d9a514', door.x + .1, door.x + .3, shop + .2, shop + 6.6, 3.05, 3.4);
@@ -239,8 +312,8 @@ export function buildMedicalCollege(tex, q) {
   obbs.push({ x: (door.x + deep) / 2, z: (shop + door.z1 + .3) / 2, hu: (deep - door.x) / 2 + .2, hv: (door.z1 + .3 - shop) / 2, ux: 1, uz: 0 });
 
   const boards = [
-    { text: 'SAVEETHA MEDICAL COLLEGE', ground: '#1f3f86', ink: '#fff', w: 8.2, h: .7, at: [door.x - 1.53, mid], y: 3.42, yaw: -Math.PI / 2 },
-    { text: 'Serve to Excel', ground: '#eef0ee', ink: '#1f3f86', w: 4.2, h: .75, at: [door.x - 1.53, mid + 2.6], y: 4.5, yaw: -Math.PI / 2 },
+    { text: 'SAVEETHA MEDICAL COLLEGE', ground: PANEL, ink: '#fff', w: 9, h: 1.3, at: [face - .03, mid + 1], y: 4.25, yaw: -Math.PI / 2 },
+    { text: 'Serve to Excel', ground: PANEL, ink: '#fff', w: 3.2, h: .45, at: [face - .035, mid + 3.8], y: 3.85, yaw: -Math.PI / 2 },
     { text: 'SAVEETHA', blocks: ['#e2a524', '#d8d4e8', '#e2a524'], ground: '#5b2a7a', ink: '#fff', w: 1.6, h: 3.2, at: [69, door.z0 - 11], y: .25, yaw: -Math.PI / 2 },
     { blocks: ['#3b5c9c', '#7f8fa8', '#3b5c9c'], ground: '#e7e9ec', ink: '#23386a', w: 2.4, h: 2.6, at: [70, door.z1 + 6], y: .6, yaw: -Math.PI / 2 },
     { blocks: ['#6a7a8c', '#a4553f', '#3b5c9c'], ground: '#dde1e6', ink: '#23386a', w: 2, h: 2.6, at: [72.5, door.z1 + 10], y: .6, yaw: -Math.PI / 2 },
@@ -251,14 +324,10 @@ export function buildMedicalCollege(tex, q) {
     obbs.push({ x, z, hu: b.w / 2, hv: .15, ux: 0, uz: 1 });
   }
 
-  // Paved forecourt from the arcade to the doors, with planters along the doors.
+  // Paved forecourt from the arcade to the doors.
   flat(paving, new THREE.Shape(MEDICAL.court.map(([x, z]) => new THREE.Vector2(x, -z))), .05);
-  for (let z = door.z0 - 1; z <= door.z1 + 1; z += 2.6) {
-    if (Math.abs(z - mid) < 2.4) continue;
-    block('#8a5a44', door.x - 3.1, door.x - 2.4, z - .35, z + .35, 0, .55);
-    block('#3f6b2c', door.x - 3.05, door.x - 2.45, z - .3, z + .3, .55, .95);
-    circles.push({ x: door.x - 2.75, z, r: .45 });
-  }
+  porch(paint, low, obbs, circles, glass);
+  lawns(paint, low, obbs);
 
   // Solar rows as long tilted sheets with a pale lower edge.
   for (const { a, b, side } of solarRows()) {
@@ -286,14 +355,99 @@ export function buildMedicalCollege(tex, q) {
     }
   }
 
-  const facade = (seed, wallColor, extra) => facadeMaterial(T.facade({ seed, wall: wallColor, glass: [44, 56, 66], frame: [226, 228, 228], cols: 4, rows: 4, win: [.24, .76, .22, .74], mullions: 1, transom: false, blinds: .25, stain: .2, ...extra }));
-  group.add(mesh(wing.build(), facade(61, [214, 220, 224]), { name: 'medical-wings' }));
-  group.add(mesh(front.build(), facade(62, [222, 208, 172], { win: [.2, .7, .2, .76] }), { name: 'medical-front' }));
-  group.add(mesh(paint.build(), paint.material(tex), { name: 'medical-trim' }));
+  // The tour's light dulls paint, so this building's is lifted.
+  const lift = new THREE.Color().setScalar(1.22);
+  const facade = (seed, wallColor, extra) => facadeMaterial(T.facade({ seed, wall: wallColor, glass: [44, 56, 66], frame: [226, 228, 228], cols: 4, rows: 4, win: [.24, .76, .22, .74], mullions: 1, transom: false, blinds: .25, stain: .2, ...extra }), { color: lift });
+  const trim = paint.material(tex);
+  trim.color.copy(lift);
+  group.add(mesh(wing.build(), facade(61, [236, 238, 240]), { name: 'medical-wings' }));
+  group.add(mesh(front.build(), facade(62, [236, 232, 220], { win: [.21, .79, .24, .74] }), { name: 'medical-front' }));
+  group.add(mesh(paint.build(), trim, { name: 'medical-trim' }));
   group.add(mesh(paving.build(), concreteMaterial(tex, '#c2bcae'), { name: 'medical-forecourt', cast: false }));
-  group.add(mesh(mergeGeometries(glass), paint.glass(), { name: 'medical-doors', cast: false }));
+  const doorGlass = paint.glass();
+  // Deep under the porch the glass shows a dark room by day.
+  doorGlass.color.set('#1b252b');
+  group.add(mesh(mergeGeometries(glass), doorGlass, { name: 'medical-doors', cast: false }));
   group.add(signs('medical-signs', boards));
   return { group, obbs, circles };
+}
+
+const ring = (x, z, r, n = 8) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(i / n * Math.PI * 2), z + r * Math.sin(i / n * Math.PI * 2)]);
+
+// The porch: a flat roof with a band of red and white diamonds over a charcoal beam, on
+// round columns, above a red brick drop-off.
+function porch(paint, low, obbs, circles, glass) {
+  const { x0, x1, z0, z1, under, columns, r } = MEDICAL.porch;
+  const block = (color, a, b, c, d, y0, y1, below = false) => paint.prism(color, [[a, c], [b, c], [b, d], [a, d]], y0, y1, below);
+  // The ceiling is painted darker than the front, with darker sides to its beams.
+  block('#aaa28f', x0 + .4, x1, z0 + .4, z1 - .4, under + .35, under + 1.5, true);
+  for (let x = x0 + 4; x < x1 - 2; x += 4) block('#948c7a', x - .2, x + .2, z0 + .4, z1 - .4, under, under + .35, true);
+  for (const z of [z0 + 6.7, z1 - 6.7]) block('#948c7a', x0 + .4, x1, z - .18, z + .18, under + .08, under + .35, true);
+  // Ceiling lamps, lit after dark.
+  for (let x = x0 + 2; x < x1 - 2; x += 4) {
+    for (const z of [z0 + 3.4, (z0 + z1) / 2, z1 - 3.4]) glass.push(new THREE.PlaneGeometry(.45, .45).rotateX(Math.PI / 2).translate(x, under + .34, z));
+  }
+  for (const [a, b, c, d] of [[x0, x0 + .4, z0, z1], [x0 + .4, x1, z0, z0 + .4], [x0 + .4, x1, z1 - .4, z1]]) {
+    block(CHARCOAL, a, b, c, d, under, under + .5, true);
+    block(TERRACOTTA, a, b, c, d, under + .5, under + 1.7);
+    block(CHARCOAL, a, b, c, d, under + 1.7, under + 2);
+  }
+  // White diamonds along the three outer faces.
+  for (const [from, to, out] of [[[x0, z1], [x0, z0], [-1, 0]], [[x0, z0], [x1, z0], [0, -1]], [[x1, z1], [x0, z1], [0, 1]]]) {
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]), n = Math.round(len / 1.2), half = len / n / 2;
+    for (let i = 0; i < n; i++) {
+      const at = (d, y) => new THREE.Vector3(from[0] + (to[0] - from[0]) * d / len + out[0] * .02, y, from[1] + (to[1] - from[1]) * d / len + out[1] * .02);
+      const mid = (2 * i + 1) * half, pts = [at(mid - half, under + 1.1), at(mid, under + .5), at(mid + half, under + 1.1), at(mid, under + 1.7)];
+      paint.tone(WHITE).quad(pts, new THREE.Vector3(out[0], 0, out[1]), [[0, .5], [.5, 0], [1, .5], [.5, 1]]);
+    }
+  }
+  // Columns pale yellow below, charcoal above with yellow lines.
+  for (const [x, z] of columns) {
+    const n = low ? 10 : 16;
+    cap(paint.tone('#6c3a2e'), ring(x, z, r + .3, n), .09);
+    paint.prism('#8f8262', ring(x, z, r + .04, n), 0, .25);
+    paint.prism('#f5d57a', ring(x, z, r, n), .25, 3.9);
+    paint.prism(CHARCOAL, ring(x, z, r, n), 3.9, under + .35);
+    for (const y of [1.3, 2.6]) paint.prism('#a58e50', ring(x, z, r + .008, n), y, y + .03);
+    for (let k = 0; k < 4; k++) {
+      const t = k * Math.PI / 2 + Math.PI / 4;
+      paint.prism(YELLOW, ring(x + (r - .02) * Math.cos(t), z + (r - .02) * Math.sin(t), .05, 4), 3.9, under);
+    }
+    circles.push({ x, z, r });
+  }
+  // Red brick drop-off. Each brick has its own tone, over dark joints. Low quality lays it
+  // as one sheet.
+  const random = rng(5171), edge = x1 - 2.2;
+  const lay = (color, a, b, c, d, y) => cap(paint.tone(color), [[a, c], [b, c], [b, d], [a, d]], y);
+  lay(low ? '#ab5943' : '#6f4a3d', x0, edge, z0, z1, .062);
+  if (low) return;
+  for (let x = x0, row = 0; x < edge - .1; x += .3, row++) {
+    for (let z = z0 - (row % 2) * .3; z < z1 - .05; z += .6) {
+      lay(['#b4604a', '#a9553f', '#bb6a52', '#9e4f3c'][Math.floor(random() * 4)], x + .012, Math.min(x + .288, edge), Math.max(z, z0) + .012, Math.min(z + .588, z1), .074);
+    }
+  }
+}
+
+// Lawns with a yellow and black kerb and a low dark red hedge inside it.
+function lawns(paint, low, obbs) {
+  const random = rng(5172), piece = low ? 1.2 : .6;
+  const block = (color, a, b, c, d, y0, y1) => paint.prism(color, [[a, c], [b, c], [b, d], [a, d]], y0, y1);
+  for (const [x0, x1, z0, z1] of MEDICAL.lawns) {
+    cap(paint.tone('#5c9a34'), [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], .09);
+    for (const e of edges([[x0, z0], [x1, z0], [x1, z1], [x0, z1]])) {
+      const n = Math.round(e.len / piece), ux = (e.q[0] - e.p[0]) / e.len, uz = (e.q[1] - e.p[1]) / e.len;
+      const at = (d, inward) => [e.p[0] + ux * d - e.nx * inward, e.p[1] + uz * d - e.nz * inward];
+      for (let i = 0; i < n; i++) paint.prism(i % 2 ? DARK : YELLOW, [at(i * e.len / n, 0), at((i + 1) * e.len / n, 0), at((i + 1) * e.len / n, .25), at(i * e.len / n, .25)], 0, .26);
+      // Clumps of uneven size, so the hedge does not read as a wall.
+      for (let d = .5; d < e.len - .9;) {
+        const end = Math.min(d + (low ? 2.4 : .28 + random() * .3), e.len - .5), out = low ? 0 : random() * .14;
+        const tone = ['#4e1a2b', '#3f1522', '#5c2233', '#34301f'][Math.floor(random() * 4)];
+        paint.prism(tone, [at(d, .42 + out), at(end, .5 + out), at(end, .8 + out), at(d, .86 + out)], .09, .28 + random() * .2);
+        d = end;
+      }
+    }
+    obbs.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hu: (x1 - x0) / 2, hv: (z1 - z0) / 2, ux: 1, uz: 0 });
+  }
 }
 
 // A horizontal face from a shape drawn in x and minus z.
@@ -335,7 +489,7 @@ export function solarRows() {
 
 // Palms stand between the arcade and the building. The night photos show trees at both
 // sides of the tower's door. Positions are estimates.
-export const MEDICAL_PALMS = [[60, 190], [63, 196], [61, 201], [64, 216], [60, 221], [63, 227], [67, 184], [66, 234], [69, 199], [69, 224]]
+export const MEDICAL_PALMS = [[60, 190], [63, 196], [61, 201], [59, 219], [60, 221], [63, 227], [67, 184], [66, 234], [59, 205], [69, 224]]
   .map(([x, z], i) => ({ x, z, s: .95 + .12 * Math.sin(i * 2.7), rot: i * 2.4, r: .3, royal: true }));
 export const TOWER_TREES = [[AHS.x - 15.5, AHS.z - 21, 1.25], [AHS.x + 15, AHS.z - 21.5, 1.05]].map(([x, z, s], i) => ({ x, z, s, rot: i * 2, r: .35 }));
 
