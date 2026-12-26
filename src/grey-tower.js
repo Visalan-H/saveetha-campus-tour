@@ -33,14 +33,15 @@ export function buildGreyTower(scene, tex, q, obbs) {
       if (i === 17 || i === 9) continue;
       const cx = x + (east - west) / 34;
       if (f < 4 || f % 2 === 0) {
-        put(infill, cx, y + .35, south - 2.75, bay - .42, f < 4 ? 2.7 : 1.15, .3);
+        put(infill, cx, y + .35, south - 2.75, bay - .42, 2.65, .3);
         if (f < 4) put(dark, cx, y + 1.05, south - 2.57, bay - .9, 1.55, .06);
         else for (const dx of [-.68, .68]) put(dark, cx + dx, y + 1.75, south - 2.57, .85, .85, .06);
-      }
+      } else put(infill, cx, y + .35, south - .8, bay - .42, .72, .3);
     }
     for (const x of [west, east]) put(concrete, x, y, (north + south) / 2, .5, .3, south - north);
   }
   put(white, (west + east) / 2, 2 * floor - .28, south + .06, east - west, .56, .42);
+  put(dark, west + 9.5 * (east - west) / 17, 4 * floor, south - .65, 2.7, height - 4 * floor, .12);
   // A set-back end wing separates the last three bays from the main front.
   for (let f = 0; f < floors; f++) {
     const y = f * floor;
@@ -72,6 +73,8 @@ export function buildGreyTower(scene, tex, q, obbs) {
     put(white, 205, y, b.south + .02, 14, .38, .25);
     for (const x of [198, 202.6, 207.4, 212]) put(white, x, y, b.south + .02, .42, floor, .25);
     put(dark, 205, y + .65, b.south + .17, 2.7, 2.05, .12);
+    for (const x of [203.38, 206.62]) put(white, x, y + .38, b.south + .48, .45, 2.4, .85);
+    put(dark, 205, y + .65, b.south + .9, 2.7, 2.05, .12);
     put(white, 205, y + 2.75, b.south + .55, 3.45, .18, 1.2);
   }
   obbs.push({ x: 205, z: -145.5, hu: 7, hv: 1.5, ux: 1, uz: 0 });
