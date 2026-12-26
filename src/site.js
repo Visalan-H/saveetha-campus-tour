@@ -1147,8 +1147,12 @@ export const MEDICAL = {
   // The flat porch over the drop-off and its four round columns, after two daytime photos.
   // Its clear height and depth are estimates.
   porch: { x0: 64.6, x1: 76.6, z0: 198.4, z1: 218.6, under: 7, columns: [[65.4, 200], [65.4, 217.2], [73.9, 200], [73.9, 217.2]], r: .6 },
-  // Hedged lawns in front of the porch, either side of the way in. Each is x0, x1, z0, z1.
-  lawns: [[57, 63.2, 193, 206.6], [57, 63.2, 217, 229]],
+  // Hedged lawns in front of the porch, either side of the way in. Their corners are rounded
+  // into one curve, as the porch photo shows round the drop-off. The outlines are estimates.
+  lawns: [
+    [[57, 188.6], [63.6, 188.6], [64.8, 197], [64.2, 202.5], [61.6, 207.6], [57, 207.6]],
+    [[57, 216.2], [61.6, 216.2], [64.2, 221], [64.8, 226], [63.6, 231.4], [57, 231.4]],
+  ],
   // Paving from the front walk's arcade to the doors.
   court: [[55.7, 188], [73, 188], [81, 196], [76, 202], [76, 215], [81, 222], [73, 232], [55.7, 232]],
 };

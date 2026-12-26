@@ -4046,8 +4046,8 @@ test('the model road stops at the hospital drive', () => {
 });
 
 test('the medical college porch covers a walkable drop-off on round columns', async () => {
-  const { MEDICAL, inMedical } = await import('../src/site.js');
-  const { buildMedicalCollege, MEDICAL_PALMS } = await import('../src/medical-college.js');
+  const { MEDICAL, inMedical, inOutline } = await import('../src/site.js');
+  const { buildMedicalCollege, rounded, MEDICAL_PALMS } = await import('../src/medical-college.js');
   const { obbs, circles, group } = withCanvas(() => buildMedicalCollege({ concrete: {}, paint: {} }, pickQuality({ override: 'high' })));
   const world = { circles: [...circles, ...MEDICAL_PALMS], boxes: [], obbs, arcs: [] };
   const { porch, lawns, door } = MEDICAL;
@@ -4061,7 +4061,11 @@ test('the medical college porch covers a walkable drop-off on round columns', as
     const p = move({ x: x - 3, z }, 3, 0, .35, { circles, boxes: [], obbs: [], arcs: [] });
     assert.ok(Math.hypot(p.x - x, p.z - z) > porch.r, 'walked through a column');
   }
-  for (const [x0, x1, z0, z1] of lawns) assert.ok(z1 < 209 || z0 > 215, `lawn ${x0},${x1} in the way in`);
+  const grass = lawns.map((pts) => rounded(pts, 3));
+  for (const [x, z] of grass.flat()) assert.ok(x > 55.7 && (z < 208.5 || z > 215.5), `lawn in the way in at ${x},${z}`);
+  // Each lawn's kerb stops a walker from the front walk, and most palms stand in the grass.
+  for (const z of [198, 224]) assert.ok(move({ x: 56, z }, 6, 0, .35, world).x < 57, `walked over the lawn at ${z}`);
+  assert.ok(MEDICAL_PALMS.filter((p) => grass.some((pts) => inOutline(p.x, p.z, pts))).length >= 7);
   for (const p of MEDICAL_PALMS) assert.ok(!inMedical(p.x, p.z) && porch.columns.every(([x, z]) => Math.hypot(p.x - x, p.z - z) > porch.r + p.r));
   // Nothing of the building hangs below head height between the columns.
   const trim = group.getObjectByName('medical-trim').geometry.attributes.position;
