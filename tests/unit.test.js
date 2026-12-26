@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { pushOutOfCircle, pushOutOfBox, pushOutOfPolygon, pushOutOfArc, move, resolve, hasOverhead, ceilingHeightAt, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, cameraClearDistance } from '../src/collision.js';
 import { arcLattice, footprint } from '../src/geometry.js';
 import { frontColumns } from '../src/drum.js';
-import { BLOCK, headOutline, inHead, RING, SPAWN, blockToWorld, worldToBlock, BANK, inPond, planSite, CONTEXT, contextObb, ROADS, onRoad, onPaved, onParking, inYard, inBound, AHS, GALLERY, blockObb, SEC_SIGN, signPoint, signLocal, SEC_FOUNTAIN, fountainPoint } from '../src/site.js';
+import { BLOCK, headOutline, inHead, RING, SPAWN, blockToWorld, worldToBlock, BANK, inPond, planSite, CONTEXT, contextObb, ROADS, onRoad, onPaved, onParking, inYard, inBound, AHS, GALLERY, blockObb, SEC_SIGN, signPoint, signLocal, SEC_FOUNTAIN, fountainPoint, inOutline } from '../src/site.js';
 import { pickQuality, FrameGovernor } from '../src/quality.js';
 import { BOUND } from '../src/site.js';
 import { LOBBY, interiorAt, COLLEGE_ENTRY, collegeEntryHeight, AVENUE_LENGTH, avenuePoint, PAVED, AVENUE_START } from '../src/site.js';
@@ -3833,4 +3833,43 @@ test('the clock screen stays on its island, falls away from the north and leaves
   assert.deepEqual(spawn, { x: SPAWN.clock.x, z: SPAWN.clock.z });
   const stop = move({ x: CLOCK.x, z: CLOCK.z - 12 }, 0, 8, .35, world);
   assert.ok(CLOCK.z - stop.z >= ISLAND_R + .34);
+});
+
+test('the medical college stands clear of the front walk, the tower and the spawns, and stops a walker', async () => {
+  const { MEDICAL, inMedical } = await import('../src/site.js');
+  const { edges, solarRows, plantMedicalCollege, MEDICAL_PALMS } = await import('../src/medical-college.js');
+  const shapes = [...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex];
+  for (const [x, z] of [...shapes.flat(), ...MEDICAL.court]) {
+    assert.ok(x > 56 && z > 104 && z < BOUND.maxZ, `${x.toFixed(0)},${z.toFixed(0)}`);
+    assert.ok(Math.hypot(x - AHS.x, z - AHS.z) > AHS.r + .6, 'clear of the tower');
+  }
+  for (const [name, s] of Object.entries(SPAWN)) assert.ok(!inMedical(s.x, s.z), name);
+  for (const p of MEDICAL_PALMS) assert.ok(!inMedical(p.x, p.z), 'palm in a wall');
+  const obbs = MEDICAL.wings.flatMap(edges).map(({ p, q, len }) => ({ x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2, hu: len / 2, hv: .25, ux: (q[0] - p[0]) / len, uz: (q[1] - p[1]) / len }));
+  for (const e of edges(MEDICAL.wings[0])) assert.ok(!inOutline((e.p[0] + e.q[0]) / 2 + e.nx * .1, (e.p[1] + e.q[1]) / 2 + e.nz * .1, MEDICAL.wings[0]), 'normals point out');
+  const stop = move({ x: 60, z: 168 }, 40, 0, .35, { circles: [], boxes: [], obbs, arcs: [] });
+  assert.ok(!inMedical(stop.x, stop.z) && stop.x < 90, `stopped at ${stop.x}`);
+  // The doors are reached straight from the front walk.
+  const walk = move({ x: 57, z: (MEDICAL.door.z0 + MEDICAL.door.z1) / 2 }, MEDICAL.door.x - 58.5, 0, .35, { circles: MEDICAL_PALMS, boxes: [], obbs, arcs: [] });
+  assert.ok(walk.x > MEDICAL.door.x - 2);
+  for (const { a, b } of solarRows()) for (const p of [a, b]) assert.ok(shapes.some((s) => inOutline(p[0], p[1], s)), 'panel off the roof');
+  const layout = planSite(pickQuality({ override: 'high' })), seeded = layout.trees.length;
+  plantMedicalCollege(layout);
+  assert.equal(layout.trees.length, seeded, 'seeded planting keeps its list');
+  for (const p of layout.trees) if (!p.hidden) assert.ok(!inMedical(p.x, p.z));
+});
+
+test('the steps and boards at the tower door stop a walker, and the ramp between them is open', async () => {
+  const { entranceColliders } = await import('../src/ahs.js');
+  const a = -176 * Math.PI / 180, spot = (r, s) => ({ x: AHS.x + Math.sin(a) * r + Math.cos(a) * s, z: AHS.z + Math.cos(a) * r - Math.sin(a) * s });
+  const obbs = entranceColliders(), world = { circles: [], boxes: [], obbs, arcs: [] };
+  const walk = (s) => {
+    const from = spot(30, s), to = spot(23.8, s);
+    const end = move({ ...from }, to.x - from.x, to.z - from.z, .35, world);
+    return Math.hypot(end.x - to.x, end.z - to.z);
+  };
+  assert.ok(walk(.1) < .05, 'ramp');
+  assert.ok(walk(-4) > .5, 'steps');
+  assert.ok(walk(-9) > 1 && walk(9) > 1, 'boards');
+  for (const s of [-9, 9]) assert.ok(!onRoad(spot(24.4, s).x, spot(24.4, s).z), 'board on the road');
 });

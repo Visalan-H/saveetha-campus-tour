@@ -3,6 +3,7 @@ import * as T from './textures.js';
 import { buildRing } from './ring.js';
 import { buildBlock } from './block.js';
 import { buildAhs } from './ahs.js';
+import { buildMedicalCollege, plantMedicalCollege } from './medical-college.js';
 import { buildLandscape } from './landscape.js';
 import { plantLakeRoad } from './lake-road.js';
 import { buildWashArea, washColliders } from './wash-area.js';
@@ -52,6 +53,8 @@ export function buildCampus(scene, q, aniso) {
   scene.add(block.group);
   scene.add(block.interior);
   const ahs = buildAhs(scene, tex);
+  const medical = buildMedicalCollege(tex, q);
+  scene.add(medical.group);
   const land = buildLandscape(scene, tex, q);
   const food = buildFoodCourts(scene, tex);
   scene.add(buildWashArea());
@@ -67,6 +70,7 @@ export function buildCampus(scene, q, aniso) {
   layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z));
   layout.trees.push(...food.trees);
   plantLakeRoad(layout);
+  plantMedicalCollege(layout);
   const vegetation = buildVegetation(scene, tex, layout, q);
   drapeScene(scene);
   settleFinishes(scene);
@@ -81,9 +85,9 @@ export function buildCampus(scene, q, aniso) {
   scene.add(group);
   const world = {
     rotors: food.turnstiles,
-    circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles],
+    circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles, ...medical.circles],
     boxes: [...land.colliders.boxes, ...food.boxes],
-    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...temple.obbs, ...arch.obbs],
+    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...medical.obbs, ...ahs.obbs, ...temple.obbs, ...arch.obbs],
     arcs: [...ring.colliders.arcs, ...block.colliders.arcs, ...features.colliders.arcs, ...ahs.arcs],
     polygons: [...(land.colliders.polygons || [])],
     kerbs: [...(land.colliders.kerbs || [])],

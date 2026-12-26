@@ -1067,14 +1067,57 @@ export const CONTEXT = [
   // S-shaped white block south of G-west, its eastern curve only.
   rect('13e', -262, -228, 22, 66, 24, 'white'),
   rect('13h', -260, -222, 78, 95, 12, 'white'),
-  rect('13f', 72, 135, 160, 176, 16, 'cream', { solar: true }),
-  rect('13g', 108, 135, 176, 200, 16, 'cream', { solar: true }),
+  // Replaced by MEDICAL, which medical-college.js draws.
+  rect('13f', 72, 135, 160, 176, 16, 'cream', { solar: true, gone: true }),
+  rect('13g', 108, 135, 176, 200, 16, 'cream', { solar: true, gone: true }),
   // Grey plastered block against the south end of the pink hostel, in the February
   // 2023 video. It comes out to the hostel road. Its height is a guess. Seeded
   // planting ignores a `late` block and hides what overlaps it, so nothing else moves.
   rect('5l', 221, 237.6, -165.4, -147, 24, 'concrete', { late: true }),
   rect('5m', 36, 49, -169, -157, 37, 'white', { own: true, late: true }),
 ];
+
+// Saveetha Medical College, traced on the March 2026 satellite view at 6.88 pixels a metre.
+// Its walls show on the east, so each roof point is moved 7.8 m east and 2.7 m north to
+// stand on the ground. The lean is estimated from those walls. Allow 4 m.
+const med = (px, py) => [35.4 + px / 6.88, 136.3 + py / 6.88];
+const medLine = (pts) => pts.map(([px, py]) => med(px, py));
+const CORE = med(405, 497);
+// The curved west front faces the front road. Its angle runs from west, south positive.
+const frontArc = (r, n = 10) => Array.from({ length: n + 1 }, (_, i) => {
+  const t = (i / n - .5) * 1.32;
+  return [CORE[0] - r * Math.cos(t), CORE[1] + r * Math.sin(t)];
+});
+
+export const MEDICAL = {
+  core: { x: CORE[0], z: CORE[1], r: 12.8, well: 9, h: 23.4 },
+  front: { r: 18.5, arc: frontArc, outline: [...frontArc(18.5), ...frontArc(11).reverse()] },
+  wings: [
+    medLine([[287, 138], [388, 131], [394, 165], [470, 158], [532, 177], [582, 207], [612, 175], [728, 238], [540, 412], [468, 455], [352, 462], [335, 362]]),
+    medLine([[350, 535], [455, 540], [520, 600], [718, 780], [590, 860], [560, 842], [470, 856], [400, 842], [345, 868], [238, 832], [335, 590]]),
+  ],
+  // The open triangle inside each fan.
+  wells: [medLine([[406, 232], [470, 236], [528, 268], [428, 346]]), medLine([[412, 655], [497, 748], [440, 762], [372, 758]])],
+  // The hall under the pale blue roof, then the low block at its foot.
+  hall: medLine([[468, 455], [612, 388], [632, 440], [642, 500], [632, 575], [600, 636], [478, 556]]),
+  annex: medLine([[642, 466], [742, 472], [735, 562], [640, 570]]),
+  // The lit entrance stands out from the middle of the west front.
+  door: { x: CORE[0] - 19.6, z0: CORE[1] - 5.5, z1: CORE[1] + 5.5 },
+  // Paving from the front walk's arcade to the doors.
+  court: [[56.5, 188], [73, 188], [81, 196], [76, 202], [76, 215], [81, 222], [73, 232], [56.5, 232]],
+};
+
+export function inOutline(x, z, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[j];
+    if ((az > z) !== (bz > z) && x < ax + (z - az) / (bz - az) * (bx - ax)) inside = !inside;
+  }
+  return inside;
+}
+
+export const inMedical = (x, z) => Math.hypot(x - MEDICAL.core.x, z - MEDICAL.core.z) < MEDICAL.core.r ||
+  [...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex].some((pts) => inOutline(x, z, pts));
 
 export function contextObb(b) {
   return { x: b.x, z: b.z, hu: b.w / 2, hv: b.d / 2, ux: Math.cos(b.rot), uz: -Math.sin(b.rot) };
@@ -1210,6 +1253,7 @@ export function onBuilding(x, z, pad = 0, seeding = false) {
   for (const w of BLOCK.wings) if (inObb(x, z, blockObb(w.u0, w.u1, w.v0, w.v1), pad)) return true;
   if (inHead(x, z, pad)) return true;
   for (const b of CONTEXT) if (!(seeding ? b.late : b.gone) && inObb(x, z, contextObb(b), pad)) return true;
+  if (!seeding && inMedical(x, z)) return true;
   if (Math.hypot(x - AHS.x, z - AHS.z) < AHS.r + 4.5 + pad) return true;
   return false;
 }
