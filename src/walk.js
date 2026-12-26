@@ -1,4 +1,4 @@
-import { RING, LOBBY, worldToBlock, interiorAt, inUpperGallery, GALLERY_FLOOR, collegeEntryHeight, templeHeight, hostelStepHeight, onRoadsideWalk, WALK_LIFT, pavingRise, onLakeRoad } from './site.js';
+import { RING, LOBBY, worldToBlock, interiorAt, inUpperGallery, GALLERY_FLOOR, collegeEntryHeight, templeHeight, hostelStepHeight, onRoadsideWalk, WALK_LIFT, pavingRise, onLakeRoad, frontWalkHeight } from './site.js';
 import { groundRise, lakeRoadHeight } from './terrain.js';
 import * as THREE from 'three';
 import { gardenHeight } from './garden-site.js';
@@ -49,7 +49,7 @@ const ON_FOOT = { distance: THIRD_PERSON_DIST, height: THIRD_PERSON_HEIGHT };
 export function floorAt(x, z, upper = false) {
   const {u,v} = worldToBlock(x,z);
   let rise = upper ? GALLERY_FLOOR : 0;
-  rise = Math.max(rise, collegeEntryHeight(u,v), templeHeight(x,z), hostelStepHeight(x,z), gardenHeight(x,z), lakeRoadHeight(x,z), upper ? 0 : middleCourtHeight(u,v));
+  rise = Math.max(rise, collegeEntryHeight(u,v), templeHeight(x,z), hostelStepHeight(x,z), gardenHeight(x,z), lakeRoadHeight(x,z), frontWalkHeight(x,z), upper ? 0 : middleCourtHeight(u,v));
   if (!upper && onRoadsideWalk(u, v)) rise = Math.max(rise, WALK_LIFT);
   if (interiorAt(u, v)) rise = LOBBY.floor;
   for(let i=0;i<3;i++) {

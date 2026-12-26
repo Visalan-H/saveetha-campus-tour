@@ -927,6 +927,32 @@ export const PAVED = [
   { kind: 'strip', a: { x: TEMPLE.x + (TEMPLE.half + TEMPLE.steps * TEMPLE.tread) * TEMPLE.size, z: TEMPLE.z }, b: { x: 40, z: TEMPLE.z }, w: 2.2 },
 ];
 
+// The front road from the lattice to the clock, from December 2026 night photos taken under
+// the west canopy. The satellite view shows the real road slanting by about 9 degrees. The
+// model keeps its straight line, so every distance here is an estimate. Where the crossing
+// lies along the walk is unknown.
+export const FRONT_ROAD = ROADS.find((r) => r.kind === 'line' && r.a.x === 44 && r.a.z === 102);
+export const FRONT_WALK = {
+  west: 30, east: 38.5, lift: .18, from: 108, to: 222, crossing: [163, 169],
+  road: { from: 106, to: 226 },
+  arcade: { west: 52.2, east: 55.3, door: [209, 215] },
+};
+// Trees grow through the floor and roof, mostly along the west row. Royal palms stand in the
+// east hedge. Spacing and every position are estimates.
+export const FRONT_TREES = [[31.7, 113], [31.5, 122], [31.8, 131.5], [36.9, 135], [31.6, 141], [31.7, 151], [31.5, 158], [36.8, 173], [31.7, 176], [31.5, 186], [31.8, 195], [36.9, 199], [31.6, 204], [31.7, 214]]
+  .map(([x, z], i) => ({ x, z, r: .22, rot: i * 2.4 }));
+export const FRONT_PALMS = [112, 121, 131, 140, 149, 158, 174, 183, 196, 205, 219]
+  .map((z, i) => ({ x: 49.4, z, r: .3, s: 1.02 + .08 * Math.sin(i * 2.1), sy: 1.05 + .1 * Math.sin(i * 1.3), rot: i * 1.9, peacock: z === 140 || z === 196 }));
+export const FRONT_HEDGE = Array.from({ length: 135 }, (_, i) => ({ x: 48.95, z: 108.4 + i * .84, s: .8 + .06 * Math.sin(i * 1.7), rot: i * 2.4 }))
+  .filter(({ z }) => z < FRONT_WALK.arcade.door[0] - .3 || z > FRONT_WALK.arcade.door[1] + .3);
+export const frontWalkSpans = () => [[FRONT_WALK.from, FRONT_WALK.crossing[0]], [FRONT_WALK.crossing[1], FRONT_WALK.to]];
+export function frontWalkHeight(x, z) {
+  const { west, east, lift } = FRONT_WALK;
+  return x >= west && x <= east && frontWalkSpans().some(([a, b]) => z >= a && z <= b) ? lift : 0;
+}
+// Everything between the west walk and the east arcade, cleared of seeded planting.
+export const onFrontStrip = (x, z, pad = 0) => x > 29.5 - pad && x < 56 + pad && z > 106.5 - pad && z < 223 + pad;
+
 // Surrounding blocks, traced by eye on Esri Wayback imagery captured 4 March
 // 2026 (local-references/hostels/map.jpg and zoom-19 tiles of the same
 // capture). Roofs lean in that image, so allow about 8 m. Storeys come from
@@ -1060,7 +1086,7 @@ export const CONTEXT = [
   rect('12i', 251, 292, 186, 215, 9, 'cream', { roof: 'red' }),
   rect('12j', 303, 369, 191, 215, 9, 'shed'),
   // 13. South and south-west, beyond the walk edge.
-  rect('13a', -85, 38, 202, 220, 25, 'cream'),
+  rect('13a', -85, 38, 202, 220, 25, 'cream', { gone: true }),
   rect('13b', -170, -125, 190, 212, 34, 'white'),
   rect('13c', -96, -60, 188, 206, 34, 'white'),
   rect('13d', -234, -198, 150, 186, 8, 'blueshed'),
@@ -1369,7 +1395,7 @@ function onEntranceFeature(u, v, pad) {
 
 export function blocked(x, z, pad = 0) {
   const { u, v } = worldToBlock(x, z);
-  return onEntranceFeature(u, v, pad) || onPorchDrive(u, v, pad) || onRoadsideApproach(x, z) || noyyalSand(x, z) > .4 || onSlopeFoot(x, z) || underSlopeTrees(x, z) || gardenBare(x, z, pad) || onLakeRoad(x, z, pad) || unavailable(x, z, pad);
+  return onEntranceFeature(u, v, pad) || onPorchDrive(u, v, pad) || onRoadsideApproach(x, z) || noyyalSand(x, z) > .4 || onSlopeFoot(x, z) || underSlopeTrees(x, z) || gardenBare(x, z, pad) || onLakeRoad(x, z, pad) || onFrontStrip(x, z, pad) || unavailable(x, z, pad);
 }
 
 function unavailable(x, z, pad, seeding = false) {
@@ -1798,5 +1824,11 @@ export function planSite(q) {
     const p = walkPoint(s, w);
     courtPlants.shrubs.push({ ...blockToWorld(p.u, p.v), s: scale, rot: s });
   }
+  // The front road and its two walks are planted by hand. The crowns above the west roof are
+  // lifted onto the trunks that front-walk.js draws through it.
+  for (const list of [palms, trees, shrubs, flowers, grass, columns]) for (const p of list) if (onFrontStrip(p.x, p.z)) p.hidden = true;
+  courtPlants.trees.push(...FRONT_TREES.map(({ x, z, rot }) => ({ x, z, y: 3.4, s: .7, rot })));
+  courtPlants.palms.push(...FRONT_PALMS);
+  courtPlants.hedgerow.push(...FRONT_HEDGE);
   return { palms, trees, columns, shrubs: shrubs.filter(clear), flowers: flowers.filter(clear), grass, far, courtPlants, trunks: [...trunks.filter((t) => !t.hidden), ...courtPlants.trunks] };
 }
