@@ -1163,49 +1163,55 @@ export const inMedical = (x, z) => Math.hypot(x - MEDICAL.core.x, z - MEDICAL.co
 // Saveetha Hospital, traced from a straight-down drone view and placed with the March 2026
 // satellite view, which leans roofs about 5 m west. Allow about 6 m. A fan of wings around a
 // central slab, round ends, and a solar deck to the south. Floor counts are estimates from
-// drone views. The south front follows a distant drone view and two December 2026 night
-// photos, so its depth is the least certain part. `pts` run so that the inside is left of each edge.
+// drone views. The south front follows daylight photos, a distant drone view and December 2026
+// night photos: a grey ground floor and four floors, with rear blocks about one floor higher. The
+// depth of the front is the least certain part. `pts` run so that the inside is left of each edge.
 const mass = (name, floors, ...pts) => ({ name, floors, pts });
 const turret = (name, floors, x, z, r) => ({ name, floors, x, z, r });
 export const HOSPITAL = {
   floor: 3.4,
   masses: [
-    mass('centre', 8, [-113, 225], [-105.5, 183.5], [-60.5, 190], [-66, 232.5]),
-    mass('lights', 6, [-107.5, 236], [-106, 226], [-70, 231.5], [-71.5, 241.5]),
-    mass('w1a', 7, [-134.5, 192], [-119, 189.5], [-111, 217], [-129.5, 220.5]),
-    mass('w1b', 7, [-129.5, 220.5], [-111, 217], [-112.5, 228.5], [-124, 231.5]),
-    mass('w2a', 7, [-163, 200], [-144.5, 195], [-135, 221], [-150.5, 225.5]),
-    mass('w2b', 7, [-150.5, 225.5], [-135, 221], [-124, 231.5], [-139, 236.5]),
-    mass('w3a', 7, [-183, 220], [-169.5, 213], [-151.5, 229], [-166, 239]),
-    mass('w3b', 7, [-166, 239], [-151.5, 229], [-139, 236.5], [-152, 246]),
+    mass('centre', 6, [-113, 225], [-105.5, 183.5], [-60.5, 190], [-66, 232.5]),
+    mass('lights', 5, [-107.5, 236], [-106, 226], [-70, 231.5], [-71.5, 241.5]),
+    mass('w1a', 6, [-134.5, 192], [-119, 189.5], [-111, 217], [-129.5, 220.5]),
+    mass('w1b', 6, [-129.5, 220.5], [-111, 217], [-112.5, 228.5], [-124, 231.5]),
+    mass('w2a', 6, [-163, 200], [-144.5, 195], [-135, 221], [-150.5, 225.5]),
+    mass('w2b', 6, [-150.5, 225.5], [-135, 221], [-124, 231.5], [-139, 236.5]),
+    mass('w3a', 6, [-183, 220], [-169.5, 213], [-151.5, 229], [-166, 239]),
+    mass('w3b', 6, [-166, 239], [-151.5, 229], [-139, 236.5], [-152, 246]),
     mass('w4a', 6, [-197.5, 235], [-184.5, 228.5], [-165, 241], [-179, 259.5]),
     mass('w4b', 6, [-179, 259.5], [-165, 241], [-154, 249], [-171.5, 268.5]),
     mass('round', 5, [-200, 225], [-197, 203.5], [-183.5, 202.5], [-179, 215.5]),
-    mass('e1a', 7, [-63.5, 224], [-55, 200], [-37, 207.5], [-49, 229.5]),
-    mass('e1b', 7, [-64.5, 234.5], [-63.5, 224], [-49, 229.5], [-51.5, 237.5]),
-    mass('e2a', 7, [-46, 235.5], [-29, 212.5], [-13, 217.5], [-33, 248.5]),
-    mass('e2b', 7, [-51.5, 237], [-46, 235.5], [-33, 248.5], [-41.5, 254.5]),
-    mass('e3', 7, [-34.5, 249.5], [-12.5, 230], [0, 236.5], [-23, 260]),
+    mass('e1a', 6, [-63.5, 224], [-55, 200], [-37, 207.5], [-49, 229.5]),
+    mass('e1b', 6, [-64.5, 234.5], [-63.5, 224], [-49, 229.5], [-51.5, 237.5]),
+    mass('e2a', 6, [-46, 235.5], [-29, 212.5], [-13, 217.5], [-33, 248.5]),
+    mass('e2b', 6, [-51.5, 237], [-46, 235.5], [-33, 248.5], [-41.5, 254.5]),
+    mass('e3', 6, [-34.5, 249.5], [-12.5, 230], [0, 236.5], [-23, 260]),
     mass('e4', 6, [-31.5, 268.5], [-24.5, 259.5], [-0.5, 240.5], [7, 246.5], [2.5, 276], [-14, 289], [-24.5, 287]),
     // The solar deck and the front wings.
-    mass('s1', 7, [-115, 272], [-107.5, 235.5], [-71, 241], [-75, 278]),
-    mass('s2', 7, [-163, 268], [-139, 237.5], [-107.5, 235.5], [-115, 275], [-133, 286.5], [-162, 282]),
-    mass('s3', 7, [-75, 278], [-71, 241], [-44.5, 253.5], [-23.5, 288.5], [-34.5, 303], [-60.5, 299]),
-    mass('s4', 7, [-169.5, 259.5], [-152, 246], [-139, 237.5], [-163, 268]),
-    mass('s5', 7, [-162, 282], [-133, 286.5], [-140.5, 296], [-157, 292.5]),
-    mass('s6', 7, [-60.5, 299], [-34.5, 303], [-42.5, 310.5], [-57.5, 309]),
+    mass('s1', 5, [-115, 272], [-107.5, 235.5], [-71, 241], [-75, 278]),
+    mass('s2', 5, [-163, 268], [-139, 237.5], [-107.5, 235.5], [-115, 275], [-133, 286.5], [-162, 282]),
+    mass('s3', 5, [-75, 278], [-71, 241], [-44.5, 253.5], [-23.5, 288.5], [-34.5, 303], [-60.5, 299]),
+    mass('s4', 5, [-169.5, 259.5], [-152, 246], [-139, 237.5], [-163, 268]),
+    mass('s5', 5, [-162, 282], [-133, 286.5], [-140.5, 296], [-157, 292.5]),
+    mass('s6', 5, [-60.5, 299], [-34.5, 303], [-42.5, 310.5], [-57.5, 309]),
   ],
   turrets: [
-    turret('nw', 8, -101, 185.5, 5), turret('ne', 8, -62.5, 191, 5), turret('sw', 8, -108, 226.5, 4.5), turret('se', 8, -67.5, 232, 4.5),
-    turret('t1', 7, -120, 187.5, 6), turret('t2', 7, -158.5, 199.5, 5), turret('t3', 7, -172, 210.5, 5), turret('t4', 6, -176, 265.5, 5),
-    turret('t5', 5, -185.5, 208, 6.5), turret('u1', 7, -49.5, 200, 6), turret('u2', 7, -17, 221, 6), turret('u3', 7, -5.5, 235, 5.5),
-    turret('u4', 6, -17.5, 286.5, 6),
+    turret('nw', 6, -101, 185.5, 5), turret('ne', 6, -62.5, 191, 5), turret('sw', 6, -108, 226.5, 4.5), turret('se', 6, -67.5, 232, 4.5),
+    turret('t1', 6, -120, 187.5, 6), turret('t2', 6, -158.5, 199.5, 5), turret('t3', 6, -172, 210.5, 5), turret('t4', 5, -176, 265.5, 5),
+    turret('t5', 5, -185.5, 208, 6.5), turret('u1', 6, -49.5, 200, 6), turret('u2', 6, -17, 221, 6), turret('u3', 6, -5.5, 235, 5.5),
+    turret('u4', 5, -17.5, 286.5, 6),
     // The two towers beside the sign, and the round ends of the front wings.
-    turret('f1', 7, -112.5, 279, 4.5), turret('f2', 7, -79.5, 283, 4.5), turret('g1', 7, -140.5, 294.5, 5.5), turret('g2', 7, -56, 307.5, 5.5),
+    turret('f1', 5, -112.5, 279, 4.5), turret('f2', 5, -79.5, 283, 4.5), turret('g1', 5, -140.5, 294.5, 5.5), turret('g2', 5, -56, 307.5, 5.5),
   ],
   // The overhang that carries the sign, over the porch. `back` is the glazed hall wall and
-  // `front` the concave face, each from west to east.
-  bay: { back: [[-108, 272.9], [-83, 276.8]], front: [[-108.5, 281.5], [-96, 279.5], [-83.5, 284]], soffit: 7.2, top: 20.4 },
+  // `front` the face that bulges out between the two towers, each from west to east.
+  bay: { back: [[-108, 272.9], [-83, 276.8]], front: [[-107.5, 284], [-96, 287], [-84, 287]], soffit: 5.8, top: 16.5 },
+  // Red-brown brick paving under the sign, from the daylight photo.
+  porch: [[-108, 272.9], [-83, 276.8], [-84, 287], [-90, 288.8], [-103, 288.6], [-107.5, 284]],
+  // The dark stepped fountain in the middle of the lawn. An estimate from an older photo;
+  // the March 2026 satellite view still shows a pale spot there.
+  fountain: { x: -97, z: 307, r: 3.6 },
   awning: [[-43, 195.5], [-16.5, 214], [-19, 217.5], [-44.5, 200]],
   // The drive round the north side, and the drive round the palm lawn in front.
   drive: [[-161, 184], [-102, 177], [-65, 173], [-35, 186], [-10, 203], [6, 219]],
@@ -1229,10 +1235,11 @@ export function inHospital(x, z, pad = 0) {
   return HOSPITAL_SHAPES.some((shape) => depthIn(shape, x, z) > -pad);
 }
 
-// Tall palms stand close on the front lawn (the night photos). The spots are estimates.
+// Palms stand close on the front lawn, clear of the fountain (the day and night photos). The
+// spots and heights are estimates.
 export const HOSPITAL_PALMS = Array.from({ length: 22 }, (_, i) => {
-  const { x, z, rx, rz } = HOSPITAL.lawn, a = i * 2.39996, out = Math.sqrt((i + .5) / 22) * .86;
-  return { x: x + Math.cos(a) * out * rx, z: z + Math.sin(a) * out * rz, s: .8 + .22 * Math.sin(i * 7.3), rot: i * 1.7 };
+  const { x, z, rx, rz } = HOSPITAL.lawn, a = i * 2.39996, out = .34 + Math.sqrt((i + .5) / 22) * .52;
+  return { x: x + Math.cos(a) * out * rx, z: z + Math.sin(a) * out * rz, s: .62 + .14 * Math.sin(i * 7.3), rot: i * 1.7 };
 });
 
 // Clipped bushes just inside the lawn fence.

@@ -4044,3 +4044,15 @@ test('the model road stops at the hospital drive', () => {
   assert.equal(road.b.z, HOSPITAL.roadEnd);
   assert.equal(ROADS.find((r) => r.a?.x === -102 && r.a.z === 102).b.z, 265, 'the planting still sees the old line');
 });
+
+test('the hospital sign wall bulges over a porch the walker can cross to the hall', () => {
+  const { scene, world } = hospital(), [west, middle, east] = HOSPITAL.bay.front;
+  assert.ok(middle[1] > (west[1] + east[1]) / 2, 'bulges out');
+  assert.ok(HOSPITAL.masses.filter((m) => /^s\d/.test(m.name)).every((m) => m.floors === 5), 'five storeys in front');
+  const sign = new THREE.Box3().setFromObject(scene.getObjectByName('hospital-sign'));
+  assert.ok(sign.min.y > HOSPITAL.bay.soffit && sign.max.y < HOSPITAL.bay.top, 'sign stays on its wall');
+  const under = move({ x: -96, z: 290 }, 0, -30, .35, world);
+  assert.ok(under.z > 274 && under.z < 278, `reached ${under.z}`);
+  const { x, z, r } = HOSPITAL.fountain;
+  assert.ok(move({ x, z: z + 9 }, 0, -18, .35, world).z > z + r - .3, 'the fountain holds');
+});
