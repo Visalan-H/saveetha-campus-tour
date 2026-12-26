@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Color, Scene } from 'three';
-import { BICYCLE, newRide, stepRide, triggerCarCrash, carCrashPitch, carCrashShake } from '../src/bicycle.js';
+import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, carCrashPitch, carCrashShake } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
 import { BOUND, bikeSlots, LOT, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
@@ -182,6 +183,51 @@ test('parked vehicle collision boxes start without overlaps', () => {
   }
 });
 
+test('the cockpit card has every element the dash code looks up, and cars report their pedal input', () => {
+  const page = readFileSync('src/index.html', 'utf8'), code = readFileSync('src/dash-card.js', 'utf8');
+  const ids = [...code.matchAll(/\$\('([\w-]+)'\)/g)].map(([, id]) => id);
+  assert.ok(ids.length >= 6, 'expected the dash code to look up its parts');
+  for (const id of new Set(ids)) assert.ok(page.includes(`id="${id}"`), `missing #${id} in src/index.html`);
+  const car = newRide(0, VEHICLES.saloon);
+  stepRide(car, { throttle: 1, steer: 0, sprint: true }, 1 / 60);
+  assert.equal(car.throttle, 1);
+  assert.equal(car.boosting, true);
+});
+
+test('hard braking a car lights brake lamps, triggers a stopping jerk on halt, and reports speed/gear telemetry', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  car.speed = 10;
+  const cruise = carTelemetry(car);
+  assert.equal(cruise.kmh, 36);
+  assert.equal(cruise.gear, '3');
+  assert.ok(cruise.rpm > 0.2 && cruise.rpm <= 1);
+
+  // Brake hard from 10 m/s to a full stop.
+  let sawBraking = false;
+  let maxJerkPitch = 0;
+  for (let i = 0; i < 120; i++) {
+    stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+    if (car.braking) sawBraking = true;
+    maxJerkPitch = Math.max(maxJerkPitch, Math.abs(carBrakeJerkPitch(car)));
+    if (car.speed <= 0 && car.brakeJerk > 0) {
+      // Step a few frames into the jerk rebound.
+      for (let j = 0; j < 10; j++) {
+        stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+        maxJerkPitch = Math.max(maxJerkPitch, Math.abs(carBrakeJerkPitch(car)));
+      }
+      break;
+    }
+  }
+  assert.equal(sawBraking, true, 'car.braking should activate while braking');
+  assert.ok(maxJerkPitch > 0.02, `hard braking to a halt should trigger a noticeable stopping jerk, got ${maxJerkPitch.toFixed(4)}`);
+
+  // Reversing activates car.reversing and reports gear R.
+  car.speed = 0;
+  for (let i = 0; i < 20; i++) stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(car.reversing, true, 'car.reversing should activate in reverse');
+  assert.equal(carTelemetry(car).gear, 'R');
+});
+
 test('car impacts scale by obstacle size and speed, accumulate damage/hood lift/smoke, and stall at breakdown', () => {
   const spec = VEHICLES.saloon;
   // moveLongAndDetect classifies circle obstacles (trees) as small and box/obb obstacles (buildings) as large.
@@ -218,6 +264,16 @@ test('car impacts scale by obstacle size and speed, accumulate damage/hood lift/
   }
   assert.equal(wallCar.damage, 1);
   assert.equal(wallCar.stalled, true);
+
+  // Rear-only bumps damage the rear and pop the boot lid without lifting the front hood.
+  const rearCar = newRide(0, spec);
+  rearCar.speed = -4;
+  assert.equal(triggerCarCrash(rearCar, 4, 'large', -1), true);
+  for (let i = 0; i < 30; i++) stepRide(rearCar, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(rearCar.frontDamage, 0, 'rear hit should not add front damage');
+  assert.ok(rearCar.rearDamage > 0.1, 'rear hit should record rear damage');
+  assert.equal(rearCar.hoodAngle, 0, 'rear-only bump should not open the front hood');
+  assert.ok(rearCar.bootAngle > 0.05, `rear bump should pop the rear boot lid, got ${rearCar.bootAngle}`);
   for (let i = 0; i < 40; i++) stepRide(wallCar, { throttle: 1, steer: 0, sprint: true }, 1 / 60);
   assert.equal(wallCar.speed, 0, 'stalled car should no longer drive under throttle');
   assert.ok(wallCar.stallFlare > 0.7, `trying to drive a stalled car should flare fiery smoke/soot, got ${wallCar.stallFlare}`);
