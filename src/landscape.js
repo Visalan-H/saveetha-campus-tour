@@ -11,10 +11,13 @@ import { buildHostelRoad } from './hostel-road.js';
 import { buildBrickHostel, BRICK_CARS } from './brick-hostel.js';
 import { buildSlopeFoot } from './slope-foot.js';
 import { buildSouthHostel } from './south-hostel.js';
+import { buildFrontWalk } from './front-walk.js';
 import { buildNoyyal } from './noyyal.js';
 import { buildStarGarden } from './star-garden.js';
 import { onStar } from './garden-site.js';
 import { buildLakeRoad } from './lake-road.js';
+import { buildHospital } from './hospital.js';
+import { atTowerDoor } from './ahs.js';
 import { campusFurniture } from './details.js';
 import { buildContext } from './context.js';
 import * as THREE from 'three';
@@ -23,12 +26,13 @@ import { rng } from './rng.js';
 import { solarArray } from './ring.js';
 import * as T from './textures.js';
 import { MeshBuilder, ringSolid, prism, cap } from './geometry.js';
+import { CLOCK } from './clock.js';
 import { facadeMaterial, concreteMaterial, mesh, glowAtNight, finishAfterDay } from './materials.js';
 import {
-  RING, BLOCK, headOutline, ROADS, ROAD_W, JUNCTIONS, PARKING, PAVED, CONTEXT, BOUND, BANK, LOT, PALM_ISLAND, SOUTH_ROAD, SIDE_ROAD, FOOTPATH, FORK_END, southRoadPoint, inBusLot,
+  RING, BLOCK, headOutline, ROADS, ROAD_W, JUNCTIONS, PARKING, PAVED, HOSPITAL, hospitalRoad, inHospital, MEDICAL, CONTEXT, BOUND, BANK, LOT, PALM_ISLAND, SOUTH_ROAD, SIDE_ROAD, FOOTPATH, FORK_END, southRoadPoint, inBusLot,
   blockToWorld, worldToBlock, onRoadsideWalk, contextObb, onRoad, onPaved, ringWingObb, secCars,
-  WALK, WALK_BANDS, walkPoint, roadsideRoadEdge, onRoadsideApproach, besideHostelRoad, inNoyyalCourt,
-  PORCH_EXIT, roadEdgeAt, alongOutline, entranceBedOutline, inEntranceBed, onPorchDrive, porchDriveOutline, onLakeRoad,
+  WALK, WALK_BANDS, walkPoint, roadsideRoadEdge, onRoadsideApproach, besideHostelRoad, inNoyyalCourt, onNoyyalWay,
+  PORCH_EXIT, roadEdgeAt, alongOutline, entranceBedOutline, inEntranceBed, onPorchDrive, porchDriveOutline, onLakeRoad, FRONT_ROAD, onFrontStrip,
 } from './site.js';
 
 function overlay(mat, units) {
@@ -151,9 +155,12 @@ function aoDecal(scene, q) {
     // The porch stands open, so only the recessed ground floor darkens the drive.
     poly(groundFloor.map(([u, v]) => { const p = blockToWorld(u, v); return [p.x, p.z]; }), blur);
     for (const b of CONTEXT) {
+      if (b.gone) continue;
       const o = contextObb(b);
       poly([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, bb]) => [o.x + o.ux * o.hu * a - o.uz * o.hv * bb, o.z + o.uz * o.hu * a + o.ux * o.hv * bb]), blur);
     }
+    for (const m of HOSPITAL.masses) poly(m.pts, blur);
+    for (const pts of [...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex]) poly(pts, blur);
   }
   const t = T.canvasTexture(c, { srgb: false, repeat: false });
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -173,7 +180,8 @@ function roadMeshes(scene, tex, kerbZones) {
   const roadMat = weather(overlay(new THREE.MeshStandardMaterial({ map: tex.road, roughness: 0.92 }), 3));
   const geos = [];
   const drives = [];
-  for (const road of ROADS) {
+  for (const road of ROADS.map(hospitalRoad)) {
+    if (road === FRONT_ROAD) continue; // front-walk.js lays it in pale concrete.
     const group = road.campus || road === ROADS[3] ? drives : geos;
     if (road.kind === 'line') {
       const len = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z);
@@ -242,7 +250,8 @@ function roadMeshes(scene, tex, kerbZones) {
   plain.offset.set(0.1, 0);
   plain.needsUpdate = true;
   const patchMat = overlay(new THREE.MeshStandardMaterial({ map: plain, roughness: 0.92 }), 5);
-  const patches = JUNCTIONS.map((j) => flatQuad(j.x, j.z, ROAD_W + 3.2, ROAD_W + 3.2, j.dir, 0.035));
+  // The clock circle and both roads into it are one pale surface.
+  const patches = JUNCTIONS.filter((j) => Math.hypot(j.x - CLOCK.x, j.z - CLOCK.z) > 13).map((j) => flatQuad(j.x, j.z, ROAD_W + 3.2, ROAD_W + 3.2, j.dir, 0.035));
   const pm = new THREE.Mesh(mergeGeometries(patches), patchMat);
   pm.receiveShadow = true;
   scene.add(pm);
@@ -254,10 +263,11 @@ function roadMeshes(scene, tex, kerbZones) {
     const l = worldToBlock(x, z);
     if (inEntranceBed(l.u, l.v, .5)) return; // The island has its own closed kerb.
     if (x>70 && x<82 && Math.abs(z+112)<1) return;
-    if (near(x, z) || onRoad(x, z, -0.3, road) || onPaved(x, z, 0.4) || inBusLot(x, z, .5) || walkKerb(x, z) || onRoadsideApproach(x, z) || onParkingEdge(x, z) || besideHostelRoad(x, z) || inNoyyalCourt(x, z, .3) || onStar(x, z, .4) || onLakeRoad(x, z, .3)) return;
+    if (near(x, z) || onRoad(x, z, -0.3, road) || onPaved(x, z, 0.4) || inBusLot(x, z, .5) || walkKerb(x, z) || onRoadsideApproach(x, z) || onParkingEdge(x, z) || besideHostelRoad(x, z) || inNoyyalCourt(x, z, .3) || onNoyyalWay(x, z, .3) || onStar(x, z, .4) || onLakeRoad(x, z, .3) || onFrontStrip(x, z) || inHospital(x, z) || atTowerDoor(x, z)) return;
     kerbs.push({ x, z, rot, c: i % 2 ? (road.campus || road===ROADS[3] ? '#f8bf30' : '#efede6') : '#1c1d1e' });
   };
-  for (const road of ROADS) {
+  for (const road of ROADS.map(hospitalRoad)) {
+    if (road === FRONT_ROAD) continue;
     if (road.kind === 'line') {
       const len = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z);
       const dx = (road.b.x - road.a.x) / len;
@@ -536,11 +546,13 @@ export function buildLandscape(scene, tex, q) {
   buildHostelRoad(scene, tex, q, obbs, kerbZones);
   buildSouthHostel(scene, tex, q);
   buildNoyyal(scene, tex, q, obbs, kerbZones);
-  buildBrickHostel(scene, tex, q, obbs, kerbZones);
+  buildFrontWalk(scene, tex, q, obbs, kerbZones);
+  lamps.push(...buildBrickHostel(scene, tex, q, obbs, kerbZones));
   const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
   lamps.push(...buildSlopeFoot(scene, q, obbs));
   buildStarGarden(scene, tex, q, obbs, kerbZones);
   buildLakeRoad(scene, tex, q, obbs, kerbZones);
+  buildHospital(scene, tex, q, polygons);
   const furniture = campusFurniture(scene, obbs);
   aoDecal(scene, q);
 

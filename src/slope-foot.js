@@ -35,7 +35,7 @@ export function scatter(scene, name, geometry, material, count, place, cast = fa
 }
 
 // Paints a geometry one colour a vertex.
-function tinted(g, colour) {
+export function tinted(g, colour) {
   const at = g.attributes.position, values = new Float32Array(at.count * 3), c = new THREE.Color();
   for (let i = 0; i < at.count; i++) c.set(colour(at.getX(i), at.getY(i))).toArray(values, i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(values, 3));
@@ -104,7 +104,7 @@ function ground(scene, name, from, to, near, far, color, light, offset) {
 }
 
 // A lumpy heap of spoil.
-function heap(x, z, rx, high, rz, color, seed) {
+export function heap(x, z, rx, high, rz, color, seed) {
   const g = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), at = g.attributes.position;
   for (let i = 0; i < at.count; i++) {
     const px = at.getX(i), py = at.getY(i), pz = at.getZ(i), lump = 1 + .14 * Math.sin(px * 7 + seed) * Math.sin(pz * 9 - seed) + .08 * Math.sin(px * 17 + pz * 13 + py * 11);

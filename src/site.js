@@ -473,7 +473,7 @@ export const ROADS = [
   { kind:'line', a:{x:165,z:102}, b:{x:645,z:102} },
   // The clock island is distinct from the fountain by the lattice entrance.
   { kind:'arc', x:44,z:239,R:12,mid:0,half:Math.PI,campus:true },
-  { kind:'line',a:{x:44,z:251},b:{x:44,z:275} },
+  { kind:'line',a:{x:44,z:251},b:{x:44,z:275},campus:true },
   // The approach splits into two carriageways around the gate divider. These
   // lanes get no roadside trees, so planting keeps its random sequence.
   ...[-1,1].flatMap((s)=>[[44,275,44+6.8*s,284],[44+6.8*s,284,44+6.8*s,304],[44+6.8*s,304,44,313]])
@@ -677,11 +677,24 @@ export function besideHostelRoad(x, z, pad = 0) {
 export const NOYYAL = {
   door: 43.65, front: -157, hedge: -156.2,
   court: closedLine([[35.6, -155.6], [51.4, -155.6], [57.4, -153.4], [57.4, -143.6], [42.8, -143.6], [42.8, -119.8], [39.4, -119.8], [39.4, -146.5], [35.6, -146.5]]),
-  steps: [{ west: 41.95, east: 45.35, front: -155.75, top: .3 }, { west: 41.75, east: 45.55, front: -155.4, top: .15 }],
+  // Three treads, the highest first (December 2026).
+  steps: [{ west: 41.95, east: 45.35, front: -156.1, top: .3 }, { west: 41.85, east: 45.45, front: -155.75, top: .2 }, { west: 41.75, east: 45.55, front: -155.4, top: .1 }],
   bed: closedLine(roundCorners([[43.4, -151.6], [56, -151.6], [56, -147], [43.4, -147]].map(([x, z]) => ({ x, z, r: 1.8 })))),
   yard: { x0: 7, x1: 79, z0: -168.6, z1: -120.2 },
+  // The gate beside the brick block (December 2026 night photos). The photos show the gate, the
+  // open ground before it and the low ramp. The course of the path behind it is an estimate.
+  gate: { x0: 88.4, x1: 91.6, z: -130.6 },
+  ramp: { west: 89.85, east: 91.35, front: -129, sill: [-130.2, -130.9], back: -132, top: .18 },
+  apron: { x0: 79, x1: 92, z0: -129.6, z1: -119.8 },
+  path: closedLine([[91.1, -129.6], [91.1, -142.4], [82.5, -152.3], [57.4, -152.3], [57.4, -150.1], [81.5, -150.1], [88.9, -141.6], [88.9, -129.6]]),
 };
 export const inNoyyalCourt = (x, z, pad = 0) => depthIn(NOYYAL.court, x, z) > -pad;
+// The path to the gate and the open ground before it. Nothing seeded is drawn there. The
+// seeded trunks stay in the plan and campus.js drops their colliders.
+export function onNoyyalWay(x, z, pad = 0) {
+  const a = NOYYAL.apron;
+  return depthIn(NOYYAL.path, x, z) > -pad || x > a.x0 - pad && x < a.x1 + pad && z > a.z0 - pad && z < a.z1 + pad;
+}
 // How much sand covers the grass, from 0 to 1. It thins out along a ragged edge.
 export function noyyalSand(x, z) {
   const { x0, x1, z0, z1 } = NOYYAL.yard, inside = Math.min(x - x0, x1 - x, z - z0, z1 - z);
@@ -714,6 +727,8 @@ export function hostelStepHeight(x, z) {
   const s = PORCH_STEPS, r = PORCH_RAMP;
   if (x >= s.west && x <= s.east && z >= s.back && z < s.front) return Math.min(s.count, Math.ceil((s.front - z) / s.tread)) * s.rise;
   if (x >= r.west && x < r.east && z >= r.back && z <= r.front) return s.top * (x - r.west) / (r.east - r.west);
+  const g = NOYYAL.ramp;
+  if (x >= g.west && x <= g.east && z <= g.front && z >= g.back) return g.top * Math.min(1, (g.front - z) / (g.front - g.sill[0]), (z - g.back) / (g.sill[1] - g.back));
   return NOYYAL.steps.find((t) => x >= t.west && x <= t.east && z >= NOYYAL.front && z <= t.front)?.top ?? 0;
 }
 
@@ -927,11 +942,39 @@ export const PAVED = [
   { kind: 'strip', a: { x: TEMPLE.x + (TEMPLE.half + TEMPLE.steps * TEMPLE.tread) * TEMPLE.size, z: TEMPLE.z }, b: { x: 40, z: TEMPLE.z }, w: 2.2 },
 ];
 
+// The front road from the lattice to the clock, from December 2026 night photos taken under
+// the west canopy. The satellite view shows the real road slanting by about 9 degrees. The
+// model keeps its straight line, so every distance here is an estimate. Where the crossing
+// lies along the walk is unknown.
+export const FRONT_ROAD = ROADS.find((r) => r.kind === 'line' && r.a.x === 44 && r.a.z === 102);
+export const FRONT_WALK = {
+  west: 30, east: 38.5, lift: .18, from: 108, to: 222, crossing: [163, 169],
+  road: { from: 106, to: 226 },
+  // Openings for the medical college door and for the library door of the tower.
+  arcade: { west: 52.2, east: 55.3, door: [209, 215], library: [118, 130] },
+};
+// Trees grow through the floor and roof, mostly along the west row. Royal palms stand in the
+// east hedge. Spacing and every position are estimates.
+export const FRONT_TREES = [[31.7, 113], [31.5, 122], [31.8, 131.5], [36.9, 135], [31.6, 141], [31.7, 151], [31.5, 158], [36.8, 173], [31.7, 176], [31.5, 186], [31.8, 195], [36.9, 199], [31.6, 204], [31.7, 214]]
+  .map(([x, z], i) => ({ x, z, r: .22, rot: i * 2.4 }));
+export const FRONT_PALMS = [112, 116, 131, 140, 149, 158, 174, 183, 196, 205, 219]
+  .map((z, i) => ({ x: 49.4, z, r: .3, s: 1.02 + .08 * Math.sin(i * 2.1), sy: 1.05 + .1 * Math.sin(i * 1.3), rot: i * 1.9, peacock: z === 140 || z === 196 }));
+export const FRONT_HEDGE = Array.from({ length: 135 }, (_, i) => ({ x: 48.95, z: 108.4 + i * .84, s: .8 + .06 * Math.sin(i * 1.7), rot: i * 2.4 }))
+  .filter(({ z }) => [FRONT_WALK.arcade.library, FRONT_WALK.arcade.door].every(([a, b]) => z < a - .3 || z > b + .3));
+export const frontWalkSpans = () => [[FRONT_WALK.from, FRONT_WALK.crossing[0]], [FRONT_WALK.crossing[1], FRONT_WALK.to]];
+export function frontWalkHeight(x, z) {
+  const { west, east, lift } = FRONT_WALK;
+  return x >= west && x <= east && frontWalkSpans().some(([a, b]) => z >= a && z <= b) ? lift : 0;
+}
+// Everything between the west walk and the east arcade, cleared of seeded planting.
+export const onFrontStrip = (x, z, pad = 0) => x > 29.5 - pad && x < 56 + pad && z > 106.5 - pad && z < 223 + pad;
+
 // Surrounding blocks, traced by eye on Esri Wayback imagery captured 4 March
 // 2026 (local-references/hostels/map.jpg and zoom-19 tiles of the same
 // capture). Roofs lean in that image, so allow about 8 m. Storeys come from
 // photos where one exists, otherwise they are guesses. No block is named.
-// Each id matches a numbered area in the plan comparison.
+// Each id matches a numbered area in the plan comparison. A `gone` block is no longer drawn
+// and stops nobody. It only keeps the seeded planting as it was.
 const rect = (id, x0, x1, z0, z1, h, style, extra) => ({ id, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h, rot: 0, style, ...extra });
 const turned = (id, x, z, w, d, h, rot, style, extra) => ({ id, x, z, w, d, h, rot, style, ...extra });
 
@@ -1059,15 +1102,16 @@ export const CONTEXT = [
   rect('12i', 251, 292, 186, 215, 9, 'cream', { roof: 'red' }),
   rect('12j', 303, 369, 191, 215, 9, 'shed'),
   // 13. South and south-west, beyond the walk edge.
-  rect('13a', -85, 38, 202, 220, 25, 'cream'),
-  rect('13b', -170, -125, 190, 212, 34, 'white'),
-  rect('13c', -96, -60, 188, 206, 34, 'white'),
+  rect('13a', -85, 38, 202, 220, 25, 'cream', { gone: true }),
+  rect('13b', -170, -125, 190, 212, 34, 'white', { gone: true }),
+  rect('13c', -96, -60, 188, 206, 34, 'white', { gone: true }),
   rect('13d', -234, -198, 150, 186, 8, 'blueshed'),
   // S-shaped white block south of G-west, its eastern curve only.
   rect('13e', -262, -228, 22, 66, 24, 'white'),
   rect('13h', -260, -222, 78, 95, 12, 'white'),
-  rect('13f', 72, 135, 160, 176, 16, 'cream', { solar: true }),
-  rect('13g', 108, 135, 176, 200, 16, 'cream', { solar: true }),
+  // Replaced by MEDICAL, which medical-college.js draws.
+  rect('13f', 72, 135, 160, 176, 16, 'cream', { solar: true, gone: true }),
+  rect('13g', 108, 135, 176, 200, 16, 'cream', { solar: true, gone: true }),
   // Grey plastered block against the south end of the pink hostel, in the February
   // 2023 video. It comes out to the hostel road. Its height is a guess. Seeded
   // planting ignores a `late` block and hides what overlaps it, so nothing else moves.
@@ -1075,11 +1119,159 @@ export const CONTEXT = [
   rect('5m', 36, 49, -169, -157, 37, 'white', { own: true, late: true }),
 ];
 
+// Saveetha Medical College, traced on the March 2026 satellite view at 6.88 pixels a metre.
+// Its walls show on the east, so each roof point is moved 7.8 m east and 2.7 m north to
+// stand on the ground. The lean is estimated from those walls. Allow 4 m.
+const med = (px, py) => [35.4 + px / 6.88, 136.3 + py / 6.88];
+const medLine = (pts) => pts.map(([px, py]) => med(px, py));
+const CORE = med(405, 497);
+// The curved west front faces the front road. Its angle runs from west, south positive.
+const frontArc = (r, n = 10) => Array.from({ length: n + 1 }, (_, i) => {
+  const t = (i / n - .5) * 1.32;
+  return [CORE[0] - r * Math.cos(t), CORE[1] + r * Math.sin(t)];
+});
+
+export const MEDICAL = {
+  core: { x: CORE[0], z: CORE[1], r: 12.8, well: 9, h: 23.4 },
+  front: { r: 18.5, arc: frontArc, outline: [...frontArc(18.5), ...frontArc(11).reverse()] },
+  wings: [
+    medLine([[287, 138], [388, 131], [394, 165], [470, 158], [532, 177], [582, 207], [612, 175], [728, 238], [540, 412], [468, 455], [352, 462], [335, 362]]),
+    medLine([[350, 535], [455, 540], [520, 600], [718, 780], [590, 860], [560, 842], [470, 856], [400, 842], [345, 868], [238, 832], [335, 590]]),
+  ],
+  // The open triangle inside each fan.
+  wells: [medLine([[406, 232], [470, 236], [528, 268], [428, 346]]), medLine([[412, 655], [497, 748], [440, 762], [372, 758]])],
+  // The hall under the pale blue roof, then the low block at its foot.
+  hall: medLine([[468, 455], [612, 388], [632, 440], [642, 500], [632, 575], [600, 636], [478, 556]]),
+  annex: medLine([[642, 466], [742, 472], [735, 562], [640, 570]]),
+  // The lit entrance stands out from the middle of the west front.
+  door: { x: CORE[0] - 19.6, z0: CORE[1] - 5.5, z1: CORE[1] + 5.5 },
+  // The flat porch over the drop-off and its four round columns, after two daytime photos.
+  // Its clear height and depth are estimates.
+  porch: { x0: 64.6, x1: 76.6, z0: 198.4, z1: 218.6, under: 7, columns: [[65.4, 200], [65.4, 217.2], [73.9, 200], [73.9, 217.2]], r: .6 },
+  // Hedged lawns in front of the porch, either side of the way in. Their corners are rounded
+  // into one curve, as the porch photo shows round the drop-off. The outlines are estimates.
+  lawns: [
+    [[57, 188.6], [63.6, 188.6], [64.8, 197], [64.2, 202.5], [61.6, 207.6], [57, 207.6]],
+    [[57, 216.2], [61.6, 216.2], [64.2, 221], [64.8, 226], [63.6, 231.4], [57, 231.4]],
+  ],
+  // Paving from the front walk's arcade to the doors.
+  court: [[55.7, 188], [73, 188], [81, 196], [76, 202], [76, 215], [81, 222], [73, 232], [55.7, 232]],
+};
+
+export function inOutline(x, z, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[j];
+    if ((az > z) !== (bz > z) && x < ax + (z - az) / (bz - az) * (bx - ax)) inside = !inside;
+  }
+  return inside;
+}
+
+export const inMedical = (x, z) => Math.hypot(x - MEDICAL.core.x, z - MEDICAL.core.z) < MEDICAL.core.r ||
+  [...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex].some((pts) => inOutline(x, z, pts));
+
+// Saveetha Hospital, traced from a straight-down drone view and placed with the March 2026
+// satellite view, which leans roofs about 5 m west. Allow about 6 m. A fan of wings around a
+// central slab, round ends, and a solar deck to the south. Floor counts are estimates from
+// drone views. The south front follows daylight photos, a distant drone view and December 2026
+// night photos: a grey ground floor and four floors, with rear blocks about one floor higher. The
+// depth of the front is the least certain part. `pts` run so that the inside is left of each edge.
+const mass = (name, floors, ...pts) => ({ name, floors, pts });
+const turret = (name, floors, x, z, r) => ({ name, floors, x, z, r });
+export const HOSPITAL = {
+  grounds: { minX: -206, maxX: 14, minZ: 168, maxZ: 332 },
+  floor: 3.4,
+  masses: [
+    mass('centre', 6, [-113, 225], [-105.5, 183.5], [-60.5, 190], [-66, 232.5]),
+    mass('lights', 5, [-107.5, 236], [-106, 226], [-70, 231.5], [-71.5, 241.5]),
+    mass('w1a', 6, [-134.5, 192], [-119, 189.5], [-111, 217], [-129.5, 220.5]),
+    mass('w1b', 6, [-129.5, 220.5], [-111, 217], [-112.5, 228.5], [-124, 231.5]),
+    mass('w2a', 6, [-163, 200], [-144.5, 195], [-135, 221], [-150.5, 225.5]),
+    mass('w2b', 6, [-150.5, 225.5], [-135, 221], [-124, 231.5], [-139, 236.5]),
+    mass('w3a', 6, [-183, 220], [-169.5, 213], [-151.5, 229], [-166, 239]),
+    mass('w3b', 6, [-166, 239], [-151.5, 229], [-139, 236.5], [-152, 246]),
+    mass('w4a', 6, [-197.5, 235], [-184.5, 228.5], [-165, 241], [-179, 259.5]),
+    mass('w4b', 6, [-179, 259.5], [-165, 241], [-154, 249], [-171.5, 268.5]),
+    mass('round', 5, [-200, 225], [-197, 203.5], [-183.5, 202.5], [-179, 215.5]),
+    mass('e1a', 6, [-63.5, 224], [-55, 200], [-37, 207.5], [-49, 229.5]),
+    mass('e1b', 6, [-64.5, 234.5], [-63.5, 224], [-49, 229.5], [-51.5, 237.5]),
+    mass('e2a', 6, [-46, 235.5], [-29, 212.5], [-13, 217.5], [-33, 248.5]),
+    mass('e2b', 6, [-51.5, 237], [-46, 235.5], [-33, 248.5], [-41.5, 254.5]),
+    mass('e3', 6, [-34.5, 249.5], [-12.5, 230], [0, 236.5], [-23, 260]),
+    mass('e4', 6, [-31.5, 268.5], [-24.5, 259.5], [-0.5, 240.5], [7, 246.5], [2.5, 276], [-14, 289], [-24.5, 287]),
+    // The solar deck and the front wings.
+    mass('s1', 5, [-115, 272], [-107.5, 235.5], [-71, 241], [-75, 278]),
+    mass('s2', 5, [-163, 268], [-139, 237.5], [-107.5, 235.5], [-115, 275], [-133, 286.5], [-162, 282]),
+    mass('s3', 5, [-75, 278], [-71, 241], [-44.5, 253.5], [-23.5, 288.5], [-34.5, 303], [-60.5, 299]),
+    mass('s4', 5, [-169.5, 259.5], [-152, 246], [-139, 237.5], [-163, 268]),
+    mass('s5', 5, [-162, 282], [-133, 286.5], [-140.5, 296], [-157, 292.5]),
+    mass('s6', 5, [-60.5, 299], [-34.5, 303], [-42.5, 310.5], [-57.5, 309]),
+  ],
+  turrets: [
+    turret('nw', 6, -101, 185.5, 5), turret('ne', 6, -62.5, 191, 5), turret('sw', 6, -108, 226.5, 4.5), turret('se', 6, -67.5, 232, 4.5),
+    turret('t1', 6, -120, 187.5, 6), turret('t2', 6, -158.5, 199.5, 5), turret('t3', 6, -172, 210.5, 5), turret('t4', 5, -176, 265.5, 5),
+    turret('t5', 5, -185.5, 208, 6.5), turret('u1', 6, -49.5, 200, 6), turret('u2', 6, -17, 221, 6), turret('u3', 6, -5.5, 235, 5.5),
+    turret('u4', 5, -17.5, 286.5, 6),
+    // The two towers beside the sign, and the round ends of the front wings.
+    turret('f1', 5, -112.5, 279, 4.5), turret('f2', 5, -79.5, 283, 4.5), turret('g1', 5, -140.5, 294.5, 5.5), turret('g2', 5, -56, 307.5, 5.5),
+  ],
+  // The overhang that carries the sign, over the porch. `back` is the glazed hall wall and
+  // `front` the face that bulges out between the two towers, each from west to east.
+  bay: { back: [[-108, 272.9], [-83, 276.8]], front: [[-107.5, 284], [-96, 287], [-84, 287]], soffit: 5.8, top: 16.5 },
+  // Red-brown brick paving under the sign, from the daylight photo.
+  porch: [[-108, 272.9], [-83, 276.8], [-84, 287], [-90, 288.8], [-103, 288.6], [-107.5, 284]],
+  // The dark stepped fountain in the middle of the lawn. An estimate from an older photo;
+  // the March 2026 satellite view still shows a pale spot there.
+  fountain: { x: -97, z: 307, r: 3.6 },
+  awning: [[-43, 195.5], [-16.5, 214], [-19, 217.5], [-44.5, 200]],
+  // The drive round the north side, and the drive round the palm lawn in front.
+  drive: [[-161, 184], [-102, 177], [-65, 173], [-35, 186], [-10, 203], [6, 219]],
+  lawn: { x: -97, z: 307, rx: 14, rz: 11, drive: 7 },
+  // The model road from the north stops where it meets the north drive.
+  roadEnd: 177,
+};
+export function hospitalRoad(road) {
+  return road.kind === 'line' && road.a.x === -102 && road.b.z === 265 ? { ...road, b: { x: -102, z: HOSPITAL.roadEnd } } : road;
+}
+const HOSPITAL_SHAPES = [...HOSPITAL.masses.map((m) => m.pts), HOSPITAL.awning].map(closedLine);
+// The hospital and the ground laid round it.
+export function inHospital(x, z, pad = 0) {
+  const { minX, maxX, minZ, maxZ } = HOSPITAL.grounds;
+  if (x > maxX + pad || x < minX - pad || z < minZ - pad || z > maxZ + pad) return false;
+  const l = HOSPITAL.lawn;
+  if (Math.hypot((x - l.x) / (l.rx + l.drive + pad), (z - l.z) / (l.rz + l.drive + pad)) < 1) return true;
+  // The open forecourt between the front wings, so that the porch and sign show.
+  if (x > -130 - pad && x < -66 + pad && z > 270 - pad && z < 307 + pad) return true;
+  if (HOSPITAL.turrets.some((t) => Math.hypot(x - t.x, z - t.z) < t.r + .6 + pad)) return true;
+  if (HOSPITAL.drive.slice(1).some(([bx, bz], i) => segDist(x, z, { x: HOSPITAL.drive[i][0], z: HOSPITAL.drive[i][1] }, { x: bx, z: bz }) < 3.5 + pad)) return true;
+  return HOSPITAL_SHAPES.some((shape) => depthIn(shape, x, z) > -pad);
+}
+
+// Palms stand close on the front lawn, clear of the fountain (the day and night photos). The
+// spots and heights are estimates.
+export const HOSPITAL_PALMS = Array.from({ length: 22 }, (_, i) => {
+  const { x, z, rx, rz } = HOSPITAL.lawn, a = i * 2.39996, out = .34 + Math.sqrt((i + .5) / 22) * .52;
+  return { x: x + Math.cos(a) * out * rx, z: z + Math.sin(a) * out * rz, s: .62 + .14 * Math.sin(i * 7.3), rot: i * 1.7 };
+});
+
+// Clipped bushes just inside the lawn fence.
+export const HOSPITAL_SHRUBS = Array.from({ length: 48 }, (_, i) => {
+  const { x, z, rx, rz } = HOSPITAL.lawn, a = i / 48 * Math.PI * 2;
+  return { x: x + Math.cos(a) * (rx - 2), z: z + Math.sin(a) * (rz - 2), s: .75 + .2 * Math.sin(i * 5.1), rot: i * 2.4, clipped: true };
+});
+
 export function contextObb(b) {
   return { x: b.x, z: b.z, hu: b.w / 2, hv: b.d / 2, ux: Math.cos(b.rot), uz: -Math.sin(b.rot) };
 }
 
-export const BOUND = { minX: -240, maxX: 645, minZ: -405, maxZ: 264 };
+// Keep the original sampling area so the hospital extension does not move seeded trees.
+export const PLANTING_BOUND = { minX: -240, maxX: 645, minZ: -405, maxZ: 264 };
+export const BOUND = { ...PLANTING_BOUND, maxZ: HOSPITAL.grounds.maxZ };
+// Only the hospital grounds extend south of the old walking limit.
+export const SOUTH_LIMITS = [
+  { minX: BOUND.minX, maxX: HOSPITAL.grounds.minX, minZ: PLANTING_BOUND.maxZ, maxZ: BOUND.maxZ },
+  { minX: HOSPITAL.grounds.maxX, maxX: BOUND.maxX, minZ: PLANTING_BOUND.maxZ, maxZ: BOUND.maxZ },
+];
 
 export const SPAWN = {
   classroom:{...blockToWorld(41.85,2.63),eye:1.65+LOBBY.floor,look:{...blockToWorld(36,6.8),y:1.73}},
@@ -1208,7 +1400,8 @@ export function onBuilding(x, z, pad = 0, seeding = false) {
   if (x > p.x0 - pad && x < p.x1 + pad && z > p.z0 - pad && z < p.z1 + pad) return true;
   for (const w of BLOCK.wings) if (inObb(x, z, blockObb(w.u0, w.u1, w.v0, w.v1), pad)) return true;
   if (inHead(x, z, pad)) return true;
-  for (const b of CONTEXT) if (!(seeding && b.late) && inObb(x, z, contextObb(b), pad)) return true;
+  for (const b of CONTEXT) if (!(seeding ? b.late : b.gone) && inObb(x, z, contextObb(b), pad)) return true;
+  if (!seeding && inMedical(x, z)) return true;
   if (Math.hypot(x - AHS.x, z - AHS.z) < AHS.r + 4.5 + pad) return true;
   return false;
 }
@@ -1324,7 +1517,7 @@ function onEntranceFeature(u, v, pad) {
 
 export function blocked(x, z, pad = 0) {
   const { u, v } = worldToBlock(x, z);
-  return onEntranceFeature(u, v, pad) || onPorchDrive(u, v, pad) || onRoadsideApproach(x, z) || noyyalSand(x, z) > .4 || onSlopeFoot(x, z) || underSlopeTrees(x, z) || gardenBare(x, z, pad) || onLakeRoad(x, z, pad) || unavailable(x, z, pad);
+  return onEntranceFeature(u, v, pad) || onPorchDrive(u, v, pad) || onRoadsideApproach(x, z) || noyyalSand(x, z) > .4 || onSlopeFoot(x, z) || underSlopeTrees(x, z) || gardenBare(x, z, pad) || onLakeRoad(x, z, pad) || onFrontStrip(x, z, pad) || onNoyyalWay(x, z, pad) || inHospital(x, z, pad) || inOutline(x, z, MEDICAL.court) || unavailable(x, z, pad);
 }
 
 function unavailable(x, z, pad, seeding = false) {
@@ -1358,7 +1551,8 @@ export const SPRINKLERS = [-1, 1].flatMap((side) => Array.from({ length: 17 }, (
   return { ...p, aim: { x: q.x - p.x, z: q.z - p.z } };
 })).filter((p) => !blocked(p.x, p.z, .5));
 
-export const inBound = (x, z, pad = 0) => x > BOUND.minX + pad && x < BOUND.maxX - pad && z > BOUND.minZ + pad && z < BOUND.maxZ - pad;
+const inside = (x, z, pad, b) => x > b.minX + pad && x < b.maxX - pad && z > b.minZ + pad && z < b.maxZ - pad;
+export const inBound = (x, z, pad = 0) => inside(x, z, pad, PLANTING_BOUND) || inside(x, z, pad, HOSPITAL.grounds);
 
 export function planSite(q) {
   const r = rng(77);
@@ -1640,8 +1834,8 @@ export function planSite(q) {
   }
   const groves = Math.round(55 * scale + 26);
   for (let g = 0; g < groves; g++) {
-    const gx = BOUND.minX + 20 + r() * (BOUND.maxX - BOUND.minX - 40);
-    const gz = BOUND.minZ + 20 + r() * (BOUND.maxZ - BOUND.minZ - 40);
+    const gx = PLANTING_BOUND.minX + 20 + r() * (PLANTING_BOUND.maxX - PLANTING_BOUND.minX - 40);
+    const gz = PLANTING_BOUND.minZ + 20 + r() * (PLANTING_BOUND.maxZ - PLANTING_BOUND.minZ - 40);
     const spread = 9 + r() * 16;
     const count = 5 + Math.floor(r() * 14);
     const palmy = r() < 0.25;
@@ -1656,14 +1850,14 @@ export function planSite(q) {
   }
 
   const far = [];
-  const cx = (BOUND.minX + BOUND.maxX) / 2;
-  const cz = (BOUND.minZ + BOUND.maxZ) / 2;
+  const cx = (PLANTING_BOUND.minX + PLANTING_BOUND.maxX) / 2;
+  const cz = (PLANTING_BOUND.minZ + PLANTING_BOUND.maxZ) / 2;
   for (let i = 0; i < Math.round(700 * scale + 150); i++) {
     const a = r() * Math.PI * 2;
     const rad = 360 + r() * 380;
     const x = cx + Math.sin(a) * rad * 1.05;
     const z = cz + Math.cos(a) * rad * 0.95;
-    if (inBound(x, z, -25)) continue;
+    if (inside(x, z, -25, PLANTING_BOUND)) continue;
     far.push({ x, z, s: 1.1 + r() * 0.9 });
   }
 
@@ -1736,6 +1930,16 @@ export function planSite(q) {
   for (const [name, list] of Object.entries(ISLAND_SHRUBS)) courtPlants[name] = [...courtPlants[name], ...list];
   courtPlants.shrubs.push(...WALL_BUSHES);
   for (const list of [palms, trees, shrubs, grass, flowers, trunks]) for (const p of list) if (inNoyyalCourt(p.x, p.z, .6)) p.hidden = true;
+  for (const list of [palms, trees, shrubs, grass, flowers]) for (const p of list) if (onNoyyalWay(p.x, p.z, .6)) p.hidden = true;
+  // Crowns reach well past their trunks, so trees and palms stand further off.
+  // The walk drops the trunks itself, because the planting test hashes their list.
+  for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
+  for (const list of [palms, trees, far]) for (const p of list) if (inHospital(p.x, p.z, 4.5)) p.hidden = true;
+  for (const p of far) if (inside(p.x, p.z, -4.5, HOSPITAL.grounds)) p.hidden = true;
+  // Low quality plants every second spot inside the lawn fence.
+  const every = q.tier === 'low' ? 2 : 1;
+  courtPlants.palms.push(...HOSPITAL_PALMS.filter((_, i) => i % every === 0));
+  courtPlants.shrubs.push(...HOSPITAL_SHRUBS.filter((_, i) => i % every === 0));
   courtPlants.trees.push(...NOYYAL_TREES);
   courtPlants.trunks.push(...NOYYAL_TREES);
   courtPlants.hedge = [...courtPlants.hedge, ...NOYYAL_HEDGE];
@@ -1753,5 +1957,11 @@ export function planSite(q) {
     const p = walkPoint(s, w);
     courtPlants.shrubs.push({ ...blockToWorld(p.u, p.v), s: scale, rot: s });
   }
+  // The front road and its two walks are planted by hand. The crowns above the west roof are
+  // lifted onto the trunks that front-walk.js draws through it.
+  for (const list of [palms, trees, shrubs, flowers, grass, columns]) for (const p of list) if (onFrontStrip(p.x, p.z)) p.hidden = true;
+  courtPlants.trees.push(...FRONT_TREES.map(({ x, z, rot }) => ({ x, z, y: 3.4, s: .7, rot })));
+  courtPlants.palms.push(...FRONT_PALMS);
+  courtPlants.hedgerow.push(...FRONT_HEDGE);
   return { palms, trees, columns, shrubs: shrubs.filter(clear), flowers: flowers.filter(clear), grass, far, courtPlants, trunks: [...trunks.filter((t) => !t.hidden), ...courtPlants.trunks] };
 }

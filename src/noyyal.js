@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { buildNoyyalGate } from './noyyal-gate.js';
+import { buildNoyyalWorks } from './noyyal-works.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concreteMaterial, mesh } from './materials.js';
 import { canvasMap, gardenSoil, SOIL_TILE } from './roadside-textures.js';
@@ -11,8 +13,8 @@ import { rng } from './rng.js';
 // The Noyyal hostel door at the foot of the stair tower, and the ground in front of it. The
 // door, its bay and the windows beside it follow a July 2023 video. Only the July sign is
 // drawn, because a March 2023 video shows an older and wider one. The bikes stand where the
-// March video shows them.
-const { door, front, court, bed, yard } = NOYYAL;
+// March video shows them, and two scooters by the bush at the gate (December 2026).
+const { door, front, court, bed, yard, path } = NOYYAL;
 const DOOR = { half: 1.05, high: 2.4, sill: .3 };
 const PALE = '#e9e6dd', STEEL = '#80827f', DARK = '#1f2325', GRILLE = '#4a4d4c';
 
@@ -149,8 +151,8 @@ function sand(scene) {
 // Grey zigzag pavers. One map tile is 2.4 m, so a paver is 24 by 12 cm.
 function paving(scene, q) {
   const { map, bump } = typeof document === 'undefined' ? {} : pavers({ k: q.tier === 'low' ? .5 : 1, cols: 10, rows: 20, dog: true, base: [204, 196, 178], seed: 5303, joint: [128, 114, 92], stain: .3, spread: .13 });
-  const outline = court.points;
-  scene.add(mesh(flat(outline, .034, 2.4), overlay({ map: map ?? null, bumpMap: bump ?? null, bumpScale: .8 }, 4), { name: 'noyyal-paving', cast: false }));
+  const outlines = mergeGeometries([court, path].map((line) => flat(line.points, .034, 2.4)));
+  scene.add(mesh(outlines, overlay({ map: map ?? null, bumpMap: bump ?? null, bumpScale: .8 }, 4), { name: 'noyyal-paving', cast: false }));
 }
 
 // Half-metre kerb stones, each a little out of line.
@@ -239,9 +241,9 @@ function steps(scene, tex) {
 // Motorcycles in loose groups on the sand, noses towards the path.
 function bikes(scene, obbs) {
   const random = rng(5309), bays = { motorcycle: [], scooter: [] };
-  const spots = [[37.9, -124.2], [38, -125.2], [37.7, -126.1], [37.8, -138.2], [37.6, -139.1], [37.9, -140.1], [37.5, -141], [37.7, -143.4], [36.4, -145.2]];
-  const colours = ['#1b1c1e', '#8f1d1f', '#1b1c1e', '#24406e', '#1b1c1e', '#8f1d1f', '#5b5f63', '#1b1c1e', '#c7c8c6'];
-  spots.forEach(([x, z], i) => bays[i % 4 === 3 ? 'scooter' : 'motorcycle'].push({ x, z, yaw: Math.PI / 2 + (random() - .5) * .5, colour: colours[i] }));
+  const spots = [[37.9, -124.2], [38, -125.2], [37.7, -126.1], [37.8, -138.2], [37.6, -139.1], [37.9, -140.1], [37.5, -141], [37.7, -143.4], [36.4, -145.2], [82.4, -128.5], [81.2, -128.8]];
+  const colours = ['#1b1c1e', '#8f1d1f', '#1b1c1e', '#24406e', '#1b1c1e', '#8f1d1f', '#5b5f63', '#1b1c1e', '#c7c8c6', '#c7c8c6', '#1b1c1e'];
+  spots.forEach(([x, z], i) => bays[i % 4 === 3 || x > 80 ? 'scooter' : 'motorcycle'].push({ x, z, yaw: (x > 80 ? .35 : Math.PI / 2) + (random() - .5) * .5, colour: colours[i] }));
   standBikes(scene, bays, obbs, .03);
 }
 
@@ -253,4 +255,6 @@ export function buildNoyyal(scene, tex, q, obbs, kerbs) {
   steps(scene, tex);
   fittings(scene);
   bikes(scene, obbs);
+  buildNoyyalGate(scene, q, obbs);
+  buildNoyyalWorks(scene, q, obbs);
 }

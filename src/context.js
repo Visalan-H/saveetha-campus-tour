@@ -63,6 +63,7 @@ export function buildContext(scene, tex) {
   const put = (key, mb, b) => local[key].push(place(mb.build(), b));
 
   for (const [index, b] of CONTEXT.entries()) {
+    if (b.gone) continue;
     const o = contextObb(b);
     const hu = b.w / 2, hv = b.d / 2;
     obbs.push(o);
