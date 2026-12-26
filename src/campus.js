@@ -13,7 +13,7 @@ import { buildTemple, buildEntranceArch } from './temple.js';
 import { buildVegetation } from './vegetation.js';
 import { settleFinishes, findBounceGlow } from './materials.js';
 import { weatherAll } from './weather.js';
-import { BOUND, SPRINKLERS, planSite, onRoadsideApproach, onFrontStrip, onNoyyalWay, inHospital } from './site.js';
+import { BOUND, SOUTH_LIMITS, SPRINKLERS, planSite, onRoadsideApproach, onFrontStrip, onNoyyalWay, inHospital } from './site.js';
 import { drapeScene } from './terrain.js';
 import { placeSquirrels } from './animals.js';
 
@@ -87,7 +87,7 @@ export function buildCampus(scene, q, aniso) {
   const world = {
     rotors: food.turnstiles,
     circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles, ...medical.circles],
-    boxes: [...land.colliders.boxes, ...food.boxes],
+    boxes: [...land.colliders.boxes, ...food.boxes, ...SOUTH_LIMITS],
     obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...medical.obbs, ...ahs.obbs, ...temple.obbs, ...arch.obbs],
     arcs: [...ring.colliders.arcs, ...block.colliders.arcs, ...features.colliders.arcs, ...ahs.arcs],
     polygons: [...(land.colliders.polygons || [])],

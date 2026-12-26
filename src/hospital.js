@@ -218,7 +218,7 @@ function awnings(scene, parts, detail) {
 
 // The drive round the north side, the porch apron, the drive round the lawn with its
 // yellow and black kerbs, and a low green fence round the grass.
-function grounds(scene, tex, parts, detail) {
+function grounds(scene, tex, parts, detail, polygons) {
   const paving = new MeshBuilder(), up = new THREE.Vector3(0, 1, 0);
   const flat = (builder, pts, y, su) => {
     const v = pts.map(([x, z]) => new THREE.Vector3(x, y, z));
@@ -252,8 +252,10 @@ function grounds(scene, tex, parts, detail) {
   const lawn = new MeshBuilder();
   for (let i = 0; i < turn; i += 2) flat(lawn, [[l.x, l.z], oval(i, -.1), oval(i + 1, -.1), oval(i + 2, -.1)], .09, 5);
   const posts = detail ? 56 : 28;
+  const fence = Array.from({ length: posts }, (_, i) => oval(i * turn / posts, -.8));
+  polygons.push({ points: fence, noHeadHit: true });
   for (let i = 0; i < posts; i++) {
-    const a = oval(i * turn / posts, -.8), b = oval((i + 1) * turn / posts, -.8), yaw = yawOf(a, b), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const a = fence[i], b = fence[(i + 1) % posts], yaw = yawOf(a, b), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     parts.bits.push({ at: [a[0], .55, a[1]], size: [.07, 1, .07], yaw, color: '#3e6b4c' });
     for (const y of detail ? [.6, 1] : [1]) parts.bits.push({ at: [(a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2], size: [len, .045, .045], yaw, color: '#3e6b4c' });
   }
@@ -363,7 +365,7 @@ export function buildHospital(scene, tex, q, polygons) {
   signBay(parts, detail);
   sign(scene);
   const posts = awnings(scene, parts, detail);
-  grounds(scene, tex, parts, detail);
+  grounds(scene, tex, parts, detail, polygons);
   roofs(scene, list, parts, q);
   porch(scene);
   fountain(parts, detail);
@@ -392,5 +394,4 @@ export function buildHospital(scene, tex, q, polygons) {
 
   for (const v of list) polygons.push({ points: v.round ? ring(v.x, v.z, v.r + .1, 8) : v.pts });
   for (const points of posts) polygons.push({ points });
-  polygons.push({ points: ring(HOSPITAL.fountain.x, HOSPITAL.fountain.z, HOSPITAL.fountain.r, 10) });
 }

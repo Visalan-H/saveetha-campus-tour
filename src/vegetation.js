@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './rng.js';
-import { BOUND, onRoad, inHospital } from './site.js';
+import { PLANTING_BOUND, onRoad, inBound } from './site.js';
 import { finishAfterDay } from './materials.js';
 import { buildTreePosters } from './tree-posters.js';
 import { windTime } from './wind.js';
@@ -240,12 +240,13 @@ export function leafCards(r, clumps, crown, { cards, size, cells, upBias = 0.5, 
 // boundary. Filler only: these stand past the walkable area and avoid roads.
 function skyline() {
   const r = rng(733), out = [];
-  const w = BOUND.maxX - BOUND.minX, d = BOUND.maxZ - BOUND.minZ;
+  const { minX, maxX, minZ, maxZ } = PLANTING_BOUND;
+  const w = maxX - minX, d = maxZ - minZ;
   for (const [gap, step] of [[34, 8], [75, 9], [130, 11]]) {
     const W = w + gap * 2, D = d + gap * 2, round = 2 * (W + D);
     for (let s = 0; s < round; s += step * (.7 + r() * .6)) {
       const side = s < W ? [s, 0] : s < W + D ? [W, s - W] : s < 2 * W + D ? [s - W - D, D] : [0, s - 2 * W - D];
-      const x = BOUND.minX - gap + side[0] + (r() - .5) * 14, z = BOUND.minZ - gap + side[1] + (r() - .5) * 14;
+      const x = minX - gap + side[0] + (r() - .5) * 14, z = minZ - gap + side[1] + (r() - .5) * 14;
       if (onRoad(x, z, 5)) continue;
       out.push({ x, z, y: -.8 - r() * 1.4, s: 1 + r() * .75, sy: .95 + r() * .9, rot: r() * 6.283 });
     }
@@ -378,7 +379,7 @@ export function buildVegetation(scene, tex, layout, q) {
   const horizon = treeGeometry(treePlans[2], 3), quiet = { shadow: false, receive: false };
   const backdrop = [{ parts: [[horizon.trunk, barkMat, quiet], [horizon.canopy, leafMat, quiet]] }];
   forest.addLevels(backdrop, layout.far.map((p) => ({ ...p, rot: r() * Math.PI * 2 })).filter((p) => !p.hidden));
-  forest.addLevels(backdrop, low ? [] : skyline().filter((p) => !inHospital(p.x, p.z, 4.5)));
+  forest.addLevels(backdrop, low ? [] : skyline().filter((p) => !inBound(p.x, p.z, -4.5)));
 
   // Photographs show clipped balls around the lattice building and loose bushes elsewhere.
   const clippedAt = (p) => p.clipped || Math.hypot(p.x, p.z) < 135;

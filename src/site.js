@@ -1179,6 +1179,7 @@ export const inMedical = (x, z) => Math.hypot(x - MEDICAL.core.x, z - MEDICAL.co
 const mass = (name, floors, ...pts) => ({ name, floors, pts });
 const turret = (name, floors, x, z, r) => ({ name, floors, x, z, r });
 export const HOSPITAL = {
+  grounds: { minX: -206, maxX: 14, minZ: 168, maxZ: 332 },
   floor: 3.4,
   masses: [
     mass('centre', 6, [-113, 225], [-105.5, 183.5], [-60.5, 190], [-66, 232.5]),
@@ -1235,7 +1236,8 @@ export function hospitalRoad(road) {
 const HOSPITAL_SHAPES = [...HOSPITAL.masses.map((m) => m.pts), HOSPITAL.awning].map(closedLine);
 // The hospital and the ground laid round it.
 export function inHospital(x, z, pad = 0) {
-  if (x > 14 + pad || x < -206 - pad || z < 168 - pad || z > 332 + pad) return false;
+  const { minX, maxX, minZ, maxZ } = HOSPITAL.grounds;
+  if (x > maxX + pad || x < minX - pad || z < minZ - pad || z > maxZ + pad) return false;
   const l = HOSPITAL.lawn;
   if (Math.hypot((x - l.x) / (l.rx + l.drive + pad), (z - l.z) / (l.rz + l.drive + pad)) < 1) return true;
   // The open forecourt between the front wings, so that the porch and sign show.
@@ -1262,7 +1264,14 @@ export function contextObb(b) {
   return { x: b.x, z: b.z, hu: b.w / 2, hv: b.d / 2, ux: Math.cos(b.rot), uz: -Math.sin(b.rot) };
 }
 
-export const BOUND = { minX: -240, maxX: 645, minZ: -405, maxZ: 264 };
+// Keep the original sampling area so the hospital extension does not move seeded trees.
+export const PLANTING_BOUND = { minX: -240, maxX: 645, minZ: -405, maxZ: 264 };
+export const BOUND = { ...PLANTING_BOUND, maxZ: HOSPITAL.grounds.maxZ };
+// Only the hospital grounds extend south of the old walking limit.
+export const SOUTH_LIMITS = [
+  { minX: BOUND.minX, maxX: HOSPITAL.grounds.minX, minZ: PLANTING_BOUND.maxZ, maxZ: BOUND.maxZ },
+  { minX: HOSPITAL.grounds.maxX, maxX: BOUND.maxX, minZ: PLANTING_BOUND.maxZ, maxZ: BOUND.maxZ },
+];
 
 export const SPAWN = {
   classroom:{...blockToWorld(41.85,2.63),eye:1.65+LOBBY.floor,look:{...blockToWorld(36,6.8),y:1.73}},
@@ -1542,7 +1551,8 @@ export const SPRINKLERS = [-1, 1].flatMap((side) => Array.from({ length: 17 }, (
   return { ...p, aim: { x: q.x - p.x, z: q.z - p.z } };
 })).filter((p) => !blocked(p.x, p.z, .5));
 
-export const inBound = (x, z, pad = 0) => x > BOUND.minX + pad && x < BOUND.maxX - pad && z > BOUND.minZ + pad && z < BOUND.maxZ - pad;
+const inside = (x, z, pad, b) => x > b.minX + pad && x < b.maxX - pad && z > b.minZ + pad && z < b.maxZ - pad;
+export const inBound = (x, z, pad = 0) => inside(x, z, pad, PLANTING_BOUND) || inside(x, z, pad, HOSPITAL.grounds);
 
 export function planSite(q) {
   const r = rng(77);
@@ -1824,8 +1834,8 @@ export function planSite(q) {
   }
   const groves = Math.round(55 * scale + 26);
   for (let g = 0; g < groves; g++) {
-    const gx = BOUND.minX + 20 + r() * (BOUND.maxX - BOUND.minX - 40);
-    const gz = BOUND.minZ + 20 + r() * (BOUND.maxZ - BOUND.minZ - 40);
+    const gx = PLANTING_BOUND.minX + 20 + r() * (PLANTING_BOUND.maxX - PLANTING_BOUND.minX - 40);
+    const gz = PLANTING_BOUND.minZ + 20 + r() * (PLANTING_BOUND.maxZ - PLANTING_BOUND.minZ - 40);
     const spread = 9 + r() * 16;
     const count = 5 + Math.floor(r() * 14);
     const palmy = r() < 0.25;
@@ -1840,14 +1850,14 @@ export function planSite(q) {
   }
 
   const far = [];
-  const cx = (BOUND.minX + BOUND.maxX) / 2;
-  const cz = (BOUND.minZ + BOUND.maxZ) / 2;
+  const cx = (PLANTING_BOUND.minX + PLANTING_BOUND.maxX) / 2;
+  const cz = (PLANTING_BOUND.minZ + PLANTING_BOUND.maxZ) / 2;
   for (let i = 0; i < Math.round(700 * scale + 150); i++) {
     const a = r() * Math.PI * 2;
     const rad = 360 + r() * 380;
     const x = cx + Math.sin(a) * rad * 1.05;
     const z = cz + Math.cos(a) * rad * 0.95;
-    if (inBound(x, z, -25)) continue;
+    if (inside(x, z, -25, PLANTING_BOUND)) continue;
     far.push({ x, z, s: 1.1 + r() * 0.9 });
   }
 
@@ -1925,7 +1935,8 @@ export function planSite(q) {
   // The walk drops the trunks itself, because the planting test hashes their list.
   for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
   for (const list of [palms, trees, far]) for (const p of list) if (inHospital(p.x, p.z, 4.5)) p.hidden = true;
-  // Its lawn lies past the walk's edge, so low quality plants every second spot.
+  for (const p of far) if (inside(p.x, p.z, -4.5, HOSPITAL.grounds)) p.hidden = true;
+  // Low quality plants every second spot inside the lawn fence.
   const every = q.tier === 'low' ? 2 : 1;
   courtPlants.palms.push(...HOSPITAL_PALMS.filter((_, i) => i % every === 0));
   courtPlants.shrubs.push(...HOSPITAL_SHRUBS.filter((_, i) => i % every === 0));

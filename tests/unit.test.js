@@ -9,7 +9,7 @@ import { arcLattice, footprint } from '../src/geometry.js';
 import { frontColumns } from '../src/drum.js';
 import { BLOCK, headOutline, inHead, RING, SPAWN, blockToWorld, worldToBlock, BANK, inPond, planSite, CONTEXT, contextObb, ROADS, onRoad, onPaved, onParking, inYard, inBound, AHS, GALLERY, blockObb, SEC_SIGN, signPoint, signLocal, SEC_FOUNTAIN, fountainPoint, inOutline } from '../src/site.js';
 import { pickQuality, FrameGovernor } from '../src/quality.js';
-import { BOUND } from '../src/site.js';
+import { BOUND, SOUTH_LIMITS } from '../src/site.js';
 import { LOBBY, interiorAt, COLLEGE_ENTRY, collegeEntryHeight, AVENUE_LENGTH, avenuePoint, PAVED, AVENUE_START } from '../src/site.js';
 import { VIEWS } from '../src/views.js';
 import { buildMiddleCourts, middleCourtHuts } from '../src/court-middle.js';
@@ -558,7 +558,11 @@ test('every road end joins another road or leaves the walk area', () => {
   const deadEnds = new Set([ROADS[5], ROADS[7]]);
   for (const [i, r] of ROADS.entries()) {
     if (deadEnds.has(r)) continue;
-    for (const p of ends(r)) assert.ok(onRoad(p.x, p.z, 0.5, r) || SIDE_ROAD.line.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1) || !inBound(p.x, p.z, 5), `road ${i} ends loose at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+    for (const p of ends(hospitalRoad(r))) {
+      const atDrive = HOSPITAL.drive.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 1);
+      const atSideRoad = SIDE_ROAD.line.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1);
+      assert.ok(onRoad(p.x, p.z, .5, r) || atSideRoad || atDrive || !inBound(p.x, p.z, 5), `road ${i} ends loose at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+    }
   }
 });
 
@@ -4053,7 +4057,7 @@ test('the Noyyal works stay in the yard, stop the walker and leave the hoarding 
 function hospital() {
   const scene = new THREE.Scene(), polygons = [];
   buildHospital(scene, { paint: {}, concrete: {} }, pickQuality({ override: 'low' }), polygons);
-  return { scene, world: { circles: [], boxes: [], obbs: CONTEXT.filter((b) => !b.gone).map(contextObb), arcs: [], polygons } };
+  return { scene, world: { bound: BOUND, circles: [], boxes: SOUTH_LIMITS, obbs: CONTEXT.filter((b) => !b.gone).map(contextObb), arcs: [], polygons } };
 }
 
 test('the drive round the north of the hospital is clear and its walls stop the walker', () => {
@@ -4117,6 +4121,19 @@ test('the medical college porch covers a walkable drop-off on round columns', as
   }
 });
 
+test('walk around the east hospital wing to the porch and back without opening the whole south edge', () => {
+  const { world } = hospital();
+  const path = [[44, 262], [11, 262], [11, 317], [-73, 317], [-73, 292], [-96, 292], [-96, 276]];
+  for (const route of [path, [...path].reverse()]) {
+    const p = { x: route[0][0], z: route[0][1] };
+    for (const [x, z] of route.slice(1)) {
+      move(p, x - p.x, z - p.z, .35, world);
+      assert.ok(inBound(x, z) && Math.hypot(p.x - x, p.z - z) < .05, `stopped at ${p.x}, ${p.z}`);
+    }
+  }
+  assert.ok(move({ x: 44, z: 260 }, 0, 20, .35, world).z < 264);
+});
+
 test('the hospital sign wall bulges over a porch the walker can cross to the hall', () => {
   const { scene, world } = hospital(), [west, middle, east] = HOSPITAL.bay.front;
   assert.ok(middle[1] > (west[1] + east[1]) / 2, 'bulges out');
@@ -4125,6 +4142,7 @@ test('the hospital sign wall bulges over a porch the walker can cross to the hal
   assert.ok(sign.min.y > HOSPITAL.bay.soffit && sign.max.y < HOSPITAL.bay.top, 'sign stays on its wall');
   const under = move({ x: -96, z: 290 }, 0, -30, .35, world);
   assert.ok(under.z > 274 && under.z < 278, `reached ${under.z}`);
-  const { x, z, r } = HOSPITAL.fountain;
-  assert.ok(move({ x, z: z + 9 }, 0, -18, .35, world).z > z + r - .3, 'the fountain holds');
+  const { x, z, rz, drive } = HOSPITAL.lawn;
+  const stop = move({ x, z: z + rz + drive / 2 }, 0, -drive, .35, world);
+  assert.ok(stop.z > z + rz - 1 && stop.z < z + rz, 'the fence stops a walker beside the drive');
 });
