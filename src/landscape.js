@@ -10,6 +10,7 @@ import { buildBenchPath } from './bench-path.js';
 import { buildHostelRoad } from './hostel-road.js';
 import { buildBrickHostel, BRICK_CARS } from './brick-hostel.js';
 import { buildSlopeFoot } from './slope-foot.js';
+import { buildBenchGrove } from './bench-grove.js';
 import { buildSouthHostel } from './south-hostel.js';
 import { buildFrontWalk } from './front-walk.js';
 import { buildNoyyal } from './noyyal.js';
@@ -550,6 +551,7 @@ export function buildLandscape(scene, tex, q) {
   lamps.push(...buildBrickHostel(scene, tex, q, obbs, kerbZones));
   const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
   lamps.push(...buildSlopeFoot(scene, q, obbs));
+  buildBenchGrove(scene, tex, q, obbs);
   buildStarGarden(scene, tex, q, obbs, kerbZones);
   buildLakeRoad(scene, tex, q, obbs, kerbZones);
   buildHospital(scene, tex, q, polygons);

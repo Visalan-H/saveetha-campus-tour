@@ -748,7 +748,9 @@ export const underSlopeTrees = (x, z) => x > 103 && x < 231 && z > lowRoadZ(x) +
 export const SLOPE_TREES = [106, 112.5, 119, 125.5, 132, 147, 154, 160.5, 168, 180, 186, 194, 204, 214, 221, 229]
   .map((x, i) => ({ x, z: lowRoadZ(x) + 6.85 + .2 * Math.sin(i * 2.7), s: 1.2 + .15 * Math.sin(i * 1.9), r: .22, rot: i * 2.3, open: true }));
 // Slat benches behind the two-wheelers, facing the road.
-export const SLOPE_BENCHES = [109.5, 122.5, 129, 144, 157, 171, 183, 192, 217].map((x) => ({ x, z: lowRoadZ(x) + 7.8 }));
+export const SLOPE_BENCHES = [109.5, 122.5, 129, 217].map((x) => ({ x, z: lowRoadZ(x) + 7.8 }));
+// Swept soil under the grove; keep seeded tree positions.
+export const inGroveSoil = (x, z) => x >= 140 && x <= 203 && z >= lowRoadZ(x) + 8.9 && z <= -92;
 
 // The tree-lined two-wheeler parking road on the south bank of the pond. It leaves the college
 // road near the top of the slope, runs west above the water and turns north up the west bank.
@@ -1894,7 +1896,7 @@ export function planSite(q) {
   // Keep seeded slots so clearing the entrance bend leaves other plants unchanged.
   for (const list of [shrubs, grass, flowers]) for (const p of list) {
     const { u, v } = worldToBlock(p.x, p.z);
-    if (onRoadsideWalk(u, v, .35) || onEntranceFeature(u, v, .75) || onRoad(p.x, p.z) || inBenchGarden(u, v) || besideHostelRoad(p.x, p.z)) p.hidden = true;
+    if (onRoadsideWalk(u, v, .35) || onEntranceFeature(u, v, .75) || onRoad(p.x, p.z) || inBenchGarden(u, v) || besideHostelRoad(p.x, p.z) || inGroveSoil(p.x, p.z)) p.hidden = true;
   }
   for (const list of [palms, trees, trunks]) for (const p of list) {
     const { s, w } = hostelRoadLocal(p.x, p.z);
