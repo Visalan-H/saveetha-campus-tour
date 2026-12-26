@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bikeBumpLift, bikeBumpPitch, bikeBumpRoll } from './bicycle.js';
+import { bikeBumpLift, bikeBumpPitch, bikeBumpRoll, carBrakeJerkPitch } from './bicycle.js';
 import { gripArm } from './hands.js';
 import { Parts, fittingsMaterial } from './loft.js';
 import { bikePieces, BIKE_PIVOTS } from './bikes.js';
@@ -129,13 +129,42 @@ function carRig(kind) {
   }));
   add(body, hull);
   body.add(...cabin);
+
+  // Active tail lights: bright red brake lamps and white reverse lamps flush with the rear bumper.
+  const tailZ = kind === 'saloon' ? -1.965 : -1.87;
+  const brakeGroup = new THREE.Group();
+  const reverseGroup = new THREE.Group();
+  const brakeMat = new THREE.MeshBasicMaterial({ color: 0xff1f1f });
+  const brakeGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.42, depthWrite: false });
+  const revMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const lensGeo = new THREE.BoxGeometry(0.24, 0.085, 0.03);
+  const glowGeo = new THREE.PlaneGeometry(0.42, 0.2);
+  const revGeo = new THREE.BoxGeometry(0.11, 0.075, 0.03);
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(lensGeo, brakeMat);
+    lens.position.set(side * 0.62, 0.77, tailZ);
+    const glow = new THREE.Mesh(glowGeo, brakeGlowMat);
+    glow.position.set(side * 0.62, 0.77, tailZ - 0.025);
+    glow.rotation.y = Math.PI;
+    brakeGroup.add(lens, glow);
+    const rev = new THREE.Mesh(revGeo, revMat);
+    rev.position.set(side * 0.44, 0.76, tailZ);
+    reverseGroup.add(rev);
+  }
+  brakeGroup.visible = reverseGroup.visible = false;
+  body.add(brakeGroup, reverseGroup);
+
   return {
     group,
     painted: [hull[0]],
     update(ride) {
       group.rotation.set(ride.tilt + bikeBumpPitch(ride), ride.heading, 0, 'YXZ');
-      // The body leans out of a bend and dips under braking. The wheels do not.
-      body.rotation.set(-THREE.MathUtils.clamp(ride.surge * 0.0055, -0.045, 0.03), 0, -ride.lean, 'YXZ');
+      // The body leans out of a bend, dips harder under braking, and settles with a halt jerk.
+      const diveScale = ride.braking ? 0.0085 : 0.0055;
+      const bodyPitch = -THREE.MathUtils.clamp(ride.surge * diveScale, -0.068, 0.032) + carBrakeJerkPitch(ride);
+      body.rotation.set(bodyPitch, 0, -ride.lean, 'YXZ');
+      brakeGroup.visible = Boolean(ride.braking);
+      reverseGroup.visible = Boolean(ride.reversing);
       for (const { mesh, steers } of wheels) mesh.rotation.set(ride.roll, steers ? THREE.MathUtils.clamp(ride.steer, -0.62, 0.62) : 0, 0);
       drive(ride.steer, ride.speed);
     },

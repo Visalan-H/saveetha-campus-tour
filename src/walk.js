@@ -5,7 +5,7 @@ import { gardenHeight } from './garden-site.js';
 import { moveAndDetect, moveLongAndDetect, resolve, hasOverhead, ceilingHeightAt, cameraClearDistance, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, resolveHit } from './collision.js';
 import { middleCourtHeight } from './court-middle.js';
 import { MOVES } from './moves.js';
-import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, bikeBumpLift, bikeBumpPitch, bikeBumpRoll } from './bicycle.js';
+import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, carBrakeJerkPitch } from './bicycle.js';
 
 const KEYS = {
   KeyW: 'f', ArrowUp: 'f',
@@ -1134,6 +1134,7 @@ export class WalkControls {
     const bikeLift = this.ride ? bikeBumpLift(this.ride) : 0;
     const bikePitch = this.ride ? bikeBumpPitch(this.ride) : 0;
     const bikeRoll = this.ride ? bikeBumpRoll(this.ride) : 0;
+    const brakePitch = this.ride?.spec.cabin ? carBrakeJerkPitch(this.ride) : 0;
     const targetPush = pushedRotor && !this.ride && !this.flight && !this.rolling ? 1 : 0;
     this.turnstilePush = dt > 0
       ? this.turnstilePush + (targetPush - this.turnstilePush) * (1 - Math.exp(-(targetPush ? 14 : 8) * dt))
@@ -1157,7 +1158,7 @@ export class WalkControls {
       this.camera.position.set(seenX + sin * this.camDist, this.camY, seenZ + cos * this.camDist);
       // The picture stands the camera on the ground below it, which may lie under the deck.
       if (deck) this.camera.position.y += groundRise(x, z) - groundRise(this.camera.position.x, this.camera.position.z);
-      this.camera.rotation.set(THREE.MathUtils.clamp(this.pitch - 0.14 + this.rollBlend * 0.04, -1.2, 1.15), this.yaw, 0, 'YXZ');
+      this.camera.rotation.set(THREE.MathUtils.clamp(this.pitch - 0.14 + this.rollBlend * 0.04 + brakePitch * 0.25, -1.2, 1.15), this.yaw, 0, 'YXZ');
     } else {
       this.camY = null;
       const baseEye = spec ? spec.eye.y : this.eye + (SEATED_EYE - this.eye) * this.sitBlend;
@@ -1176,7 +1177,7 @@ export class WalkControls {
       // Forward toe-catch pitches the view down; backward heel-catch tilts it up.
       const stumblePitch = -stumbleDip * this.stumbleDir * (this.stumbleDir < 0 ? 0.075 : 0.065);
       this.camera.position.set(seenX + eyeX, eyeH + currentFeet + sway - stumbleDip * (this.stumbleDir < 0 ? 0.11 : 0.09) - Math.abs(this.bushBend) * 0.04 + bikeLift * 0.85, seenZ + eyeZ);
-      this.camera.rotation.set(THREE.MathUtils.clamp(this.pitch + nod + stumblePitch + Math.abs(this.sprayFlinch) * 0.04 + bikePitch * 0.5, -1.2, 1.25), this.yaw, headRoll, 'YXZ');
+      this.camera.rotation.set(THREE.MathUtils.clamp(this.pitch + nod + stumblePitch + Math.abs(this.sprayFlinch) * 0.04 + bikePitch * 0.5 + brakePitch * 0.45, -1.2, 1.25), this.yaw, headRoll, 'YXZ');
     }
 
     if (this.ride) {

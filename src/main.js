@@ -22,7 +22,7 @@ import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
 import { createWalkerAvatar } from './avatar.js';
 import { createDropWalker } from './drop.js';
-import { createBicycle } from './bicycle.js';
+import { createBicycle, carTelemetry } from './bicycle.js';
 import { createGarage } from './vehicles.js';
 import { createMovingShadow } from './moving-shadow.js';
 import { buildAnimals } from './animals.js';
@@ -1049,6 +1049,26 @@ async function boot() {
     }
   }
 
+  const carHud = $('car-hud'), carGearEl = $('car-gear'), carSpeedEl = $('car-speed'), carRpmEl = $('car-rpm-bar'), carStateEl = $('car-state');
+  let lastHudKey = '';
+  const updateCarHud = () => {
+    const ride = mode === 'walk' && walk.ride?.spec.cabin && walk.thirdPerson ? walk.ride : null;
+    carHud.hidden = !ride;
+    if (!ride) return;
+    const { kmh, gear, rpm } = carTelemetry(ride);
+    const state = ride.braking ? 'BRAKE' : ride.reversing ? 'REV' : '';
+    const key = `${kmh}|${gear}|${state}`;
+    if (key !== lastHudKey) {
+      lastHudKey = key;
+      carGearEl.textContent = gear;
+      carSpeedEl.textContent = String(kmh);
+      carStateEl.textContent = state;
+      carStateEl.dataset.state = ride.reversing ? 'rev' : 'brk';
+    }
+    carRpmEl.style.width = `${Math.round(rpm * 100)}%`;
+    carRpmEl.style.background = rpm > 0.85 ? '#f87171' : rpm > 0.62 ? '#fbbf24' : '#38bdf8';
+  };
+
   function frame() {
     // Compare the same instant even if a download spans hundreds of animation ticks.
     if (COMPARE_FRAME && opened && status.frames >= 4 && document.body.dataset.sharp !== '1') return;
@@ -1088,6 +1108,7 @@ async function boot() {
       }
     }
     sounds.engine(mode === 'walk' ? walk.ride : null);
+    updateCarHud();
     headlight.update(mode === 'walk' ? walk.ride : null, walk.mount?.group);
     castMovingShadow();
     if (mode === 'walk') for (const turn of world.rotors) turn.update(dt, walk.pos);

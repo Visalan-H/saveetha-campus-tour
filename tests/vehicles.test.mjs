@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Color, Scene } from 'three';
-import { newRide, stepRide } from '../src/bicycle.js';
+import { newRide, stepRide, carBrakeJerkPitch, carTelemetry } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
 import { BOUND, bikeSlots, LOT, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
@@ -179,4 +179,38 @@ test('parked vehicle collision boxes start without overlaps', () => {
       assert.ok(!boxesOverlap(a.box, b.box), `${a.spot.label} overlaps ${b.spot.label}`);
     }
   }
+});
+
+test('hard braking a car lights brake lamps, triggers a stopping jerk on halt, and reports speed/gear telemetry', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  car.speed = 10;
+  const cruise = carTelemetry(car);
+  assert.equal(cruise.kmh, 36);
+  assert.equal(cruise.gear, '3');
+  assert.ok(cruise.rpm > 0.2 && cruise.rpm <= 1);
+
+  // Brake hard from 10 m/s to a full stop.
+  let sawBraking = false;
+  let maxJerkPitch = 0;
+  for (let i = 0; i < 120; i++) {
+    stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+    if (car.braking) sawBraking = true;
+    maxJerkPitch = Math.max(maxJerkPitch, Math.abs(carBrakeJerkPitch(car)));
+    if (car.speed <= 0 && car.brakeJerk > 0) {
+      // Step a few frames into the jerk rebound.
+      for (let j = 0; j < 10; j++) {
+        stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+        maxJerkPitch = Math.max(maxJerkPitch, Math.abs(carBrakeJerkPitch(car)));
+      }
+      break;
+    }
+  }
+  assert.equal(sawBraking, true, 'car.braking should activate while braking');
+  assert.ok(maxJerkPitch > 0.02, `hard braking to a halt should trigger a noticeable stopping jerk, got ${maxJerkPitch.toFixed(4)}`);
+
+  // Reversing activates car.reversing and reports gear R.
+  car.speed = 0;
+  for (let i = 0; i < 20; i++) stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(car.reversing, true, 'car.reversing should activate in reverse');
+  assert.equal(carTelemetry(car).gear, 'R');
 });

@@ -292,7 +292,7 @@
   #student-bubble.show { opacity: 1; }
   #student-bubble p { margin: 2px 0 0; font: 13px/1.4 var(--font); }
   #student-bubble p[lang="ta"] { margin: 0; font: 600 17px/1.45 'Nirmala UI', 'Noto Sans Tamil', 'Tamil Sangam MN', var(--font); }
-  body.filming :is(.tour, #map-near, #hint, #ride-keys, #stick, #student-bubble) { visibility: hidden; }
+  body.filming :is(.tour, #map-near, #hint, #ride-keys, #car-hud, #stick, #student-bubble) { visibility: hidden; }
   .menu-find { display: flex; gap: 8px; }
   .menu-find input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #b9c6bf; border-radius: 8px; background: white; color: inherit; font: 16px var(--font); }
   .menu-find button { padding: 0 14px; border: 1px solid #b9c6bf; border-radius: 8px; background: transparent; color: inherit; font: 500 14px var(--font); cursor: pointer; }
@@ -311,7 +311,23 @@
     padding: 12px 14px; border: 1px solid #ffffff36; border-radius: 12px; background: #102022e0;
     color: white; font: 13px/1 var(--font); pointer-events: none;
   }
-  #ride-keys[hidden] { display: none; }
+  #ride-keys[hidden], #car-hud[hidden] { display: none; }
+  #car-hud {
+    position: fixed; z-index: 2; right: max(18px, 2.2vw); bottom: max(18px, env(safe-area-inset-bottom));
+    min-width: 122px; padding: 10px 13px; border: 1px solid #ffffff36; border-radius: 12px;
+    background: #102022e8; color: white; font: 500 12px var(--font); pointer-events: none;
+  }
+  #car-hud .car-top { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
+  #car-gear {
+    display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px;
+    border-radius: 5px; background: #ffffff26; font: 700 12px ui-monospace, monospace;
+  }
+  #car-speed { font: 700 24px/1 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  #car-hud .car-unit { opacity: .72; font-size: 11px; }
+  #car-rpm-track { height: 4px; margin-top: 7px; border-radius: 99px; background: #ffffff26; overflow: hidden; }
+  #car-rpm-bar { height: 100%; width: 15%; border-radius: 99px; background: #38bdf8; transition: width 70ms linear; }
+  #car-state { margin-top: 5px; min-height: 14px; font: 600 11px/1 ui-monospace, monospace; letter-spacing: .04em; text-align: right; color: #f87171; }
+  #car-state[data-state="rev"] { color: #e2e8f0; }
   #ride-keys h2 { margin: 0 0 10px; font: 600 13px/1 var(--font); }
   #ride-keys dl { display: grid; gap: 6px; margin: 0; }
   #ride-keys dl div { display: flex; align-items: center; gap: 10px; }
@@ -615,6 +631,15 @@
       <div><dt><kbd>B</kbd></dt><dd id="ride-off">Get off</dd></div>
     </dl>
   </section>
+  <aside id="car-hud" aria-label="Car speed and gear" hidden>
+    <div class="car-top">
+      <span id="car-gear">N</span>
+      <span id="car-speed">0</span>
+      <span class="car-unit">km/h</span>
+    </div>
+    <div id="car-rpm-track"><div id="car-rpm-bar"></div></div>
+    <div id="car-state"></div>
+  </aside>
   <div id="explorer" popover aria-label="Explore grounds">
     <nav class="views" aria-label="Choose a landmark">
       <button type="button" data-view="both" aria-pressed="false" title="Overview of both (1)">Campus<kbd>1</kbd></button>

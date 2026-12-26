@@ -33,7 +33,31 @@ export const newRide = (heading, spec = BICYCLE) => ({
   spec, heading, speed: 0, surge: 0, stopping: false, tilt: 0, steer: 0, lean: 0, crank: 0, roll: 0, rise: 0, pedalling: false,
   bump: 0, bumpDuration: BIKE_BUMP_DURATION, bumpStrength: 0, bumpDir: 1, bumpSide: 1,
   bumpKind: 'low', bumpCooldown: 0, climbOffset: 0,
+  braking: false, reversing: false, brakeJerk: 0, brakeJerkStrength: 0, brakeSpeed: 0,
 });
+
+// Smooth damped nose-dip and rebound pitch (rad) when a car brakes hard to a sudden halt.
+export function carBrakeJerkPitch(ride) {
+  if (!ride || ride.brakeJerk <= 0) return 0;
+  const u = 1 - ride.brakeJerk / 0.42;
+  return -Math.sin(u * Math.PI * 2) * Math.exp(-u * 3.4) * 0.058 * ride.brakeJerkStrength;
+}
+
+// Speed (km/h), gear label and normalized RPM (0..1) for the third-person car HUD.
+export function carTelemetry(ride) {
+  if (!ride) return { kmh: 0, gear: 'N', rpm: 0.14 };
+  const abs = Math.abs(ride.speed);
+  const kmh = Math.round(abs * 3.6);
+  if (ride.speed < -0.15) return { kmh, gear: 'R', rpm: Math.min(1, 0.22 + (abs / (ride.spec.back || 3.5)) * 0.65) };
+  if (abs < 0.18) return { kmh: 0, gear: 'N', rpm: 0.14 };
+  const gears = ride.spec.motor?.gears ?? [5, 9, 14, 22];
+  let idx = gears.findIndex((g) => abs < g);
+  if (idx < 0) idx = gears.length - 1;
+  const low = idx > 0 ? gears[idx - 1] * 0.78 : 0;
+  const high = gears[idx];
+  const rpm = THREE.MathUtils.clamp(0.18 + ((abs - low) / Math.max(1, high - low)) * 0.78, 0.16, 1);
+  return { kmh, gear: String(idx + 1), rpm };
+}
 
 // Triggers a realistic hit -> slowdown -> rise-and-fall bump when rolling across a kerb.
 // kind: 'low' (road kerb/speed breaker), 'high' (climbing raised pavement), 'drop' (riding off), 'reject' (too slow for high kerb).
@@ -103,6 +127,7 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
   const { spec, speed: before } = ride;
   if (ride.bump > 0) ride.bump = Math.max(0, ride.bump - dt);
   if (ride.bumpCooldown > 0) ride.bumpCooldown = Math.max(0, ride.bumpCooldown - dt);
+  if (ride.brakeJerk > 0) ride.brakeJerk = Math.max(0, ride.brakeJerk - dt);
   if (ride.climbOffset) {
     ride.climbOffset *= Math.exp(-11 * dt);
     if (Math.abs(ride.climbOffset) < 0.002) ride.climbOffset = 0;
@@ -113,6 +138,7 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
     : ride.bump > dur * 0.65 ? 0.35 : 1;
   const top = sprint ? spec.sprint : spec.cruise;
   const slow = (rate) => Math.sign(ride.speed) * Math.max(0, Math.abs(ride.speed) - rate * dt);
+  ride.braking = Boolean((ride.stopping && ride.speed > 0.25) || (throttle < -0.1 && ride.speed > 0.25) || (throttle > 0.1 && ride.speed < -0.25));
   ride.pedalling = !ride.stopping && throttle > 0.1 && ride.speed < top + 0.2;
   if (ride.stopping) ride.speed = slow(spec.brake);
   else if (throttle > 0.1) {
@@ -123,6 +149,16 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
   } else if (throttle < -0.1) {
     ride.speed = ride.speed > 0 ? Math.max(0, ride.speed - spec.brake * dt) : Math.max(-spec.back, ride.speed - spec.push * dt);
   } else ride.speed = slow(spec.coast);
+  ride.reversing = ride.speed < -0.15 || (throttle < -0.1 && ride.speed <= 0.1);
+  if (spec.cabin) {
+    if (ride.braking) ride.brakeSpeed = Math.max(ride.brakeSpeed, Math.abs(before));
+    else if (Math.abs(ride.speed) > 0.6) ride.brakeSpeed = 0;
+    if (before > 0.02 && ride.speed <= 0.02 && ride.brakeSpeed >= 2.2) {
+      ride.brakeJerk = 0.42;
+      ride.brakeJerkStrength = THREE.MathUtils.clamp(ride.brakeSpeed / 11, 0.35, 1);
+      ride.brakeSpeed = 0;
+    }
+  }
   if (dt > 0) ride.surge += ((ride.speed - before) / dt - ride.surge) * (1 - Math.exp(-7 * dt));
   const limit = Math.min(spec.lock, Math.atan((spec.grip * spec.wheelbase) / Math.max(1, ride.speed ** 2)));
   ride.steer += (-steer * limit - ride.steer) * (1 - Math.exp(-spec.turn * dt));
