@@ -538,7 +538,7 @@ export function buildLandscape(scene, tex, q) {
   const kerbZones = [];
   const kerbCount = roadMeshes(scene, tex, kerbZones);
   const carBoxes = parking(scene, tex);
-  const obbs = buildContext(scene, tex);
+  const obbs = buildContext(scene, tex, q);
   const polygons = [];
   addPond(scene,tex,obbs,polygons);
   const lamps = [...entranceLights(scene,obbs), ...campusDetails(scene,obbs,tex,kerbZones)];

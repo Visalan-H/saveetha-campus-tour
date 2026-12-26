@@ -4146,3 +4146,39 @@ test('the hospital sign wall bulges over a porch the walker can cross to the hal
   const stop = move({ x, z: z + rz + drive / 2 }, 0, -drive, .35, world);
   assert.ok(stop.z > z + rz - 1 && stop.z < z + rz, 'the fence stops a walker beside the drive');
 });
+
+test('SCAD rows keep their collision footprints and the middle street open', async () => {
+  const { buildScadRows } = await import('../src/scad-rows.js');
+  const rows = CONTEXT.filter((b) => /^4[ns](\.|$)/.test(b.id));
+  assert.equal(rows.length, 26);
+  assert.ok(rows.every((b) => b.own && !b.gone));
+  const obbs = rows.map(contextObb);
+  const beds = buildScadRows(new THREE.Scene(), { paint: {}, concrete: {} }, pickQuality({ override: 'low' }));
+  const world = { circles: [], boxes: [], obbs: [...obbs, ...beds], arcs: [] };
+  const route = [[-130, -189], [-100, -185], [-70, -181], [-40, -177], [-15, -173]];
+  for (const path of [route, [...route].reverse()]) {
+    const p = { x: path[0][0], z: path[0][1] };
+    for (const [x, z] of path.slice(1)) {
+      move(p, x - p.x, z - p.z, .35, world);
+      assert.ok(Math.hypot(p.x - x, p.z - z) < .1, `street blocked at ${p.x}, ${p.z}`);
+    }
+  }
+  for (const b of rows.filter((entry) => !entry.id.includes('.'))) {
+    const o = contextObb(b), p = { x: o.x - o.uz * (o.hv + 3), z: o.z + o.ux * (o.hv + 3) };
+    move(p, o.uz * 5, -o.ux * 5, .35, world);
+    assert.ok(Math.hypot(p.x - o.x, p.z - o.z) > o.hv, 'wall stops the walker');
+  }
+  for (const tier of ['low', 'high']) {
+    const scene = new THREE.Scene(), at = new THREE.Matrix4();
+    buildScadRows(scene, { paint: {}, concrete: {} }, pickQuality({ override: tier }));
+    const triangles = scene.children.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1), 0);
+    assert.ok(scene.children.length <= 14 && triangles < (tier === 'low' ? 25000 : 80000), `${tier}: ${triangles}`);
+    // Nothing solid stands where a walker can pass. The fold between two bays closes at the wall.
+    const near = (x, z, y) => assert.ok(y > 3 || world.obbs.some((o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) <= o.hu + .6 && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) <= o.hv + .6), `${tier}: open to walkers at ${x}, ${y}, ${z}`);
+    for (const m of scene.children.filter((entry) => entry.name.startsWith('scad-rows-'))) {
+      const pos = m.geometry.attributes.position;
+      if (m.isInstancedMesh) for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, at); near(at.elements[12], at.elements[14], at.elements[13]); }
+      else for (let i = 0; i < pos.count; i++) near(pos.getX(i), pos.getZ(i), pos.getY(i));
+    }
+  }
+});
