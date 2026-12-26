@@ -4070,3 +4070,15 @@ test('the medical college porch covers a walkable drop-off on round columns', as
     if (x > porch.x0 + 2 && x < porch.x1 - 4 && z > porch.z0 + 3 && z < porch.z1 - 3) assert.ok(y < .15 || y > porch.under, `${x},${y},${z} in the drop-off`);
   }
 });
+
+test('the hospital sign wall bulges over a porch the walker can cross to the hall', () => {
+  const { scene, world } = hospital(), [west, middle, east] = HOSPITAL.bay.front;
+  assert.ok(middle[1] > (west[1] + east[1]) / 2, 'bulges out');
+  assert.ok(HOSPITAL.masses.filter((m) => /^s\d/.test(m.name)).every((m) => m.floors === 5), 'five storeys in front');
+  const sign = new THREE.Box3().setFromObject(scene.getObjectByName('hospital-sign'));
+  assert.ok(sign.min.y > HOSPITAL.bay.soffit && sign.max.y < HOSPITAL.bay.top, 'sign stays on its wall');
+  const under = move({ x: -96, z: 290 }, 0, -30, .35, world);
+  assert.ok(under.z > 274 && under.z < 278, `reached ${under.z}`);
+  const { x, z, r } = HOSPITAL.fountain;
+  assert.ok(move({ x, z: z + 9 }, 0, -18, .35, world).z > z + r - .3, 'the fountain holds');
+});
