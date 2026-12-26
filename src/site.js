@@ -748,7 +748,13 @@ export const underSlopeTrees = (x, z) => x > 103 && x < 231 && z > lowRoadZ(x) +
 export const SLOPE_TREES = [106, 112.5, 119, 125.5, 132, 147, 154, 160.5, 168, 180, 186, 194, 204, 214, 221, 229]
   .map((x, i) => ({ x, z: lowRoadZ(x) + 6.85 + .2 * Math.sin(i * 2.7), s: 1.2 + .15 * Math.sin(i * 1.9), r: .22, rot: i * 2.3, open: true }));
 // Slat benches behind the two-wheelers, facing the road.
-export const SLOPE_BENCHES = [109.5, 122.5, 129, 144, 157, 171, 183, 192, 217].map((x) => ({ x, z: lowRoadZ(x) + 7.8 }));
+export const SLOPE_BENCHES = [109.5, 122.5, 129, 217].map((x) => ({ x, z: lowRoadZ(x) + 7.8 }));
+// Swept soil under the grove, and the plot of the house beside it. Seeded trees keep their places.
+export const GROVE_SOIL = [129.6, 203];
+export const inGroveSoil = (x, z) => x >= 113.2 && x <= 203 && z >= lowRoadZ(x) + 8.9 && z <= (x < GROVE_SOIL[0] ? -86.4 : -92);
+// Young trees with thin trunks between the older ones.
+export const GROVE_TREES = [[143.4, -94.8], [154.6, -103.6], [158.4, -99.6], [163.6, -102.4], [170.4, -98], [176.8, -102.2], [184.6, -97.2], [191.4, -102.6]]
+  .map(([x, z], i) => ({ x, z, s: .62 + .1 * Math.sin(i * 2.3), r: .12, rot: i * 1.7, open: true }));
 
 // The tree-lined two-wheeler parking road on the south bank of the pond. It leaves the college
 // road near the top of the slope, runs west above the water and turns north up the west bank.
@@ -985,10 +991,10 @@ function scadRow(id, a, b, bays) {
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
   const rot = Math.atan2(-uz, ux);
-  const row = [turned(id, (a.x + b.x) / 2, (a.z + b.z) / 2, len, 10, 19, rot, 'scad')];
+  const row = [turned(id, (a.x + b.x) / 2, (a.z + b.z) / 2, len, 10, 19, rot, 'scad', { own: true })];
   for (let i = 0; i < bays; i++) {
     const t = ((i + 0.5) / bays) * len;
-    row.push(turned(`${id}.${i + 1}`, a.x + ux * t - uz * 12, a.z + uz * t + ux * 12, 11.5, 11.5, 14.5 - (i % 2) * 3.4, rot + Math.PI / 4, 'scad', { terrace: true }));
+    row.push(turned(`${id}.${i + 1}`, a.x + ux * t - uz * 12, a.z + uz * t + ux * 12, 11.5, 11.5, 14.5 - (i % 2) * 3.4, rot + Math.PI / 4, 'scad', { own: true }));
   }
   return row;
 }
@@ -1058,7 +1064,7 @@ export const CONTEXT = [
   rect('5f', 136, 160, -163, -144, 18, 'white'),
   rect('5g', 163, 221, -201, -188, 24, 'cream'),
   rect('5h', 189, 221, -188, -172, 20, 'grey'),
-  rect('5i', 161, 221, -170, -147, 24, 'concrete'),
+  rect('5i', 161, 221, -170, -147, 24, 'concrete', { own: true }),
   rect('5j', 221, 239, -192, -166, 26, 'pink'),
   rect('5k', 92, 158, -149, -129, 13.6, 'grey', { own: true }),
   // 6. Light-blue roofed hall on the north-east bank of the pond.
@@ -1263,6 +1269,20 @@ export const HOSPITAL_SHRUBS = Array.from({ length: 48 }, (_, i) => {
 export function contextObb(b) {
   return { x: b.x, z: b.z, hu: b.w / 2, hv: b.d / 2, ux: Math.cos(b.rot), uz: -Math.sin(b.rot) };
 }
+
+// The two rows of the architecture school in their own frames, `s` along a row and `t`
+// across it towards the front. `reach` is half the diagonal of a turned bay.
+export const SCAD_ROWS = ['4n', '4s'].map((id) => {
+  const spine = CONTEXT.find((b) => b.id === id), bay = CONTEXT.find((b) => b.id === `${id}.1`), { ux, uz } = contextObb(spine);
+  return { spine, half: spine.w / 2, step: spine.w / 12, reach: bay.w / Math.SQRT2, place: (s, t) => [spine.x + ux * s - uz * t, spine.z + uz * s + ux * t] };
+});
+// Pavers fill the street between the rows and the strip in front of the south row. The far
+// edges are estimates from the 2022 drone photo.
+export const SCAD_PAVING = SCAD_ROWS.map(({ half, place }, i) => {
+  const far = [35.5, 24.5][i];
+  return closedLine([[-half - 3, 4], [half + 9, 4], [half + 9, far], [-half - 3, far]].map((p) => place(...p)));
+});
+export const onScadPaving = (x, z, pad = 0) => SCAD_PAVING.some((line) => depthIn(line, x, z) > -pad);
 
 // Keep the original sampling area so the hospital extension does not move seeded trees.
 export const PLANTING_BOUND = { minX: -240, maxX: 645, minZ: -405, maxZ: 264 };
@@ -1894,7 +1914,7 @@ export function planSite(q) {
   // Keep seeded slots so clearing the entrance bend leaves other plants unchanged.
   for (const list of [shrubs, grass, flowers]) for (const p of list) {
     const { u, v } = worldToBlock(p.x, p.z);
-    if (onRoadsideWalk(u, v, .35) || onEntranceFeature(u, v, .75) || onRoad(p.x, p.z) || inBenchGarden(u, v) || besideHostelRoad(p.x, p.z)) p.hidden = true;
+    if (onRoadsideWalk(u, v, .35) || onEntranceFeature(u, v, .75) || onRoad(p.x, p.z) || inBenchGarden(u, v) || besideHostelRoad(p.x, p.z) || inGroveSoil(p.x, p.z)) p.hidden = true;
   }
   for (const list of [palms, trees, trunks]) for (const p of list) {
     const { s, w } = hostelRoadLocal(p.x, p.z);
@@ -1902,7 +1922,7 @@ export function planSite(q) {
     if (besideHostelRoad(p.x, p.z, .8) || (s > 40 && s < 82 && w > 0 && w < 20)) p.hidden = true;
   }
   // Use explicit rotations so the yard does not shift plants elsewhere.
-  courtPlants.trees.push(...GARDEN_TREES, ...VERGE_TREES, ...BED_TREES, ...SHADE_TREES, ...SLOPE_TREES);
+  courtPlants.trees.push(...GARDEN_TREES, ...VERGE_TREES, ...BED_TREES, ...SHADE_TREES, ...SLOPE_TREES, ...GROVE_TREES);
   courtPlants.trunks.push(...GARDEN_TREES, ...VERGE_TREES, ...ROW_PALMS, ...BED_PALMS, ...BED_TREES, ...SHADE_TREES);
   // The entrance island is planted by hand. The pots on the steps stay.
   const byDoors = (p) => {
@@ -1931,6 +1951,7 @@ export function planSite(q) {
   courtPlants.shrubs.push(...WALL_BUSHES);
   for (const list of [palms, trees, shrubs, grass, flowers, trunks]) for (const p of list) if (inNoyyalCourt(p.x, p.z, .6)) p.hidden = true;
   for (const list of [palms, trees, shrubs, grass, flowers]) for (const p of list) if (onNoyyalWay(p.x, p.z, .6)) p.hidden = true;
+  for (const list of [shrubs, grass, flowers]) for (const p of list) if (onScadPaving(p.x, p.z, .4)) p.hidden = true;
   // Crowns reach well past their trunks, so trees and palms stand further off.
   // The walk drops the trunks itself, because the planting test hashes their list.
   for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
