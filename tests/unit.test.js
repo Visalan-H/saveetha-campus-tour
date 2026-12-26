@@ -4155,3 +4155,28 @@ test('grove benches and the house clear the road', async () => {
   }
   for (const b of GROVE_BENCHES) assert.ok(!onRoad(b.x, b.z, .5));
 });
+
+
+test('grove aisles and house gate remain walkable while walls stop the walker', async () => {
+  const { buildBenchGrove, GROVE_BENCHES } = await import('../src/bench-grove.js');
+  const old = globalThis.document;
+  const context = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}), set: (o, k, v) => { o[k] = v; return true; } });
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  try {
+    const obbs = [], scene = new THREE.Scene();
+    buildBenchGrove(scene, { concrete: {} }, pickQuality({ override: 'low' }), obbs);
+    const world = { circles: [], boxes: [], obbs, arcs: [], kerbs: [] };
+    const aisle = { x: 161, z: -99.5 };
+    move(aisle, 20, 0, .3, world);
+    assert.ok(aisle.x > 180.9, 'the aisle between the rows stays open');
+    const gate = { x: 133, z: -99.2 };
+    move(gate, -5, 0, .3, world);
+    assert.ok(gate.x < 128.5, 'the open gate allows entry');
+    move(gate, -6, 0, .3, world);
+    assert.ok(gate.x > 126, 'the house wall stops the walker');
+    const fence = { x: 132, z: -101.7 };
+    move(fence, -5, 0, .3, world);
+    assert.ok(fence.x > 129.2, 'the fence stops the walker');
+    assert.equal(obbs.filter((o) => o.seat).length, GROVE_BENCHES.length);
+  } finally { globalThis.document = old; }
+});
