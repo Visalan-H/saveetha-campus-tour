@@ -1933,6 +1933,11 @@ export function planSite(q) {
   for (const list of [palms, trees, shrubs, grass, flowers]) for (const p of list) if (onNoyyalWay(p.x, p.z, .6)) p.hidden = true;
   // Crowns reach well past their trunks, so trees and palms stand further off.
   // The walk drops the trunks itself, because the planting test hashes their list.
+  for (const list of [shrubs, grass, flowers]) for (const p of list) {
+    const along = (p.x + 69) * .989 + (p.z + 179.8) * .146;
+    const across = -(p.x + 69) * .146 + (p.z + 179.8) * .989;
+    if (Math.abs(along) < 82 && Math.abs(across) < 15.5) p.hidden = true;
+  }
   for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
   for (const list of [palms, trees, far]) for (const p of list) if (inHospital(p.x, p.z, 4.5)) p.hidden = true;
   for (const p of far) if (inside(p.x, p.z, -4.5, HOSPITAL.grounds)) p.hidden = true;
