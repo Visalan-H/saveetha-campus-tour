@@ -1,6 +1,6 @@
 import { addBusParking } from './buses.js';
 import { AVENUE_W, FOOTPATH, FORK_END, GATE, AVENUE_START, LOT, PAVED, SEC_COURT, SIDE_WALL, lotPoint, southRoadPoint, treeBeds, divider, SLOPE_BENCHES } from './site.js';
-import {buildForecourt} from './route-landmarks.js';
+import { buildBunk } from './bunk.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concreteMaterial, mesh, glowAtNight } from './materials.js';
@@ -55,7 +55,7 @@ function footpath(scene, tex, piece, obbs) {
 }
 
 // Shared batches keep the park furniture and bus rows at a few draw calls.
-export function campusDetails(scene, obbs, tex, kerbs = []) {
+export function campusDetails(scene, obbs, tex, kerbs = [], q) {
   const blocks=[],round=[];
   const piece=(x,y,z,w,h,d,color,angle=0,tilt=0)=>{
     const matrix=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(tilt,angle,0,'YXZ'));
@@ -274,48 +274,7 @@ export function campusDetails(scene, obbs, tex, kerbs = []) {
     cylinder(141.4,4.55,z,.38,.14,'#f7ecce');
     cylinder(141.4,4.68,z,.43,.13,steel);
   }
-  // Historical views show a paved open forecourt, red canopy and a
-  // separate terracotta hipped-roof booth. Operation and brand are unknown.
-  const yard=buildForecourt({x:86,z:-112,width:32,depth:31,kerb:false,drain:false,
-    canopy:null,islands:null,kiosk:null,surface:'concrete',weathering:.5});
-  scene.add(yard.group);
-  // Fence on the back and west edges; leave the road-facing side open.
-  for(let z=-111;z<=-82;z+=3) cylinder(70,1.05,z,.055,2.1,'#d7dfd7');
-  for(let x=70;x<=100;x+=3) cylinder(x,1.05,-111.5,.055,2.1,'#d7dfd7');
-  for(const y of [.3,1.85]) {
-    piece(70,y,-96.7,.04,.04,29.5,'#4e8273');
-    piece(85,y,-111.5,30,.04,.04,'#4e8273');
-  }
-  collision(70,-96.7,.16,29.5);
-  collision(85,-111.5,30,.16);
-  // Booth with white corner trim, dark windows and a hipped roof.
-  piece(74,1.4,-91,4,2.8,4,'#cb694c');
-  for(const dx of [-1.92,1.92]) for(const dz of [-1.92,1.92])
-    piece(74+dx,1.4,-91+dz,.2,2.8,.2,'#eee8d8');
-  for(const dz of [-2.01,2.01]) {
-    piece(74,1.65,-91+dz,1.65,1.15,.06,'#ece9de');
-    piece(74,1.65,-91+dz*1.01,1.42,.92,.07,'#30494b');
-    piece(74,1.65,-91+dz*1.025,.07,.95,.04,'#ece9de');
-  }
-  piece(76.02,1.1,-91,.06,2.1,1.05,'#514b40');
-  const hip = new THREE.ConeGeometry(3.35,1.05,4,1).rotateY(Math.PI/4).translate(74,3.36,-91);
-  scene.add(mesh(hip,new THREE.MeshStandardMaterial({color:'#ba4b36',roughness:.85}),{name:'bunk-booth-roof'}));
-  piece(74,2.86,-91,4.55,.18,4.55,'#eee5d7');
-  collision(74,-91,4.3,4.3);
-  // Flat red canopy on slender posts with one blue and white dispenser.
-  piece(85,4.1,-96,10,.32,6,'#c74331');
-  piece(85,3.91,-96,9.9,.08,5.9,'#eee8dc');
-  for(const dx of [-4.35,4.35]) for(const dz of [-2.35,2.35]) {
-    cylinder(85+dx,1.97,-96+dz,.095,3.94,'#364f4b');
-    collision(85+dx,-96+dz,.25,.25);
-  }
-  piece(85,.18,-96,2.2,.32,3.8,'#b7b2a5');
-  piece(85,1.19,-96,1.05,2.05,.72,'#eee9dc');
-  piece(85,1.75,-95.62,1.07,.78,.06,'#245994');
-  piece(85,1.78,-95.58,.68,.38,.03,'#c4d8df');
-  piece(85.58,1.02,-95.95,.08,1.35,.08,'#242c2b');
-  piece(85.6,.48,-95.95,.08,.08,.5,'#242c2b');
-  collision(85,-96,2.2,3.8);
+  buildBunk(scene, obbs, q);
   addBusParking(scene, obbs);
   // Low bus-stand divider (0.95 m) is jump-overable and sittable on top (both sides).
   obbs.push({ ...divider, maxY: divider.height, seat: { canTurn: true } });

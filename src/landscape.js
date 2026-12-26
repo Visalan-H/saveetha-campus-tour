@@ -264,7 +264,8 @@ function roadMeshes(scene, tex, kerbZones) {
     if (inEntranceBed(l.u, l.v, .5)) return; // The island has its own closed kerb.
     if (x>70 && x<82 && Math.abs(z+112)<1) return;
     if (near(x, z) || onRoad(x, z, -0.3, road) || onPaved(x, z, 0.4) || inBusLot(x, z, .5) || walkKerb(x, z) || onRoadsideApproach(x, z) || onParkingEdge(x, z) || besideHostelRoad(x, z) || inNoyyalCourt(x, z, .3) || onNoyyalWay(x, z, .3) || onStar(x, z, .4) || onLakeRoad(x, z, .3) || onFrontStrip(x, z) || inHospital(x, z) || atTowerDoor(x, z)) return;
-    kerbs.push({ x, z, rot, c: i % 2 ? (road.campus || road===ROADS[3] ? '#f8bf30' : '#efede6') : '#1c1d1e' });
+    const yardKerb = x >= 66 && x <= 112 && z >= -120 && z <= -75;
+    kerbs.push({ x, z, rot, c: i % 2 ? (yardKerb || road.campus || road===ROADS[3] ? '#f8bf30' : '#efede6') : '#1c1d1e' });
   };
   for (const road of ROADS.map(hospitalRoad)) {
     if (road === FRONT_ROAD) continue;
@@ -541,7 +542,7 @@ export function buildLandscape(scene, tex, q) {
   const obbs = buildContext(scene, tex);
   const polygons = [];
   addPond(scene,tex,obbs,polygons);
-  const lamps = [...entranceLights(scene,obbs), ...campusDetails(scene,obbs,tex,kerbZones)];
+  const lamps = [...entranceLights(scene,obbs), ...campusDetails(scene,obbs,tex,kerbZones,q)];
   buildBenchPath(scene,obbs,kerbZones);
   buildHostelRoad(scene, tex, q, obbs, kerbZones);
   buildSouthHostel(scene, tex, q);
