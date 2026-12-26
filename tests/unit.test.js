@@ -4206,7 +4206,8 @@ test('the grey tower replaces its context block and its court bay stops a walker
 });
 
 test('grove benches and the house clear the road', async () => {
-  const { GROVE_BENCHES, GROVE_HOUSE } = await import('../src/bench-grove.js');
+  const { GROVE_BENCHES } = await import('../src/bench-grove.js');
+  const { GROVE_HOUSE } = await import('../src/paalaru-house.js');
   assert.ok(GROVE_BENCHES.length >= 14);
   for (let x = GROVE_HOUSE.x0; x <= GROVE_HOUSE.x1; x += 1) {
     for (let z = GROVE_HOUSE.z0; z <= GROVE_HOUSE.z1; z += 1) assert.ok(!onRoad(x, z, .2));
@@ -4221,7 +4222,7 @@ test('grove aisles and house gate remain walkable while walls stop the walker', 
   globalThis.document = { createElement: () => ({ getContext: () => context }) };
   try {
     const obbs = [], scene = new THREE.Scene();
-    buildBenchGrove(scene, { concrete: {} }, pickQuality({ override: 'low' }), obbs);
+    buildBenchGrove(scene, { concrete: {}, paint: {} }, pickQuality({ override: 'low' }), obbs);
     const world = { circles: [], boxes: [], obbs, arcs: [], kerbs: [] };
     const aisle = { x: 137.8, z: -107 };
     move(aisle, 0, 13, .3, world);
@@ -4229,7 +4230,7 @@ test('grove aisles and house gate remain walkable while walls stop the walker', 
     const between = { x: 137.8, z: -102.55 };
     move(between, -6.8, 0, .3, world);
     assert.ok(between.x < 131.1, 'a walker passes between two rows');
-    const gate = { x: 121.9, z: -88 };
+    const gate = { x: 122.2, z: -88 };
     move(gate, 0, -4, .3, world);
     assert.ok(gate.z < -91.9, 'the open gate allows entry');
     move(gate, 0, -8, .3, world);

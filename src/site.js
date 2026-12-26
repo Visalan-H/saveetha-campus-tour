@@ -751,7 +751,7 @@ export const SLOPE_TREES = [106, 112.5, 119, 125.5, 132, 147, 154, 160.5, 168, 1
 export const SLOPE_BENCHES = [109.5, 122.5, 129, 217].map((x) => ({ x, z: lowRoadZ(x) + 7.8 }));
 // Swept soil under the grove, and the plot of the house beside it. Seeded trees keep their places.
 export const GROVE_SOIL = [129.6, 203];
-export const inGroveSoil = (x, z) => x >= 116.5 && x <= 203 && z >= lowRoadZ(x) + 8.9 && z <= (x < GROVE_SOIL[0] ? -86.4 : -92);
+export const inGroveSoil = (x, z) => x >= 113.2 && x <= 203 && z >= lowRoadZ(x) + 8.9 && z <= (x < GROVE_SOIL[0] ? -86.4 : -92);
 // Young trees with thin trunks between the older ones.
 export const GROVE_TREES = [[143.4, -94.8], [154.6, -103.6], [158.4, -99.6], [163.6, -102.4], [170.4, -98], [176.8, -102.2], [184.6, -97.2], [191.4, -102.6]]
   .map(([x, z], i) => ({ x, z, s: .62 + .1 * Math.sin(i * 2.3), r: .12, rot: i * 1.7, open: true }));

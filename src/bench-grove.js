@@ -1,21 +1,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concreteMaterial, mesh } from './materials.js';
-import { gritAndLeaves, GRIT_TILE } from './roadside-textures.js';
-import { scatter } from './slope-foot.js';
+import { paintedPlank, sandySoil, SAND_TILE } from './roadside-textures.js';
+import { scatter, tinted } from './slope-foot.js';
 import { GROVE_SOIL, GROVE_TREES, lowRoadZ } from './site.js';
 import { rng } from './rng.js';
 import { carMeshes } from './cars.js';
+import { HOUSE_YARD, buildPaalaruHouse } from './paalaru-house.js';
 
 // The layout follows a May 2026 walk. The house stands west of the grove with its porch to
 // the south. Benches fill the ground beside its east wall in close rows that face a small
 // shelter, and older ones stand along the road. Exact positions are estimates.
-export const GROVE_HOUSE = { x0: 118.2, x1: 128.2, z0: -105, z1: -93, height: 10.2 };
 const SHELTER = { x: 134, z: -94.6 };
 const ROWS = [[132.9, 134.9], [132.2, 134.2], [132, 133.9, 135.8], [132.2, 134.1, 136], [131.9, 133.8, 135.7], [132.1, 134, 135.9]];
 export const GROVE_BENCHES = [
   ...[134.6, 144, 157, 171, 183, 192].map((x) => ({ x, z: lowRoadZ(x) + 7.8, yaw: Math.PI, color: '#744238' })),
-  ...ROWS.flatMap((row, k) => row.map((x, i) => ({ x, z: -98 - k * 1.3 + .1 * Math.sin(i * 4 + k * 2.3), yaw: .07 * Math.sin(i * 2.7 + k * 1.9), color: '#a63a2f' }))),
+  ...ROWS.flatMap((row, k) => row.map((x, i) => ({ x, z: -98 - k * 1.3 + .1 * Math.sin(i * 4 + k * 2.3), yaw: .07 * Math.sin(i * 2.7 + k * 1.9), color: '#97423a' }))),
 ];
 const GROVE_CARS = [{ x: 145.6, z: -102.4, yaw: .3, color: '#e4e5e3' }, { x: 151, z: -101.6, yaw: .2, color: '#1f2326' }];
 
@@ -24,39 +24,92 @@ function addBatch(scene, name, parts, material) {
   const geometry = mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g));
   scene.add(mesh(geometry, material, { name }));
 }
-function ground(scene, q) {
-  const [x0, x1] = GROVE_SOIL, points = [[x0, lowRoadZ(x0) + 8.76], [x1, lowRoadZ(x1) + 8.76], [x1, -92], [x0, -92]];
-  const geo = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .075, 0);
+
+function ground(scene, tex, q) {
+  const { x0: left, x1: right, z0: north, z1: south } = HOUSE_YARD, [x0, x1] = GROVE_SOIL, shape = (points) => new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const grove = shape([[right, lowRoadZ(x0) + 8.76], [x1, lowRoadZ(x1) + 8.76], [x1, -92], [right, -92]]), yard = shape([[left, north], [right, north], [right, south + 2], [left, south + 2]]);
+  const geo = new THREE.ShapeGeometry([grove, yard]).rotateX(-Math.PI / 2).translate(0, .075, 0);
   const p = geo.attributes.position, uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / GRIT_TILE, p.getZ(i) / GRIT_TILE);
-  const mat = new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: '#ffffff', emissive: '#55504c', emissiveIntensity: .38, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-  scene.add(mesh(geo, mat, { name: 'grove-soil', cast: false }));
-  const random = rng(1581), count = q.tier === 'low' ? 240 : 700;
-  scatter(scene, 'grove-leaves', new THREE.PlaneGeometry(.12, .055).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide }), count, () => {
-    const x = 130 + random() * 72, z0 = lowRoadZ(x) + 9.05;
-    return { x, z: z0 + random() * (-92.2 - z0), y: .09, scale: .5 + random(), color: ['#78644a', '#957d5c', '#625341'][Math.floor(random() * 3)] };
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / SAND_TILE, p.getZ(i) / SAND_TILE);
+  const map = sandySoil();
+  scene.add(mesh(geo, new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: .6, color: new THREE.Color(1.32, 1.29, 1.25), roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), { name: 'grove-soil', cast: false }));
+  // Dry leaves curl along the middle. They gather at the wall and round the tree feet, and a
+  // few scraps of paper lie among them.
+  const leaf = new THREE.BufferGeometry();
+  leaf.setAttribute('position', new THREE.Float32BufferAttribute([-.08, .012, 0, 0, 0, .032, .08, .02, 0, -.08, .012, 0, .08, .02, 0, 0, .004, -.032], 3));
+  leaf.computeVertexNormals();
+  const random = rng(1581), tones = ['#8a6a48', '#a5835a', '#6f5138', '#b89a5c', '#7a5a45', '#94754f'], feet = [[130, -96], [132.6, -105.4], [141, -105], [136.7, -106.4], [148, -96], [156, -96], ...GROVE_TREES.map((t) => [t.x, t.z])];
+  scatter(scene, 'grove-leaves', leaf, new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), q.tier === 'low' ? 420 : 1900, (i) => {
+    let x, z;
+    if (i % 5 === 0) [x, z] = [HOUSE_YARD.x1 + .2 + random() ** 2 * 1.2, -106 + random() * 14];
+    else if (i % 5 === 1) {
+      const [fx, fz] = feet[Math.floor(random() * feet.length)], a = random() * 6.283, d = .35 + random() * 1.1;
+      [x, z] = [fx + Math.cos(a) * d, Math.max(-105.8, fz + Math.sin(a) * d)];
+    } else {
+      // Most lie among the benches, as the walk shows.
+      x = random() < .6 ? 130 + random() * 22 : 152 + random() * 50;
+      z = lowRoadZ(x) + 9.1 + random() * 13.6;
+    }
+    return { x, z, y: .083, scale: .7 + random() * .9, tilt: (random() - .5) * .3, color: i % 41 === 0 ? '#dedcd4' : tones[Math.floor(random() * tones.length)] };
   });
+  // A low kerb and a white water pipe part the soil from the strip along the road.
+  const edge = [];
+  for (let x = x0; x < x1; x += 4.2) {
+    const length = Math.min(4.2, x1 - x), mid = x + length / 2, z = lowRoadZ(mid) + 8.72;
+    edge.push(tinted(new THREE.BoxGeometry(length - .02, .15, .16).toNonIndexed().translate(mid, .075, z), () => '#918c82'));
+    edge.push(tinted(new THREE.CylinderGeometry(.045, .045, length, 8).toNonIndexed().rotateZ(Math.PI / 2).translate(mid, .12, z + .16), () => '#dddbd3'));
+  }
+  const stone = concreteMaterial(tex, '#ffffff');
+  stone.vertexColors = true;
+  scene.add(mesh(mergeGeometries(edge), stone, { name: 'grove-kerb', cast: false }));
 }
 
-function benches(scene, tex, obbs) {
-  const slats = [], frames = [];
-  for (let i = 0; i < 3; i++) {
-    slats.push(box(1.5, .055, .15, 0, .47, -.16 + i * .17));
-    slats.push(box(1.5, .14, .055, 0, .68 + i * .16, -.27));
+// A plank with eased edges, its length along x and its broad side up.
+function plank(length, width, thick, bevel) {
+  const w = width / 2 - bevel, h = thick / 2 - bevel, outline = new THREE.Shape([[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(outline, { depth: length - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1 }).translate(0, 0, bevel - length / 2).rotateY(Math.PI / 2);
+  // The brush lines of the paint run along the plank.
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), (p.getY(i) + p.getZ(i)) * 2);
+  return g;
+}
+
+// Cast concrete ends with a round head, a swept arm and an arched foot carry three planks
+// for the seat and three for the back, each fixed by a sunken bolt.
+function benches(scene, tex, q, obbs) {
+  const detail = q.tier !== 'low', bevel = detail ? .012 : 0, slats = [], frames = [];
+  const paint = (g) => tinted(g.index ? g.toNonIndexed() : g, () => '#ffffff'), bolt = (g) => tinted(g.toNonIndexed(), () => '#3a2320');
+  for (const z of [-.085, .095, .275]) {
+    slats.push(paint(plank(1.5, .165, .05, bevel).translate(0, .455, z)));
+    if (detail) for (const x of [-.52, .52]) slats.push(bolt(new THREE.CylinderGeometry(.011, .011, .004, 6).translate(x, .4815, z)));
   }
-  // Cut-out arch and rounded back posts on the two cast concrete ends.
-  const outline = new THREE.Shape();
-  outline.moveTo(-.34, 0); outline.lineTo(-.34, .4); outline.lineTo(-.3, 1.03);
-  outline.quadraticCurveTo(-.22, 1.16, -.14, 1.03); outline.lineTo(-.14, .52);
-  outline.quadraticCurveTo(-.08, .42, .27, .42); outline.lineTo(.31, 0);
-  outline.lineTo(.16, 0); outline.quadraticCurveTo(0, .23, -.16, 0); outline.closePath();
-  for (const x of [-.58, .58]) frames.push(new THREE.ExtrudeGeometry(outline, { depth: .12, bevelEnabled: false, curveSegments: 6 }).rotateY(Math.PI / 2).translate(x - .06, 0, 0));
-  const shape = (parts) => mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g));
-  const a = new THREE.InstancedMesh(shape(slats), new THREE.MeshStandardMaterial({ roughness: .62 }), GROVE_BENCHES.length);
-  const b = new THREE.InstancedMesh(shape(frames), concreteMaterial(tex, '#aaa59e', { roughness: .95 }), GROVE_BENCHES.length);
+  for (const y of [.67, .805, .94]) {
+    const z = -.185 - .19 * (y - .6), tilt = Math.PI / 2 - .19;
+    slats.push(paint(plank(1.5, .115, .045, bevel).rotateX(tilt).translate(0, y, z)));
+    if (detail) for (const x of [-.52, .52]) slats.push(bolt(new THREE.CylinderGeometry(.011, .011, .004, 6).rotateX(tilt).translate(x, y, z + .024)));
+  }
+  const side = new THREE.Shape();
+  side.moveTo(-.33, 0);
+  side.lineTo(-.31, .3);
+  side.lineTo(-.385, .97);
+  side.absarc(-.305, 1.01, .085, Math.PI, 0, true);
+  side.lineTo(-.235, .92);
+  side.lineTo(-.19, .66);
+  side.quadraticCurveTo(-.17, .43, .02, .43);
+  side.lineTo(.33, .43);
+  side.quadraticCurveTo(.245, .25, .35, .06);
+  side.lineTo(.35, 0);
+  side.lineTo(.14, 0);
+  side.absellipse(0, 0, .14, .11, 0, Math.PI, false);
+  side.lineTo(-.33, 0);
+  // Rain and mud darken the feet.
+  for (const x of [-.52, .52]) frames.push(tinted(new THREE.ExtrudeGeometry(side, { depth: .1 - 2 * bevel, bevelEnabled: detail, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: detail ? 8 : 4 }).rotateY(-Math.PI / 2).translate(x + .05 - bevel, 0, 0), (_, y) => y < .04 ? '#837a6e' : y < .45 ? '#c9c4ba' : '#e2dfd8'));
+  const boards = new THREE.MeshStandardMaterial({ map: paintedPlank(), roughness: .42, vertexColors: true }), cast = concreteMaterial(tex, '#c9c5bd', { roughness: .95 });
+  cast.vertexColors = true;
+  const a = new THREE.InstancedMesh(mergeGeometries(slats), boards, GROVE_BENCHES.length), b = new THREE.InstancedMesh(mergeGeometries(frames), cast, GROVE_BENCHES.length);
   const matrix = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), scale = new THREE.Vector3(1, 1, 1);
   GROVE_BENCHES.forEach(({ x, z, yaw, color }, i) => {
-    matrix.compose(pos.set(x, 0, z), quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale);
+    matrix.compose(pos.set(x, z > -106 ? .06 : 0, z), quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale);
     a.setMatrixAt(i, matrix); b.setMatrixAt(i, matrix);
     a.setColorAt(i, new THREE.Color(color));
     obbs.push({ x, z, hu: .75, hv: .27, ux: Math.cos(yaw), uz: -Math.sin(yaw), maxY: .5, surface: true, seat: { canTurn: true } });
@@ -91,133 +144,9 @@ function shelter(scene, obbs) {
   addBatch(scene, 'grove-shelter-roof', roof, new THREE.MeshStandardMaterial({ color: '#794a3e', roughness: .85, metalness: .15, side: THREE.DoubleSide }));
 }
 
-// The house is drawn with its front to +x and then turned to face south. The turn also
-// swaps left and right, so the triangles change their winding.
-const HOUSE_TURN = new THREE.Matrix4().set(0, 0, 1, 221.2, 0, 1, 0, 0, 1, 0, 0, -221, 0, 0, 0, 1);
-function turned(g) {
-  const flat = g.index ? g.toNonIndexed() : g;
-  flat.applyMatrix4(HOUSE_TURN);
-  for (const { array, itemSize } of Object.values(flat.attributes)) for (let i = 0; i < array.length; i += itemSize * 3) for (let k = 0; k < itemSize; k++) {
-    const second = i + itemSize + k, third = second + itemSize, value = array[second];
-    array[second] = array[third];
-    array[third] = value;
-  }
-  return flat;
-}
-
-function house(scene, tex, blocks) {
-  const obbs = { push: (o) => blocks.push({ ...o, x: o.z + 221.2, z: o.x - 221, hu: o.hv, hv: o.hu }) };
-  const pale = [], grey = [], dark = [], rail = [], tile = [], gold = [], silver = [], brown = [], lilac = [];
-  // Swept earth and pavers cover the forecourt without changing the paved path.
-  const earth = new THREE.PlaneGeometry(13, 20).rotateX(-Math.PI / 2).translate(123, .035, -96.4);
-  scene.add(mesh(earth, new THREE.MeshStandardMaterial({ color: '#ada399', roughness: 1 }), { name: 'grove-house-earth', cast: false }));
-  tile.push(box(4.8, .035, 6, 128.5, .06, -97));
-  // A recessed middle bay leaves deep balcony openings on the east-facing front.
-  pale.push(box(10, 10.2, 10, 121, 5.1, -98));
-  for (const z of [-102.65, -93.35]) pale.push(box(2, 10.2, .7, 127, 5.1, z));
-  for (const y of [.16, 3.42, 6.72, 10.06]) pale.push(box(2.1, .28, 9.2, 127, y, -98));
-  grey.push(box(.06, 9.4, 2.1, 126.04, 5, -101.4));
-  for (const y of [1.7, 5, 8.3]) for (const z of [-101.4, -95]) {
-    dark.push(box(.05, 1.6, 1.35, 126.08, y, z));
-    pale.push(box(.14, .12, 1.65, 126.13, y - .88, z), box(.14, .12, 1.65, 126.13, y + .88, z));
-    for (const dz of [-.8, .8]) pale.push(box(.14, 1.75, .12, 126.13, y, z + dz));
-  }
-  for (const y of [3.6, 6.9]) {
-    brown.push(box(.06, 2.25, .95, 126.08, y + 1.13, -99.1));
-    dark.push(box(.06, 1.35, 1.35, 126.08, y + 1.5, -96.8));
-    for (const h of [.3, .54, .78, 1.02]) silver.push(box(.055, .04, 4.4, 127.84, y + h, -97.7));
-    for (const z of [-99.9, -97.7, -95.5]) silver.push(box(.055, 1.05, .055, 127.84, y + .5, z));
-  }
-  dark.push(box(.06, 2.5, 3.6, 126.09, 1.3, -97.7));
-  // Windows and sills face the road and rear.
-  for (const x of [118, 122, 125]) for (const y of [1.65, 4.95, 8.25]) for (const z of [-103.03, -92.97]) {
-    dark.push(box(1.4, 1.45, .06, x, y, z));
-    pale.push(box(1.7, .13, .28, x, y - .8, z), box(1.7, .1, .2, x, y + .8, z));
-  }
-  grey.push(box(10, .35, .07, 121, 3.25, -103.05), box(10, .35, .07, 121, 3.25, -92.95));
-  for (const x of [116.3, 125.5]) grey.push(box(.09, 9.5, .09, x, 4.75, -103.1));
-  // Low boundary and open gate on the grove side.
-  for (const [z, length] of [[-101.7, 2.6], [-94.1, 2.2]]) {
-    grey.push(box(.23, .5, length, 129.1, .25, z));
-    for (let dz = -length / 2 + .15; dz < length / 2; dz += .28) {
-      rail.push(box(.035, 1.1, .035, 129.1, 1.05, z + dz));
-      gold.push(new THREE.ConeGeometry(.055, .13, 4).translate(129.1, 1.67, z + dz));
-    }
-    rail.push(box(.05, .05, length, 129.1, 1.5, z));
-    for (let dz = -length / 2 + .25; dz < length / 2; dz += .42) rail.push(new THREE.TorusGeometry(.12, .012, 5, 10).rotateY(Math.PI / 2).translate(129.1, 1.34, z + dz));
-    obbs.push({ x: 129.1, z, hu: .12, hv: length / 2, ux: 1, uz: 0 });
-  }
-  // A stained wall with ironwork runs along both sides of the plot.
-  for (const z of [-103.8, -91.9]) {
-    grey.push(box(13.2, .85, .23, 122.6, .42, z));
-    rail.push(box(13.2, .05, .05, 122.6, 1.75, z), box(13.2, .04, .04, 122.6, .98, z));
-    for (let x = 116.1; x < 129.1; x += .28) {
-      rail.push(box(.03, 1.05, .03, x, 1.35, z));
-      gold.push(new THREE.ConeGeometry(.04, .12, 4).translate(x, 1.92, z));
-    }
-    obbs.push({ x: 122.6, z, hu: 6.6, hv: .12, ux: 1, uz: 0 });
-  }
-  // The side towards the benches has a lilac ground floor.
-  lilac.push(box(10, 3.1, .03, 121, 1.6, -92.99));
-  // Both gate leaves fold back beside the opening.
-  for (const z of [-100.35, -95.25]) {
-    rail.push(box(1.65, .05, .05, 129.9, 1.5, z));
-    for (let x = 129.15; x < 130.7; x += .25) rail.push(box(.035, 1.3, .035, x, .85, z));
-    obbs.push({ x: 129.9, z, hu: .83, hv: .06, ux: 1, uz: 0 });
-  }
-  // The porch projects four metres; its roof and fascia sit on square columns.
-  const roof = (depth, width, x, z, height) => {
-    const back = x - depth / 2, front = x + depth / 2, end = width / 2;
-    const roofGeo = new THREE.BufferGeometry();
-    roofGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-      back, height + .4, z - end + .6, back, height + .4, z + end - .6, front, height - .4, z + end,
-      back, height + .4, z - end + .6, front, height - .4, z + end, front, height - .4, z - end,
-      back, height + .4, z - end + .6, front, height - .4, z - end, back, height - .05, z - end,
-      back, height + .4, z + end - .6, back, height - .05, z + end, front, height - .4, z + end,
-    ], 3));
-    roofGeo.computeVertexNormals();
-    roofGeo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(24), 2));
-    tile.push(roofGeo);
-    for (let dz = -width / 2 + .12; dz < width / 2; dz += .22) tile.push(new THREE.BoxGeometry(depth, .05, .045).rotateZ(-.2).translate(x, height + .11, z + dz));
-    pale.push(box(.14, .23, width, x + depth / 2, height - .36, z));
-  };
-  roof(4, 6.4, 128, -97.1, 3.2);
-  roof(2.3, 2.6, 127.15, -101.6, 2.9);
-  pale.push(box(.3, 2.8, .3, 129.8, 1.4, -94.2), box(.3, 2.8, .3, 129.8, 1.4, -100));
-  for (const z of [-94.2, -100]) obbs.push({ x: 129.8, z, hu: .15, hv: .15, ux: 1, uz: 0 });
-  const signCanvas = document.createElement('canvas');
-  signCanvas.width = 512; signCanvas.height = 96;
-  const ctx = signCanvas.getContext('2d');
-  ctx.fillStyle = '#202020'; ctx.fillRect(0, 0, 512, 96);
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('PAALARU RESIDENCY', 256, 60);
-  const signMap = new THREE.CanvasTexture(signCanvas); signMap.colorSpace = THREE.SRGBColorSpace;
-  const sign = mesh(new THREE.PlaneGeometry(1.9, .36).translate(119.5, 4.45, -92.92), new THREE.MeshStandardMaterial({ map: signMap }), { name: 'grove-house-sign' });
-  scene.add(sign);
-  const colour = (list, value) => {
-    const c = new THREE.Color(value);
-    for (const g of list) {
-      const values = new Float32Array(g.attributes.position.count * 3);
-      for (let i = 0; i < values.length; i += 3) c.toArray(values, i);
-      g.setAttribute('color', new THREE.BufferAttribute(values, 3));
-    }
-  };
-  colour(dark, '#303d40'); colour(brown, '#72544a'); colour(lilac, '#b5afc0');
-  colour(rail, '#454b49'); colour(silver, '#bfc5c5');
-  const materials = [
-    ['grove-house-plaster', pale, new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: .9 })],
-    ['grove-house-grey', grey, concreteMaterial(tex, '#8d9092', { roughness: .95 })],
-    ['grove-house-windows', [...dark, ...brown, ...lilac], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 })],
-    ['grove-house-metal', [...rail, ...silver], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .55 })],
-    ['grove-house-tiles', tile, new THREE.MeshStandardMaterial({ color: '#a34138', roughness: .9, side: THREE.DoubleSide })],
-    ['grove-house-finials', gold, new THREE.MeshStandardMaterial({ color: '#b99b43', roughness: .55, metalness: .5 })],
-  ];
-  for (const [name, parts, material] of materials) addBatch(scene, name, parts.map(turned), material);
-  obbs.push({ x: 121, z: -98, hu: 5, hv: 5, ux: 1, uz: 0 });
-}
-
 // One car stands under the porch and two on the soil.
 function parkedCars(scene, obbs) {
-  const list = [{ x: 124.2, z: -93, yaw: Math.PI, color: '#702528' }, ...GROVE_CARS];
+  const list = [{ x: 124.6, z: -91.4, yaw: Math.PI, color: '#6a1f28' }, ...GROVE_CARS];
   carMeshes(list.length, true, { far: true }).forEach((car, part) => {
     list.forEach(({ x, z, yaw, color }, i) => {
       car.setMatrixAt(i, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, x < 130 ? .08 : .03, z));
@@ -231,10 +160,10 @@ function parkedCars(scene, obbs) {
 }
 
 export function buildBenchGrove(scene, tex, q, obbs) {
-  ground(scene, q);
-  benches(scene, tex, obbs);
+  ground(scene, tex, q);
+  benches(scene, tex, q, obbs);
   for (const { x, z, r } of GROVE_TREES) obbs.push({ x, z, hu: r, hv: r, ux: 1, uz: 0 });
   shelter(scene, obbs);
-  house(scene, tex, obbs);
+  buildPaalaruHouse(scene, tex, q, obbs);
   parkedCars(scene, obbs);
 }
