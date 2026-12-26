@@ -310,7 +310,7 @@ export function cockpit(shape, body, one) {
   drawCluster(null, 0);
   lit.add(pivot);
 
-  // Live rear-view mirror surfaces (interior center + left & right door mirrors), shown in 1st-person view.
+  // Live interior rear-view mirror surface (side wing live glass is mounted on the articulated door mirrors in cars.js).
   const mapUv = (g, u0, u1, v0, v1) => {
     const { uv } = g.attributes;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
@@ -323,12 +323,6 @@ export function cockpit(shape, body, one) {
     mapUv(new THREE.PlaneGeometry(0.188, 0.039).rotateY(Math.PI).translate(0, 0, -0.0128).rotateY(0.32).rotateX(0.12).translate(0, roof - 0.105, front + 0.03), 0.78, 0.22, 0.24, 0.76),
     mirrorMat,
   ));
-  for (const [s, u0, u1] of [[-1, 0.52, 0.02], [1, 0.98, 0.48]]) {
-    mirrors.add(new THREE.Mesh(
-      mapUv(new THREE.CircleGeometry(1, 24).scale(0.066, 0.04, 1).rotateY(Math.PI).rotateY(s * 0.06).translate(s * 0.922, 1.047, 0.611), u0, u1, 0.18, 0.82),
-      mirrorMat,
-    ));
-  }
   lit.add(mirrors);
 
   const steering = new THREE.Group(), wheel = one(rim.build());

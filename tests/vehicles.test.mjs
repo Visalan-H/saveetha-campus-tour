@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Color, Scene } from 'three';
-import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, carCrashPitch, carCrashShake } from '../src/bicycle.js';
+import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, triggerMirrorHit, carCrashPitch, carCrashShake } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
 import { BOUND, bikeSlots, LOT, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
@@ -337,4 +337,29 @@ test('releasing throttle brings cars to a smooth stop while bicycles keep coasti
     stepRide(revCoast, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
   }
   assert.ok(Math.abs(revBrake.speed) < Math.abs(revCoast.speed), 'pressing W in reverse should brake faster than coasting');
+});
+
+test('side scrapes bend left and right car mirrors independently and break them off cumulatively', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  assert.equal(triggerMirrorHit(car, 'R', 0.5), false, 'very slow contact should not bend the mirror');
+  assert.equal(triggerMirrorHit(car, 'R', 5), true, 'moderate right scrape should bend the right mirror');
+  assert.ok(car.mirrorR > 0.25 && car.mirrorR < 1, `expected partial right mirror bend, got ${car.mirrorR}`);
+  assert.equal(car.mirrorL, 0, 'right mirror scrape must leave the left mirror untouched');
+  assert.equal(triggerMirrorHit(car, 'R', 5), false, 'cooldown should prevent instant multi-hit on the same frame');
+
+  // Step past cooldown and hit again until the right mirror breaks off (>= 1).
+  let hits = 0;
+  while (car.mirrorR < 1 && hits < 5) {
+    for (let i = 0; i < 40; i++) stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+    triggerMirrorHit(car, 'R', 7);
+    hits++;
+  }
+  assert.equal(car.mirrorR, 1, 'cumulative scrapes should break the right mirror off completely');
+  assert.equal(triggerMirrorHit(car, 'R', 8), false, 'already-broken mirror should ignore further hits');
+
+  // Driven car pieces expose articulated wing mirror pivots with painted caps and live 1st-person glass.
+  const pieces = carPieces('saloon');
+  assert.ok(pieces.wingMirrors?.L?.pivot && pieces.wingMirrors?.R?.pivot, 'expected articulated left and right wing mirrors');
+  assert.ok(pieces.wingMirrors.L.cap && pieces.wingMirrors.R.cap, 'expected painted mirror caps');
+  assert.ok(pieces.wingMirrors.L.live && pieces.wingMirrors.R.live, 'expected live 1st-person mirror glass');
 });

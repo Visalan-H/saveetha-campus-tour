@@ -18,6 +18,7 @@ export const BIKE_BUMP_DURATION = 0.46;
 export const BIKE_BUMP_COOLDOWN = 0.65;
 export const BIKE_HIGH_KERB_SPEED = 2.2;
 export const CAR_CRASH_COOLDOWN = 0.42;
+export const MIRROR_HIT_COOLDOWN = 0.55;
 
 // How the bicycle rides. Every other vehicle fills in the same fields. Speeds
 // are m/s, pushes m/s2 and lengths metres. Rider positions have -Z in front.
@@ -38,7 +39,25 @@ export const newRide = (heading, spec = BICYCLE) => ({
   throttle: 0, boosting: false, hornUntil: 0,
   damage: 0, frontDamage: 0, rearDamage: 0, stalled: false, stallFlare: 0, crash: 0, crashDuration: 0.48, crashStrength: 0, crashDir: 1, crashSide: 1,
   crashCooldown: 0, hoodAngle: 0, bootAngle: 0, smokeLevel: 0,
+  mirrorL: 0, mirrorR: 0, mirrorCooldownL: 0, mirrorCooldownR: 0, mirrorJoltL: 0, mirrorJoltR: 0,
 });
+
+// Records a glancing scrape on the left ('L') or right ('R') side wing mirror.
+// Light hits bend the mirror inward; cumulative damage >= 1 breaks it off.
+export function triggerMirrorHit(ride, side, impactSpeed) {
+  if (!ride?.spec.cabin || impactSpeed < 1.1) return false;
+  const isLeft = side === 'L';
+  const dmgKey = isLeft ? 'mirrorL' : 'mirrorR';
+  const cdKey = isLeft ? 'mirrorCooldownL' : 'mirrorCooldownR';
+  const joltKey = isLeft ? 'mirrorJoltL' : 'mirrorJoltR';
+  if ((ride[dmgKey] || 0) >= 1 || (ride[cdKey] || 0) > 0) return false;
+  const speedNorm = THREE.MathUtils.clamp((impactSpeed - 1) / 11, 0.15, 1);
+  const delta = 0.28 + speedNorm * 0.34;
+  ride[dmgKey] = Math.min(1, (ride[dmgKey] || 0) + delta);
+  ride[cdKey] = MIRROR_HIT_COOLDOWN;
+  ride[joltKey] = 0.38;
+  return true;
+}
 
 // Smooth damped nose-dip and rebound pitch (rad) when a car brakes hard to a sudden halt.
 export function carBrakeJerkPitch(ride) {
@@ -182,6 +201,10 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
   if (ride.brakeJerk > 0) ride.brakeJerk = Math.max(0, ride.brakeJerk - dt);
   if (ride.crash > 0) ride.crash = Math.max(0, ride.crash - dt);
   if (ride.crashCooldown > 0) ride.crashCooldown = Math.max(0, ride.crashCooldown - dt);
+  if (ride.mirrorCooldownL > 0) ride.mirrorCooldownL = Math.max(0, ride.mirrorCooldownL - dt);
+  if (ride.mirrorCooldownR > 0) ride.mirrorCooldownR = Math.max(0, ride.mirrorCooldownR - dt);
+  if (ride.mirrorJoltL > 0) ride.mirrorJoltL = Math.max(0, ride.mirrorJoltL - dt);
+  if (ride.mirrorJoltR > 0) ride.mirrorJoltR = Math.max(0, ride.mirrorJoltR - dt);
   if (spec.cabin) {
     const front = ride.frontDamage || 0;
     const rear = ride.rearDamage || 0;

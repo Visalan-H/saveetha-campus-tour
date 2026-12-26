@@ -6,7 +6,7 @@ import { gardenHeight } from './garden-site.js';
 import { moveAndDetect, moveLongAndDetect, resolve, hasOverhead, ceilingHeightAt, cameraClearDistance, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, resolveHit } from './collision.js';
 import { middleCourtHeight } from './court-middle.js';
 import { MOVES } from './moves.js';
-import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, carBrakeJerkPitch, triggerCarCrash, carCrashPitch, carCrashRoll, carCrashShake } from './bicycle.js';
+import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, carBrakeJerkPitch, triggerCarCrash, triggerMirrorHit, carCrashPitch, carCrashRoll, carCrashShake } from './bicycle.js';
 
 const KEYS = {
   KeyW: 'f', ArrowUp: 'f',
@@ -549,6 +549,8 @@ export class WalkControls {
       this.ride.stalled = Boolean(this.vehicle.stalled);
       this.ride.hoodAngle = this.vehicle.hoodAngle || 0;
       this.ride.bootAngle = this.vehicle.bootAngle || 0;
+      this.ride.mirrorL = this.vehicle.mirrorL || 0;
+      this.ride.mirrorR = this.vehicle.mirrorR || 0;
       this.ride.smokeLevel = this.ride.stalled ? 1 : (this.ride.frontDamage > 0.3 ? (this.ride.frontDamage - 0.25) * 0.95 : 0);
       this.ride.rise = pavingRise(x, z);
       this.glideTo(x, floorAt(x, z), z);
@@ -571,7 +573,7 @@ export class WalkControls {
 
   getOff() {
     if (!this.ride) return false;
-    const { heading, spec, rise, damage, frontDamage, rearDamage, stalled, hoodAngle, bootAngle } = this.ride, { x, z } = this.pos;
+    const { heading, spec, rise, damage, frontDamage, rearDamage, stalled, hoodAngle, bootAngle, mirrorL, mirrorR } = this.ride, { x, z } = this.pos;
     const exit = this.enabled ? this.exitSpot(heading, spec) : null;
     if (this.enabled && !exit) {
       this.ride.stopping = false;
@@ -591,6 +593,8 @@ export class WalkControls {
       this.vehicle.stalled = Boolean(stalled);
       this.vehicle.hoodAngle = hoodAngle || 0;
       this.vehicle.bootAngle = bootAngle || 0;
+      this.vehicle.mirrorL = mirrorL || 0;
+      this.vehicle.mirrorR = mirrorR || 0;
       this.garage.leave(this.vehicle, { x, y: floorAt(x, z) + rise, z, heading });
       this.vehicle = null;
     }
@@ -988,6 +992,18 @@ export class WalkControls {
         const impactSpeed = Math.abs(this.ride.speed) * lost;
         if (!(this.ride.spec.cabin && impactSpeed >= 1.35 && triggerCarCrash(this.ride, impactSpeed, hitKind, hitEnd))) {
           this.ride.speed *= Math.min(1, actual / intended);
+        }
+      }
+      // Side wing mirrors project past the doors; brushing an obstacle bends and eventually breaks that mirror.
+      if (this.ride?.spec.cabin && Math.abs(this.ride.speed) >= 1.1) {
+        const h = this.ride.heading, fwdX = -Math.sin(h), fwdZ = -Math.cos(h), leftX = -Math.cos(h), leftZ = Math.sin(h);
+        const mirrorSpan = { minY: this.ground + 0.85, maxY: this.ground + 1.25 };
+        for (const [side, s] of [['L', 1], ['R', -1]]) {
+          if ((side === 'L' ? this.ride.mirrorL : this.ride.mirrorR) >= 1) continue;
+          const probe = { x: this.pos.x + fwdX * 0.66 + leftX * s * 0.96, z: this.pos.z + fwdZ * 0.66 + leftZ * s * 0.96 };
+          if (resolveHit(probe, 0.16, this.world, mirrorSpan).hit) {
+            triggerMirrorHit(this.ride, side, Math.abs(this.ride.speed));
+          }
         }
       }
       const strides = Math.floor(this.bob / Math.PI);

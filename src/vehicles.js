@@ -117,7 +117,7 @@ function bikeRig(kind) {
 }
 
 function carRig(kind) {
-  const spec = VEHICLES[kind], { hull, wheels, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, drive } = carPieces(kind), group = new THREE.Group();
+  const spec = VEHICLES[kind], { hull, wheels, wingMirrors, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, drive } = carPieces(kind), group = new THREE.Group();
   const chassis = new THREE.Group(), body = new THREE.Group();
   chassis.rotation.y = Math.PI;
   group.add(chassis);
@@ -129,6 +129,8 @@ function carRig(kind) {
   }));
   add(body, hull);
   body.add(...cabin);
+  if (wingMirrors) body.add(wingMirrors.L.pivot, wingMirrors.R.pivot);
+  const mirrorFlight = { L: { broken: false, t: 0 }, R: { broken: false, t: 0 } };
 
   // Active tail lights: bright red brake lamps and white reverse lamps flush with the rear bumper.
   const tailZ = kind === 'saloon' ? -1.965 : -1.87;
@@ -266,7 +268,7 @@ function carRig(kind) {
 
   return {
     group,
-    painted: [hull[0]],
+    painted: [hull[0], ...(wingMirrors ? [wingMirrors.L.cap, wingMirrors.R.cap] : [])],
     hoodMat,
     update(ride, dt = 1 / 60) {
       group.rotation.set(ride.tilt + bikeBumpPitch(ride) + carCrashPitch(ride), ride.heading, carCrashRoll(ride), 'YXZ');
@@ -314,6 +316,35 @@ function carRig(kind) {
         }
       }
 
+      // Bend articulated wing mirrors on side scrapes; tumble and detach when broken (damage >= 1).
+      if (wingMirrors) {
+        for (const [key, dmg, jolt] of [['L', ride.mirrorL || 0, ride.mirrorJoltL || 0], ['R', ride.mirrorR || 0, ride.mirrorJoltR || 0]]) {
+          const m = wingMirrors[key], fl = mirrorFlight[key], s = m.sign;
+          if (dmg < 1) {
+            fl.broken = false;
+            fl.t = 0;
+            m.pivot.visible = true;
+            m.pivot.position.fromArray(m.home);
+            const wobble = jolt > 0 ? Math.sin((1 - jolt / 0.38) * Math.PI * 3) * (jolt / 0.38) * 0.28 : 0;
+            m.pivot.rotation.set(dmg * 0.24, s * (dmg * 1.18 + wobble), -s * dmg * 0.34);
+          } else {
+            if (!fl.broken) {
+              fl.broken = true;
+              fl.t = jolt > 0 ? 0.001 : 1;
+            }
+            if (fl.t < 0.85) {
+              fl.t += Math.max(0, dt);
+              const t = fl.t;
+              m.pivot.visible = true;
+              m.pivot.position.set(m.home[0] + s * (0.28 * t), m.home[1] + 0.55 * t - 2.4 * t * t, m.home[2] - 1.8 * t);
+              m.pivot.rotation.set(t * 7, s * (1.2 + t * 9), -s * t * 6);
+            } else {
+              m.pivot.visible = false;
+            }
+          }
+        }
+      }
+
       // Trying to drive a stalled car sputters fiery embers and orange glow from the engine bay.
       const fiery = Boolean(ride.stalled) && flare > 0.04;
       fireGlow.visible = emberGroup.visible = fiery;
@@ -329,7 +360,15 @@ function carRig(kind) {
         }
       }
     },
-    inside(on) { arms.visible = on; if (driverBody) driverBody.visible = on; if (mirrors) mirrors.visible = on; },
+    inside(on) {
+      arms.visible = on;
+      if (driverBody) driverBody.visible = on;
+      if (mirrors) mirrors.visible = on;
+      if (wingMirrors) {
+        wingMirrors.L.live.visible = on;
+        wingMirrors.R.live.visible = on;
+      }
+    },
     setDriverGender,
     mirrorMat,
     spec,
