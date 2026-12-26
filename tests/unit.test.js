@@ -38,6 +38,8 @@ import { valueNoise } from '../src/textures.js';
 import { rng } from '../src/rng.js';
 import { swap } from '../src/surface-photos.js';
 import { TEMPLE, ENTRANCE_ARCH, templeHeight } from '../src/site.js';
+import { FRONT_WALK, onFrontStrip } from '../src/site.js';
+import { buildFrontWalk } from '../src/front-walk.js';
 import { buildTemple, buildEntranceArch } from '../src/temple.js';
 import { BUS_LOT, SEC_COURT, divider, treeBeds, GATE, busBays, secCars, secBikes, inBusLot, SEC_CAR_BOUNDS } from '../src/site.js';
 import { BUS_APRON, ENTRANCE_TREE, FOOTPATH, SIDE_ROAD, SIDE_WALL, bikeSlots } from '../src/site.js';
@@ -3801,4 +3803,37 @@ test('the tap runs only while the hands are under it', () => {
   assert.deepEqual([washPose(WASH_SECONDS).flow, washPose(WASH_SECONDS).reach], [0, 0]);
   assert.deepEqual([washPose(2).flow, washPose(2).reach], [1, 1]);
   for (let t = 0; t <= WASH_SECONDS; t += .05) if (washPose(t).flow > 0) assert.ok(washPose(t).reach > .5, `t ${t}`);
+});
+
+const frontWalk = () => {
+  const scene = new THREE.Scene(), obbs = [], untextured = { map: null, bump: null };
+  buildFrontWalk(scene, { concrete: untextured, paint: untextured }, pickQuality({ override: 'high' }), obbs, []);
+  return { scene, world: { circles: [], boxes: [], obbs } };
+};
+
+test('the covered walk is clear from end to end and across its crossing', () => {
+  const { world } = frontWalk(), middle = (FRONT_WALK.west + FRONT_WALK.east) / 2;
+  const along = move({ x: middle, z: FRONT_WALK.from - 2 }, 0, FRONT_WALK.to - FRONT_WALK.from + 4, .35, world);
+  assert.ok(Math.abs(along.x - middle) < .01 && along.z > FRONT_WALK.to + 1.9);
+  assert.equal(floorAt(middle, 140), FRONT_WALK.lift);
+  const gap = (FRONT_WALK.crossing[0] + FRONT_WALK.crossing[1]) / 2;
+  assert.equal(floorAt(middle, gap), 0);
+  assert.ok(move({ x: middle, z: gap }, 10, 0, .35, world).x > middle + 9.9);
+  // The way from the road to the medical college door passes the arcade.
+  assert.ok(move({ x: 46, z: (FRONT_WALK.arcade.door[0] + FRONT_WALK.arcade.door[1]) / 2 }, 12, 0, .35, world).x > 57.9);
+});
+
+test('the balustrades and columns of the front walk stop a walker', () => {
+  const { world } = frontWalk();
+  for (const z of [125, 140, 190]) {
+    assert.ok(move({ x: 34.25, z }, 8, 0, .35, world).x < FRONT_WALK.east - .5, `east at ${z}`);
+    assert.ok(move({ x: 46, z }, 10, 0, .35, world).x < FRONT_WALK.arcade.west - .3, `arcade at ${z}`);
+  }
+});
+
+test('the front walk stays in its strip with no seeded planting in it', () => {
+  const box = new THREE.Box3().setFromObject(frontWalk().scene);
+  assert.ok(box.min.x >= 28 && box.max.x < 57 && box.min.z > 104 && box.max.z < 227, JSON.stringify(box));
+  const site = planSite(pickQuality({ override: 'high' }));
+  for (const list of [site.palms, site.trees, site.shrubs, site.flowers]) for (const p of list) assert.ok(p.hidden || !onFrontStrip(p.x, p.z), `${p.x.toFixed(1)},${p.z.toFixed(1)}`);
 });

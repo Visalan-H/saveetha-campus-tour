@@ -11,6 +11,7 @@ import { buildHostelRoad } from './hostel-road.js';
 import { buildBrickHostel, BRICK_CARS } from './brick-hostel.js';
 import { buildSlopeFoot } from './slope-foot.js';
 import { buildSouthHostel } from './south-hostel.js';
+import { buildFrontWalk } from './front-walk.js';
 import { buildNoyyal } from './noyyal.js';
 import { buildStarGarden } from './star-garden.js';
 import { onStar } from './garden-site.js';
@@ -28,7 +29,7 @@ import {
   RING, BLOCK, headOutline, ROADS, ROAD_W, JUNCTIONS, PARKING, PAVED, CONTEXT, BOUND, BANK, LOT, PALM_ISLAND, SOUTH_ROAD, SIDE_ROAD, FOOTPATH, FORK_END, southRoadPoint, inBusLot,
   blockToWorld, worldToBlock, onRoadsideWalk, contextObb, onRoad, onPaved, ringWingObb, secCars,
   WALK, WALK_BANDS, walkPoint, roadsideRoadEdge, onRoadsideApproach, besideHostelRoad, inNoyyalCourt,
-  PORCH_EXIT, roadEdgeAt, alongOutline, entranceBedOutline, inEntranceBed, onPorchDrive, porchDriveOutline, onLakeRoad,
+  PORCH_EXIT, roadEdgeAt, alongOutline, entranceBedOutline, inEntranceBed, onPorchDrive, porchDriveOutline, onLakeRoad, FRONT_ROAD, onFrontStrip,
 } from './site.js';
 
 function overlay(mat, units) {
@@ -175,6 +176,7 @@ function roadMeshes(scene, tex, kerbZones) {
   const geos = [];
   const drives = [];
   for (const road of ROADS) {
+    if (road === FRONT_ROAD) continue; // front-walk.js lays it in pale concrete.
     const group = road.campus || road === ROADS[3] ? drives : geos;
     if (road.kind === 'line') {
       const len = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z);
@@ -255,10 +257,11 @@ function roadMeshes(scene, tex, kerbZones) {
     const l = worldToBlock(x, z);
     if (inEntranceBed(l.u, l.v, .5)) return; // The island has its own closed kerb.
     if (x>70 && x<82 && Math.abs(z+112)<1) return;
-    if (near(x, z) || onRoad(x, z, -0.3, road) || onPaved(x, z, 0.4) || inBusLot(x, z, .5) || walkKerb(x, z) || onRoadsideApproach(x, z) || onParkingEdge(x, z) || besideHostelRoad(x, z) || inNoyyalCourt(x, z, .3) || onStar(x, z, .4) || onLakeRoad(x, z, .3)) return;
+    if (near(x, z) || onRoad(x, z, -0.3, road) || onPaved(x, z, 0.4) || inBusLot(x, z, .5) || walkKerb(x, z) || onRoadsideApproach(x, z) || onParkingEdge(x, z) || besideHostelRoad(x, z) || inNoyyalCourt(x, z, .3) || onStar(x, z, .4) || onLakeRoad(x, z, .3) || onFrontStrip(x, z)) return;
     kerbs.push({ x, z, rot, c: i % 2 ? (road.campus || road===ROADS[3] ? '#f8bf30' : '#efede6') : '#1c1d1e' });
   };
   for (const road of ROADS) {
+    if (road === FRONT_ROAD) continue;
     if (road.kind === 'line') {
       const len = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z);
       const dx = (road.b.x - road.a.x) / len;
@@ -537,6 +540,7 @@ export function buildLandscape(scene, tex, q) {
   buildHostelRoad(scene, tex, q, obbs, kerbZones);
   buildSouthHostel(scene, tex, q);
   buildNoyyal(scene, tex, q, obbs, kerbZones);
+  buildFrontWalk(scene, tex, q, obbs, kerbZones);
   buildBrickHostel(scene, tex, q, obbs, kerbZones);
   const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
   lamps.push(...buildSlopeFoot(scene, q, obbs));
