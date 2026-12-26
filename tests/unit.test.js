@@ -3802,3 +3802,35 @@ test('the tap runs only while the hands are under it', () => {
   assert.deepEqual([washPose(2).flow, washPose(2).reach], [1, 1]);
   for (let t = 0; t <= WASH_SECONDS; t += .05) if (washPose(t).flow > 0) assert.ok(washPose(t).reach > .5, `t ${t}`);
 });
+
+test('the clock screen stays on its island, falls away from the north and leaves the spawn free', async () => {
+  const { buildClock, screenTop, CLOCK, ISLAND_R, ARCHES, SCREEN } = await import('../src/clock.js');
+  const had = globalThis.document, canvas = new Proxy({}, { get: (o, key) => o[key] ?? (() => {}), set: (o, key, value) => { o[key] = value; return true; } });
+  globalThis.document = { createElement: () => ({ getContext: () => canvas }) };
+  const skin = new THREE.Texture();
+  try {
+    for (const tier of ['low', 'high']) {
+      const clock = buildClock({ concrete: { map: skin, bump: skin } }, { tier });
+      let meshes = 0, triangles = 0, reach = 0;
+      clock.traverse((part) => {
+        if (!part.isMesh) return;
+        const { position } = part.geometry.attributes;
+        meshes++;
+        triangles += (part.geometry.index?.count ?? position.count) / 3;
+        for (let i = 0; i < position.count; i++) reach = Math.max(reach, Math.hypot(position.getX(i), position.getZ(i)));
+      });
+      assert.ok(reach <= ISLAND_R + .001 && ISLAND_R <= 8, `${tier} reaches ${reach}`);
+      assert.ok(meshes <= 6 && triangles < 60000, `${tier}: ${meshes} meshes, ${triangles} triangles`);
+    }
+  } finally {
+    globalThis.document = had;
+  }
+  assert.ok(screenTop(0) > screenTop(-45) && screenTop(-45) > screenTop(-90) && screenTop(-90) > screenTop(-SCREEN.end));
+  assert.ok(ARCHES.every((arch) => arch.at < 0 && arch.at > -60), 'the arches are on the north-west rim');
+  const world = { circles: [{ x: CLOCK.x, z: CLOCK.z, r: ISLAND_R }], boxes: [], obbs: [], arcs: [], polygons: [] };
+  const spawn = { x: SPAWN.clock.x, z: SPAWN.clock.z };
+  resolve(spawn, .35, world);
+  assert.deepEqual(spawn, { x: SPAWN.clock.x, z: SPAWN.clock.z });
+  const stop = move({ x: CLOCK.x, z: CLOCK.z - 12 }, 0, 8, .35, world);
+  assert.ok(CLOCK.z - stop.z >= ISLAND_R + .34);
+});
