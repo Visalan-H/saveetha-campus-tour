@@ -151,6 +151,7 @@ function aoDecal(scene, q) {
     // The porch stands open, so only the recessed ground floor darkens the drive.
     poly(groundFloor.map(([u, v]) => { const p = blockToWorld(u, v); return [p.x, p.z]; }), blur);
     for (const b of CONTEXT) {
+      if (b.gone) continue;
       const o = contextObb(b);
       poly([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, bb]) => [o.x + o.ux * o.hu * a - o.uz * o.hv * bb, o.z + o.uz * o.hu * a + o.ux * o.hv * bb]), blur);
     }

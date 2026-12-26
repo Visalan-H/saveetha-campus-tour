@@ -931,7 +931,8 @@ export const PAVED = [
 // 2026 (local-references/hostels/map.jpg and zoom-19 tiles of the same
 // capture). Roofs lean in that image, so allow about 8 m. Storeys come from
 // photos where one exists, otherwise they are guesses. No block is named.
-// Each id matches a numbered area in the plan comparison.
+// Each id matches a numbered area in the plan comparison. A `gone` block is no longer drawn
+// and stops nobody. It only keeps the seeded planting as it was.
 const rect = (id, x0, x1, z0, z1, h, style, extra) => ({ id, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h, rot: 0, style, ...extra });
 const turned = (id, x, z, w, d, h, rot, style, extra) => ({ id, x, z, w, d, h, rot, style, ...extra });
 
@@ -1208,7 +1209,7 @@ export function onBuilding(x, z, pad = 0, seeding = false) {
   if (x > p.x0 - pad && x < p.x1 + pad && z > p.z0 - pad && z < p.z1 + pad) return true;
   for (const w of BLOCK.wings) if (inObb(x, z, blockObb(w.u0, w.u1, w.v0, w.v1), pad)) return true;
   if (inHead(x, z, pad)) return true;
-  for (const b of CONTEXT) if (!(seeding && b.late) && inObb(x, z, contextObb(b), pad)) return true;
+  for (const b of CONTEXT) if (!(seeding ? b.late : b.gone) && inObb(x, z, contextObb(b), pad)) return true;
   if (Math.hypot(x - AHS.x, z - AHS.z) < AHS.r + 4.5 + pad) return true;
   return false;
 }

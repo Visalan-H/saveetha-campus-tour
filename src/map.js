@@ -141,7 +141,7 @@ function drawCampus() {
   for (const [x, z] of LAKE_ROAD.line) g.lineTo(x, z);
   g.stroke();
   g.fillStyle = '#b9b3a4';
-  for (const b of CONTEXT) obb(contextObb(b));
+  for (const b of CONTEXT) if (!b.gone) obb(contextObb(b));
   g.fillStyle = '#d99a63';
   for (const f of FOOD_FOOTPRINTS) obb(f);
   g.fillStyle = '#7f9c93';
