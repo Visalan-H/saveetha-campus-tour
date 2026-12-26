@@ -247,26 +247,46 @@ export function moveAndDetect(p, dx, dz, radius, world, maxStep = 0.25, span) {
   return { hit, headHit, rotorTurned };
 }
 
+// Classifies whether a probe overlaps a large obstacle (walls, buildings, vehicles,
+// world bounds) or only a small circular obstacle (trees, poles, turnstile cages).
+function obstacleKindAt(p, radius, world, span) {
+  const probe = { x: p.x, z: p.z };
+  for (const b of world.boxes || []) if (overlapsHeight(b, span) && pushOutOfBox(probe, radius, b)) return 'large';
+  for (const o of world.obbs || []) if (overlapsHeight(o, span) && pushOutOfObb(probe, radius, o)) return 'large';
+  for (const a of world.arcs || []) if (overlapsHeight(a, span) && pushOutOfArc(probe, radius, a)) return 'large';
+  for (const poly of world.polygons || []) if (overlapsHeight(poly, span) && pushOutOfPolygon(probe, radius, poly)) return 'large';
+  if (world.bound && (p.x < world.bound.minX + radius || p.x > world.bound.maxX - radius || p.z < world.bound.minZ + radius || p.z > world.bound.maxZ - radius)) return 'large';
+  for (const c of world.circles || []) if (overlapsHeight(c, span) && pushOutOfCircle(probe, radius, c)) return 'small';
+  if (world.rotors) for (const { cage } of world.rotors) if (pushOutOfCircle(probe, radius, cage)) return 'small';
+  return null;
+}
+
 // Moves something long, such as a car, whose nose points along (ux, uz). Circles
 // at both ends and the middle stay clear, so neither bumper enters a wall. Only
 // walkers turn a turnstile, so to a vehicle the whole cage is solid.
 export function moveLongAndDetect(p, dx, dz, { ux, uz, reach, radius }, world, maxStep = 0.25, span) {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / maxStep)), probe = { x: 0, z: 0 };
   let hit = false;
+  let hitKind = null;
+  let hitEnd = 0;
   for (let i = 0; i < steps; i++) {
     p.x += dx / steps;
     p.z += dz / steps;
     for (const end of [reach, -reach, 0]) {
       const x = probe.x = p.x + ux * end, z = probe.z = p.z + uz * end;
+      const kind = obstacleKindAt(probe, radius, world, span);
       let touched = resolveHit(probe, radius, world, span);
       if (world.rotors) for (const { cage } of world.rotors) touched = pushOutOfCircle(probe, radius, cage) || touched;
       if (!touched) continue;
       p.x += probe.x - x;
       p.z += probe.z - z;
       hit = true;
+      if (kind === 'large') hitKind = 'large';
+      else if (kind && !hitKind) hitKind = kind;
+      if (!hitEnd && end !== 0) hitEnd = Math.sign(end);
     }
   }
-  return { hit, headHit: false, rotorTurned: false };
+  return { hit, headHit: false, rotorTurned: false, hitKind, hitEnd };
 }
 
 export function move(p, dx, dz, radius, world, maxStep = 0.25, span) {
