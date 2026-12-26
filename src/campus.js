@@ -13,7 +13,7 @@ import { buildTemple, buildEntranceArch } from './temple.js';
 import { buildVegetation } from './vegetation.js';
 import { settleFinishes, findBounceGlow } from './materials.js';
 import { weatherAll } from './weather.js';
-import { BOUND, SPRINKLERS, planSite, onRoadsideApproach, onFrontStrip, onNoyyalWay } from './site.js';
+import { BOUND, SPRINKLERS, planSite, onRoadsideApproach, onFrontStrip, onNoyyalWay, inHospital } from './site.js';
 import { drapeScene } from './terrain.js';
 import { placeSquirrels } from './animals.js';
 
@@ -68,7 +68,7 @@ export function buildCampus(scene, q, aniso) {
     layout[kind] = layout[kind].map(p => onRoadsideApproach(p.x, p.z) ? { ...p, hidden: true } : p);
   }
   // The front road's own trunks have their colliders in front-walk.js.
-  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z) && !onFrontStrip(p.x, p.z) && !onNoyyalWay(p.x, p.z, .6));
+  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z) && !onFrontStrip(p.x, p.z) && !onNoyyalWay(p.x, p.z, .6) && !inHospital(p.x, p.z, 4.5));
   layout.trees.push(...food.trees);
   plantLakeRoad(layout);
   plantMedicalCollege(layout);

@@ -35,7 +35,7 @@ export function scatter(scene, name, geometry, material, count, place, cast = fa
 }
 
 // Paints a geometry one colour a vertex.
-function tinted(g, colour) {
+export function tinted(g, colour) {
   const at = g.attributes.position, values = new Float32Array(at.count * 3), c = new THREE.Color();
   for (let i = 0; i < at.count; i++) c.set(colour(at.getX(i), at.getY(i))).toArray(values, i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(values, 3));
