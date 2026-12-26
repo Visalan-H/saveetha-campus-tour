@@ -1,5 +1,5 @@
 import { BEDS, STAR } from './garden-site.js';
-import { AHS, BANK, BLOCK, BOUND, CONTEXT, LAKE_ROAD, PARKING, PAVED, porchDriveOutline, entranceBedOutline, RING, ROADS, ROAD_W, SPAWN, headOutline, blockObb, blockToWorld, contextObb, ringWingObb } from './site.js';
+import { AHS, BANK, BLOCK, BOUND, CONTEXT, LAKE_ROAD, PARKING, PAVED, HOSPITAL, hospitalRoad, porchDriveOutline, entranceBedOutline, MEDICAL, RING, ROADS, ROAD_W, SPAWN, headOutline, blockObb, blockToWorld, contextObb, ringWingObb } from './site.js';
 import { FOOD_FOOTPRINTS } from './food-sites.js';
 
 export const MAP_WIDTH = BOUND.maxX - BOUND.minX;
@@ -126,7 +126,7 @@ function drawCampus() {
   g.fill('evenodd');
   g.lineCap = 'round';
   g.strokeStyle = '#fffdf6';
-  for (const road of ROADS) {
+  for (const road of ROADS.map(hospitalRoad)) {
     if (road.kind === 'line') strip(road.a, road.b, ROAD_W);
     else {
       g.lineWidth = ROAD_W;
@@ -141,7 +141,14 @@ function drawCampus() {
   for (const [x, z] of LAKE_ROAD.line) g.lineTo(x, z);
   g.stroke();
   g.fillStyle = '#b9b3a4';
-  for (const b of CONTEXT) obb(contextObb(b));
+  for (const b of CONTEXT) if (!b.gone) obb(contextObb(b));
+  for (const pts of [...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex, ...HOSPITAL.masses.map((m) => m.pts), HOSPITAL.awning]) {
+    g.beginPath();
+    for (const [x, z] of pts) g.lineTo(x, z);
+    g.fill();
+  }
+  disc(MEDICAL.core.x, MEDICAL.core.z, MEDICAL.core.r);
+  for (const { x, z, r } of HOSPITAL.turrets) disc(x, z, r);
   g.fillStyle = '#d99a63';
   for (const f of FOOD_FOOTPRINTS) obb(f);
   g.fillStyle = '#7f9c93';

@@ -3,11 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { BLOCK, blockObb, blockToWorld, SEC_SIGN, signPoint, SEC_FOUNTAIN, fountainPoint, SPRINKLERS } from './site.js';
 import { windTime } from './wind.js';
 import { rng } from './rng.js';
+import { buildClock, CLOCK, ISLAND_R } from './clock.js';
 import { MeshBuilder, ringSolid } from './geometry.js';
 import { concreteMaterial, glowAtNight, mesh } from './materials.js';
-
-// Approximate positions from the campus visual audit, in scene metres.
-export const CLOCK = { x: 44, z: 239, r: 7 };
 
 function labelTexture(draw, width = 1024, height = 256) {
   const canvas = document.createElement('canvas');
@@ -458,30 +456,8 @@ export function buildCampusFeatures(tex, q) {
   group.add(mesh(stone.build(), concreteMaterial(tex, '#a7a49b', { roughness: .97 }), { name: 'inner-stone-seating' }));
   group.add(mesh(band.build(), concreteMaterial(tex, '#565953', { roughness: .95 }), { name: 'stone-tier-edges', cast: false }));
 
-  // Tilted planted clock face and striped kerb: the clock is distinct from the fountain.
-  const clock = new THREE.Group(); clock.position.set(CLOCK.x, 0, CLOCK.z);
-  const kerb = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, .38, 32), new THREE.MeshStandardMaterial({ color: '#d9d2b8', roughness: 1 }));
-  kerb.position.y = .19; clock.add(kerb);
-  const turfGeometry = new THREE.CylinderGeometry(6.7, 6.7, 1, 48);
-  const positions = turfGeometry.attributes.position;
-  for (let i = 0; i < positions.count; i++) {
-    const z = positions.getZ(i);
-    positions.setY(i, positions.getY(i) > 0 ? 2.25 - z * Math.tan(.3) : .38);
-  }
-  turfGeometry.computeVertexNormals();
-  const turf = new THREE.Mesh(turfGeometry, new THREE.MeshStandardMaterial({ color: '#436d34', roughness: 1 }));
-  clock.add(turf);
-  const faceTexture = labelTexture((c,w,h) => {
-    c.fillStyle = '#426b35'; c.fillRect(0,0,w,h);
-    c.fillStyle = '#b64330'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = 'bold 76px Georgia';
-    for (let n=1;n<=12;n++) { const a=n*Math.PI/6; c.fillText(String(n),w/2+Math.sin(a)*w*.405,h/2-Math.cos(a)*h*.39); }
-    c.strokeStyle = '#eeeadd'; c.lineCap = 'round'; c.lineWidth = 13;
-    c.beginPath(); c.moveTo(w/2,h/2); c.lineTo(w/2+w*.19,h/2-h*.19); c.moveTo(w/2,h/2); c.lineTo(w/2-w*.07,h/2-h*.27); c.stroke();
-  },1024,1024);
-  const face = new THREE.Mesh(new THREE.CircleGeometry(5.55, 48), new THREE.MeshStandardMaterial({ map: faceTexture, roughness: 1, side: THREE.DoubleSide }));
-  face.rotation.x = -Math.PI / 2 + .3; face.position.set(0,2.27,0); clock.add(face);
-  group.add(clock); colliders.circles.push({ ...CLOCK });
+  group.add(buildClock(tex, q));
+  colliders.circles.push({ x: CLOCK.x, z: CLOCK.z, r: ISLAND_R });
 
   group.add(buildSecSign(colliders));
   group.add(buildFountain());

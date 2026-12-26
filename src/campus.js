@@ -3,6 +3,7 @@ import * as T from './textures.js';
 import { buildRing } from './ring.js';
 import { buildBlock } from './block.js';
 import { buildAhs } from './ahs.js';
+import { buildMedicalCollege, plantMedicalCollege } from './medical-college.js';
 import { buildLandscape } from './landscape.js';
 import { plantLakeRoad } from './lake-road.js';
 import { buildWashArea, washColliders } from './wash-area.js';
@@ -12,7 +13,7 @@ import { buildTemple, buildEntranceArch } from './temple.js';
 import { buildVegetation } from './vegetation.js';
 import { settleFinishes, findBounceGlow } from './materials.js';
 import { weatherAll } from './weather.js';
-import { BOUND, SPRINKLERS, planSite, onRoadsideApproach } from './site.js';
+import { BOUND, SOUTH_LIMITS, SPRINKLERS, planSite, onRoadsideApproach, onFrontStrip, onNoyyalWay, inHospital } from './site.js';
 import { drapeScene } from './terrain.js';
 import { placeSquirrels } from './animals.js';
 
@@ -51,7 +52,9 @@ export function buildCampus(scene, q, aniso) {
   const block = buildBlock(tex, q);
   scene.add(block.group);
   scene.add(block.interior);
-  const ahs = buildAhs(scene, tex);
+  const ahs = buildAhs(scene, tex, q);
+  const medical = buildMedicalCollege(tex, q);
+  scene.add(medical.group);
   const land = buildLandscape(scene, tex, q);
   const food = buildFoodCourts(scene, tex);
   scene.add(buildWashArea());
@@ -64,9 +67,11 @@ export function buildCampus(scene, q, aniso) {
   for (const kind of ['palms', 'trees', 'shrubs', 'flowers', 'grass']) {
     layout[kind] = layout[kind].map(p => onRoadsideApproach(p.x, p.z) ? { ...p, hidden: true } : p);
   }
-  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z));
+  // The front road's own trunks have their colliders in front-walk.js.
+  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z) && !onFrontStrip(p.x, p.z) && !onNoyyalWay(p.x, p.z, .6) && !inHospital(p.x, p.z, 4.5));
   layout.trees.push(...food.trees);
   plantLakeRoad(layout);
+  plantMedicalCollege(layout);
   const vegetation = buildVegetation(scene, tex, layout, q);
   drapeScene(scene);
   settleFinishes(scene);
@@ -81,9 +86,9 @@ export function buildCampus(scene, q, aniso) {
   scene.add(group);
   const world = {
     rotors: food.turnstiles,
-    circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles],
-    boxes: [...land.colliders.boxes, ...food.boxes],
-    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...temple.obbs, ...arch.obbs],
+    circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles, ...medical.circles],
+    boxes: [...land.colliders.boxes, ...food.boxes, ...SOUTH_LIMITS],
+    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...medical.obbs, ...ahs.obbs, ...temple.obbs, ...arch.obbs],
     arcs: [...ring.colliders.arcs, ...block.colliders.arcs, ...features.colliders.arcs, ...ahs.arcs],
     polygons: [...(land.colliders.polygons || [])],
     kerbs: [...(land.colliders.kerbs || [])],
