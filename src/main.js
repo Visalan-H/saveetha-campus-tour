@@ -23,6 +23,7 @@ import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
 import { createWalkerAvatar } from './avatar.js';
 import { createDropWalker } from './drop.js';
 import { createBicycle } from './bicycle.js';
+import { createDriftEffects } from './car-drift.js';
 import { createGarage } from './vehicles.js';
 import { createMovingShadow } from './moving-shadow.js';
 import { buildAnimals } from './animals.js';
@@ -162,6 +163,7 @@ async function boot() {
   const fixedCircles = [...world.circles];
   const animals = buildAnimals(world, q, built.squirrels);
   const bicycle = createBicycle();
+  const driftEffects = createDriftEffects(scene, { groundAt: (x, z) => floorAt(x, z) + pavingRise(x, z) });
   campus.add(animals.group, bicycle.group);
   const garage = createGarage(campus, { onChange: () => { renderer.shadowMap.needsUpdate = true; } });
   const movingShadow = createMovingShadow(campus, sun, sunDir);
@@ -1115,6 +1117,7 @@ async function boot() {
     if (mode === 'walk') for (const turn of world.rotors) turn.update(dt, walk.pos);
     updateTourControls();
     leafBurst.update(dt);
+    driftEffects.update(dt, mode === 'walk' ? walk.ride : null, walk.mount?.group.position);
     if (mode === 'walk' && walk.room !== lastRoom) {
       if (walk.room === 'lobby' && !lastRoom) showHint('Walk around reception to explore the modelled corridor. Room locations are approximate.', 7500);
       if (walk.room === 'corridor' && lastRoom==='lobby') showHint('Computer lab on your right. Classroom farther along on your left.', 5500);

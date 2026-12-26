@@ -36,6 +36,7 @@ export const newRide = (heading, spec = BICYCLE) => ({
   bumpKind: 'low', bumpCooldown: 0, climbOffset: 0,
   damage: 0, stalled: false, stallFlare: 0, crash: 0, crashDuration: 0.48, crashStrength: 0, crashDir: 1, crashSide: 1,
   crashCooldown: 0, hoodAngle: 0, smokeLevel: 0,
+  driftAngle: 0, driftIntensity: 0, handbrake: false,
 });
 
 // Records a car collision against a tree/pole ('small') or wall/building ('large').
@@ -55,8 +56,11 @@ export function triggerCarCrash(ride, impactSpeed, hitKind = 'large', hitEnd = 1
   ride.crashDir = Math.sign(ride.speed) || hitEnd || 1;
   ride.crashSide = -ride.crashSide;
   ride.crashCooldown = CAR_CRASH_COOLDOWN;
-  // Bounce back gently on impact rather than sliding silently to zero.
+  // Bounce back gently on impact rather than sliding silently to zero, and cancel active drift slip.
   ride.speed = -ride.crashDir * Math.min(3.5, impactSpeed * (0.2 + 0.14 * severity));
+  ride.driftAngle = 0;
+  ride.driftIntensity = 0;
+  ride.handbrake = false;
   // Brief steam puff on light bumps, thicker persistent engine smoke as damage accumulates.
   ride.smokeLevel = Math.min(1, Math.max(ride.smokeLevel, 0.28 + severity * 0.45, ride.damage * 0.9));
   return true;
@@ -144,7 +148,7 @@ export function bikeBumpRoll(ride) {
 }
 
 // Advances the ride by one frame. Turning left is a negative steer input.
-export function stepRide(ride, { throttle, steer, sprint }, dt) {
+export function stepRide(ride, { throttle, steer, sprint, handbrake = false, surface = 'asphalt' }, dt) {
   const { spec, speed: before } = ride;
   if (ride.bump > 0) ride.bump = Math.max(0, ride.bump - dt);
   if (ride.bumpCooldown > 0) ride.bumpCooldown = Math.max(0, ride.bumpCooldown - dt);
@@ -178,8 +182,11 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
     : ride.bump > dur * 0.65 ? 0.35 : 1;
   const top = sprint ? spec.sprint : spec.cruise;
   const slow = (rate) => (Math.sign(ride.speed) * Math.max(0, Math.abs(ride.speed) - rate * dt)) || 0;
+  const ebrake = Boolean(spec.cabin && handbrake && !ride.stalled && !ride.stopping);
+  ride.handbrake = ebrake;
   ride.pedalling = !ride.stopping && !ride.stalled && throttle > 0.1 && ride.speed < top + 0.2;
   if (ride.stopping || ride.stalled) ride.speed = slow(spec.brake);
+  else if (ebrake && Math.abs(steer) < 0.15) ride.speed = slow(spec.brake * 1.15);
   else if (throttle > 0.1) {
     if (ride.speed < 0) ride.speed = Math.min(0, ride.speed + spec.brake * dt);
     else {
@@ -189,16 +196,42 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
       ride.speed = ride.speed < goal
         ? Math.min(goal, ride.speed + push * bumpClimb * dt)
         : Math.max(goal, ride.speed - (spec.drag ?? spec.coast) * 2 * dt);
+      if (ebrake && ride.speed > 4.5) ride.speed = Math.max(4.5, ride.speed - 2.6 * dt);
     }
   } else if (throttle < -0.1) {
     ride.speed = ride.speed > 0 ? Math.max(0, ride.speed - spec.brake * dt) : Math.max(-spec.back, ride.speed - spec.push * dt);
-  } else ride.speed = slow(spec.coast);
+  } else ride.speed = slow(ebrake ? spec.brake * 0.75 : spec.coast);
   if (dt > 0) ride.surge += ((ride.speed - before) / dt - ride.surge) * (1 - Math.exp(-7 * dt));
+
+  // Surface-aware car drifting: handbrake kicks the rear out easily; fast cornering on sand/grass also slides.
+  let driftRateBoost = 1;
+  if (spec.cabin) {
+    const surfaceGrip = surface === 'sand' ? 0.62 : surface === 'grass' ? 0.74 : 1;
+    const absSpeed = Math.abs(ride.speed);
+    const steering = Math.abs(steer) > 0.15;
+    const powerSlide = !ride.stalled && ride.speed > 7.8 * surfaceGrip && Math.abs(steer) > 0.5;
+    const drifting = !ride.stalled && ride.speed > 3.2 && ((ebrake && steering) || powerSlide);
+    let targetSlip = 0;
+    if (drifting) {
+      const speedNorm = THREE.MathUtils.clamp((absSpeed - 3) / 11, 0.25, 1);
+      const maxSlip = ebrake ? 0.56 : (surface === 'sand' ? 0.42 : surface === 'grass' ? 0.36 : 0.28);
+      targetSlip = -Math.sign(steer) * Math.min(1, Math.abs(steer)) * maxSlip * speedNorm / Math.sqrt(surfaceGrip);
+      targetSlip = THREE.MathUtils.clamp(targetSlip, -0.62, 0.62);
+      driftRateBoost = ebrake ? 1.34 : 1.14;
+    }
+    const slipEase = 1 - Math.exp(-(drifting ? 6.2 : 5.4) * dt);
+    ride.driftAngle = dt > 0 ? ride.driftAngle + (targetSlip - ride.driftAngle) * slipEase : targetSlip;
+    if (Math.abs(ride.driftAngle) < 0.004 && !drifting) ride.driftAngle = 0;
+    ride.driftIntensity = THREE.MathUtils.clamp((Math.abs(ride.driftAngle) - 0.06) / 0.34, 0, 1) *
+      THREE.MathUtils.clamp((absSpeed - 2.4) / 5.5, 0, 1);
+  }
+
   const limit = Math.min(spec.lock, Math.atan((spec.grip * spec.wheelbase) / Math.max(1, ride.speed ** 2)));
   ride.steer += (-steer * limit - ride.steer) * (1 - Math.exp(-spec.turn * dt));
-  const rate = (ride.speed * Math.tan(ride.steer)) / spec.wheelbase;
+  const rate = ((ride.speed * Math.tan(ride.steer)) / spec.wheelbase) * driftRateBoost;
   ride.heading += rate * dt;
-  ride.lean += (Math.atan((ride.speed * rate) / 9.8) * spec.lean - ride.lean) * (1 - Math.exp(-8 * dt));
+  const driftRoll = spec.cabin ? ride.driftAngle * 0.14 : 0;
+  ride.lean += ((Math.atan((ride.speed * rate) / 9.8) * spec.lean + driftRoll) - ride.lean) * (1 - Math.exp(-8 * dt));
   ride.roll += (ride.speed * dt) / spec.wheel;
   if (ride.pedalling) ride.crank += (Math.max(1.6, ride.speed) * dt * Math.PI * 2) / GEAR;
   return rate * dt;

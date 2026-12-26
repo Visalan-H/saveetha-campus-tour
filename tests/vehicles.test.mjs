@@ -4,7 +4,8 @@ import { Color, Scene } from 'three';
 import { BICYCLE, newRide, stepRide, triggerCarCrash, carCrashPitch, carCrashShake } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
-import { BOUND, bikeSlots, LOT, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
+import { BOUND, bikeSlots, LOT, lotPoint, PARKING, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
+import { carSurfaceAt, createDriftEffects } from '../src/car-drift.js';
 import { createGarage, parkVehicle, vehicleBox, VEHICLES } from '../src/vehicles.js';
 import { carPieces } from '../src/cars.js';
 
@@ -281,4 +282,72 @@ test('releasing throttle brings cars to a smooth stop while bicycles keep coasti
     stepRide(revCoast, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
   }
   assert.ok(Math.abs(revBrake.speed) < Math.abs(revCoast.speed), 'pressing W in reverse should brake faster than coasting');
+});
+
+test('handbrake drifting builds slip angle, varies by surface grip, recovers smoothly, and stamps drift effects', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  car.speed = 11;
+  for (let i = 0; i < 30; i++) {
+    stepRide(car, { throttle: 1, steer: 1, sprint: false, handbrake: true, surface: 'asphalt' }, 1 / 60);
+  }
+  assert.ok(Math.abs(car.driftAngle) > 0.25, `handbrake + steer should build drift slip angle, got ${car.driftAngle.toFixed(3)}`);
+  assert.ok(car.driftIntensity > 0.5, `drifting should report high driftIntensity, got ${car.driftIntensity.toFixed(3)}`);
+
+  // Release handbrake and straighten out: slip recovers smoothly to zero.
+  for (let i = 0; i < 90; i++) {
+    stepRide(car, { throttle: 1, steer: 0, sprint: false, handbrake: false, surface: 'asphalt' }, 1 / 60);
+  }
+  assert.ok(Math.abs(car.driftAngle) < 0.02, `driftAngle should recover after releasing handbrake, got ${car.driftAngle.toFixed(3)}`);
+
+  // Loose sand slides more readily than asphalt during a high-speed corner without handbrake.
+  const onSand = newRide(0, VEHICLES.saloon);
+  const onRoadCar = newRide(0, VEHICLES.saloon);
+  onSand.speed = onRoadCar.speed = 7.5;
+  for (let i = 0; i < 30; i++) {
+    stepRide(onSand, { throttle: 1, steer: 1, sprint: false, handbrake: false, surface: 'sand' }, 1 / 60);
+    stepRide(onRoadCar, { throttle: 1, steer: 1, sprint: false, handbrake: false, surface: 'asphalt' }, 1 / 60);
+  }
+  assert.ok(Math.abs(onSand.driftAngle) > Math.abs(onRoadCar.driftAngle) + 0.1, 'sand should break into a drift earlier than asphalt');
+
+  // Surface classification distinguishes sand (bus lot & dry perimeter), asphalt (parking), and grass (watered lawn).
+  const sandSpot = lotPoint(100, 0);
+  assert.equal(carSurfaceAt(sandSpot.x, sandSpot.z), 'sand');
+  assert.equal(carSurfaceAt((PARKING.x0 + PARKING.x1) / 2, (PARKING.z0 + PARKING.z1) / 2), 'asphalt');
+  assert.equal(carSurfaceAt(370, -240), 'grass');
+
+  // Crashing mid-drift cancels active slip; reversing never triggers a forward drift.
+  const crashCar = newRide(0, VEHICLES.saloon);
+  crashCar.speed = 11;
+  crashCar.driftAngle = 0.45;
+  crashCar.driftIntensity = 0.9;
+  triggerCarCrash(crashCar, 11, 'large');
+  assert.equal(crashCar.driftAngle, 0);
+  assert.equal(crashCar.driftIntensity, 0);
+
+  const revCar = newRide(0, VEHICLES.saloon);
+  revCar.speed = -3.2;
+  for (let i = 0; i < 20; i++) stepRide(revCar, { throttle: -1, steer: 1, sprint: false, handbrake: true, surface: 'sand' }, 1 / 60);
+  assert.equal(revCar.driftIntensity, 0, 'reversing should not trigger forward drift effects');
+
+  // Drift effects stamp tire marks across all surfaces and only emit grass blades on grass (never on sand).
+  const scene = new Scene();
+  const effects = createDriftEffects(scene, { groundAt: () => 0 });
+  const driftCar = newRide(0, VEHICLES.saloon);
+  driftCar.speed = 10;
+  driftCar.driftAngle = 0.42;
+  driftCar.driftIntensity = 0.85;
+  for (let i = 0; i < 6; i++) effects.update(1 / 60, driftCar, { x: sandSpot.x + i * 0.3, y: 0, z: sandSpot.z });
+  const bladeMesh = scene.getObjectByName('car-drift-blades');
+  // Every blade matrix stays zero-scaled on sand.
+  let nonZeroOnSand = 0;
+  for (let i = 0; i < bladeMesh.count; i++) if (bladeMesh.instanceMatrix.array[i * 16] !== 0) nonZeroOnSand++;
+  assert.equal(nonZeroOnSand, 0, 'sand drifts must never spawn grass blades');
+
+  effects.update(1 / 60, driftCar, { x: (PARKING.x0 + PARKING.x1) / 2, y: 0, z: (PARKING.z0 + PARKING.z1) / 2 });
+  for (let i = 0; i < 6; i++) effects.update(1 / 60, driftCar, { x: 370 + i * 0.3, y: 0, z: -240 });
+  let nonZeroOnGrass = 0;
+  for (let i = 0; i < bladeMesh.count; i++) if (bladeMesh.instanceMatrix.array[i * 16] !== 0) nonZeroOnGrass++;
+  assert.ok(nonZeroOnGrass > 0, 'grass drifts should spawn grass blade tufts');
+  const markMesh = scene.getObjectByName('car-drift-marks');
+  assert.ok(markMesh && markMesh.count >= 12, `expected drift tire marks stamped, got ${markMesh?.count}`);
 });

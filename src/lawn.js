@@ -70,7 +70,7 @@ export function buildLawn(scene, grass, macro, macroSize, wind, q) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.6 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uGrass: { value: grass }, uMacro: { value: macro }, uEye: eye, uTime: wind });
-    sh.vertexShader = `attribute vec2 blade; attribute float watered; uniform sampler2D uGrass, uMacro; uniform vec3 uEye; uniform float uTime; varying vec3 vTurf;${TURF_TONE}
+    sh.vertexShader = `attribute vec2 blade; attribute float watered; attribute float thin; uniform sampler2D uGrass, uMacro; uniform vec3 uEye; uniform float uTime; varying vec3 vTurf;${TURF_TONE}
       ${sh.vertexShader.replace('#include <begin_vertex>', `
       vec3 transformed = position;
       vec3 spot = (instanceMatrix * vec4(position.x, 0., position.z, 1.)).xyz;
@@ -79,13 +79,13 @@ export function buildLawn(scene, grass, macro, macroSize, wind, q) {
       float worn = dry.r - dry.g * .84 + (dry2.r - .47) * .5;
       float cover = 1. - smoothstep(.0, .11, worn - .02 - watered * .6);
       float edge = 1. - smoothstep(${(size.reach * 0.62).toFixed(1)}, ${size.reach.toFixed(1)}, distance(spot.xz, uEye.xz));
-      float grown = cover * edge * (.7 + .6 * watered);
+      float grown = cover * edge * (.7 + .6 * watered) * (1. - thin * .84);
       // Bare patches keep their blades out of sight below the ground.
       transformed.y = transformed.y * grown - .03 * (1. - smoothstep(0., .1, grown));
       transformed.x += blade.x * sin(uTime * 1.7 + spot.x * .9 + spot.z * .6) * .008;
       vec3 turf = textureLod(uGrass, vec2(spot.x, -spot.z) / 5., 5.).rgb * vec3(.565, .93, .565);
       turf *= mix(vec3(1.16, 1.02, .92), vec3(.94, 1.04, .9), watered) * (.72 + dry2.g * .56);
-      turf = turfTone(turf, spot.xz, worn - watered * .3, watered);
+      turf = turfTone(turf, spot.xz, worn - watered * .3 + thin * .45, watered * (1. - thin * .6));
       vTurf = turf * mix(.62, 1.55, blade.x) * blade.y * mix(vec3(1.), vec3(1.12, 1.04, .72), blade.x * fract(blade.y * 37.));`)}`;
     sh.fragmentShader = `varying vec3 vTurf;\n${sh.fragmentShader
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vTurf;')
@@ -95,15 +95,38 @@ export function buildLawn(scene, grass, macro, macroSize, wind, q) {
   mat.customProgramCacheKey = () => 'lawn';
   const mesh = new THREE.InstancedMesh(patch(size.blades), mat, most);
   const watered = new THREE.InstancedBufferAttribute(new Float32Array(most), 1);
+  const thin = new THREE.InstancedBufferAttribute(new Float32Array(most), 1);
   mesh.geometry.setAttribute('watered', watered);
+  mesh.geometry.setAttribute('thin', thin);
   Object.assign(mesh, { name: 'lawn-blades', receiveShadow: true, frustumCulled: false, visible: false, count: 0 });
   scene.add(mesh);
-  lawn = { grass, macro, macroSize, mesh, cells, reach: size.reach, eye, watered, seen: new Map(), at: null };
+  lawn = { grass, macro, macroSize, mesh, cells, reach: size.reach, eye, watered, thin, seen: new Map(), worn: new Map(), at: null };
+}
+
+// Thins out 3D grass blades in cells touched by drifting tires.
+export function wearLawn(x, z, radius = 0.9, amount = 0.45) {
+  if (!lawn) return;
+  const { worn } = lawn;
+  const r = Math.ceil(radius / TILE), ci = Math.round(x / TILE), cj = Math.round(z / TILE), r2 = radius * radius;
+  let changed = false;
+  for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) {
+    const dx = i * TILE - x, dz = j * TILE - z, d2 = dx * dx + dz * dz;
+    if (d2 > r2) continue;
+    const falloff = 1 - Math.sqrt(d2) / radius;
+    const id = i * 65536 + j;
+    const prev = worn.get(id) || 0;
+    const next = Math.min(1, prev + amount * falloff);
+    if (next > prev + 0.01) {
+      worn.set(id, next);
+      changed = true;
+    }
+  }
+  if (changed) lawn.at = null;
 }
 
 export function updateLawn(eye) {
   if (!lawn) return;
-  const { mesh, cells, seen, watered } = lawn;
+  const { mesh, cells, seen, worn, watered, thin } = lawn;
   mesh.visible = eye.y < 9;
   if (!mesh.visible) return;
   lawn.eye.value.copy(eye);
@@ -122,8 +145,10 @@ export function updateLawn(eye) {
     // Quarter turns by position hide the repeat.
     const turn = Math.abs(i * 7 + j * 13 + ((i * j) % 5)) % 4, c = [1, 0, -1, 0][turn], s = [0, 1, 0, -1][turn];
     array.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, gardenHeight(x, z), z, 1], n * 16);
-    watered.array[n++] = wet;
+    watered.array[n] = wet;
+    thin.array[n] = worn.get(id) || 0;
+    n++;
   }
   mesh.count = n;
-  mesh.instanceMatrix.needsUpdate = watered.needsUpdate = true;
+  mesh.instanceMatrix.needsUpdate = watered.needsUpdate = thin.needsUpdate = true;
 }

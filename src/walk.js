@@ -7,6 +7,7 @@ import { moveAndDetect, moveLongAndDetect, resolve, hasOverhead, ceilingHeightAt
 import { middleCourtHeight } from './court-middle.js';
 import { MOVES } from './moves.js';
 import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, triggerCarCrash, carCrashPitch, carCrashRoll, carCrashShake } from './bicycle.js';
+import { carSurfaceAt } from './car-drift.js';
 
 const KEYS = {
   KeyW: 'f', ArrowUp: 'f',
@@ -179,6 +180,10 @@ export class WalkControls {
       if (e.code === 'Space') {
         if (inField || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
+        if (this.ride?.spec.cabin && Math.abs(this.ride.speed) >= 1.2) {
+          this.handbrake = true;
+          return;
+        }
         if (!e.repeat) this.jump();
         return;
       }
@@ -242,11 +247,13 @@ export class WalkControls {
     window.addEventListener('keyup', (e) => {
       if (KEYS[e.code]) this.held.delete(KEYS[e.code]);
       if (e.key === 'Shift') this.run = false;
+      if (e.code === 'Space') this.handbrake = false;
     });
     window.addEventListener('blur', () => {
       this.dom.classList.remove('mouse-look');
       this.held.clear();
       this.run = false;
+      this.handbrake = false;
     });
 
     this.dom.addEventListener('mousedown', (e) => {
@@ -524,6 +531,7 @@ export class WalkControls {
   // Takes the parked vehicle beside the walker, or the bicycle when there is none.
   toggleRide() {
     if (this.ride) {
+      this.handbrake = false;
       // Nobody steps out of a moving car. It brakes first.
       if (!this.vehicle || Math.abs(this.ride.speed) < 1) return this.getOff();
       this.ride.stopping = true;
@@ -568,6 +576,7 @@ export class WalkControls {
 
   getOff() {
     if (!this.ride) return false;
+    this.handbrake = false;
     const { heading, spec, rise, damage, stalled, hoodAngle } = this.ride, { x, z } = this.pos;
     const exit = this.enabled ? this.exitSpot(heading, spec) : null;
     if (this.enabled && !exit) {
@@ -668,6 +677,7 @@ export class WalkControls {
 
   disable() {
     this.enabled = false;
+    this.handbrake = false;
     this.getOff();
     this.seeVehicle(null);
     this.stopGesture();
@@ -747,11 +757,13 @@ export class WalkControls {
     }
     if (this.ride?.stopping && this.ride.speed === 0) this.getOff();
     if (this.ride) {
-      // Looking around stays free, and the view turns along with the bicycle.
-      this.yaw += stepRide(this.ride, { throttle: f, steer: s, sprint }, dt);
+      // Looking around stays free, and the view turns along with the vehicle.
+      const surface = this.ride.spec.cabin ? carSurfaceAt(this.pos.x, this.pos.z) : 'asphalt';
+      this.yaw += stepRide(this.ride, { throttle: f, steer: s, sprint, handbrake: Boolean(this.handbrake), surface }, dt);
       if (!this.drag && this.look.id === null) {
         const off = Math.atan2(Math.sin(this.ride.heading - this.yaw), Math.cos(this.ride.heading - this.yaw));
-        this.yaw += off * (1 - Math.exp(-0.35 * Math.abs(this.ride.speed) * dt));
+        const followRate = this.ride.spec.cabin && (this.ride.driftIntensity || 0) > 0.1 ? 0.22 : 0.35;
+        this.yaw += off * (1 - Math.exp(-followRate * Math.abs(this.ride.speed) * dt));
       }
       f = s = 0;
     }
@@ -780,8 +792,10 @@ export class WalkControls {
     const bushHit = foliageAt(this.pos, this.radius, this.world, span);
     let bushDrag = 1;
     const along = this.ride ? Math.sign(this.ride.speed) : 0;
-    // The middle of a car swings wide of its rear wheels in a turn.
-    const course = this.ride ? this.ride.heading + (this.ride.spec.cabin ? Math.atan(Math.tan(this.ride.steer) / 2) : 0) : 0;
+    // The middle of a car swings wide of its rear wheels in a turn, and slides sideways during a drift.
+    const course = this.ride
+      ? this.ride.heading + (this.ride.spec.cabin ? Math.atan(Math.tan(this.ride.steer) / 2) - (this.ride.driftAngle || 0) * 0.85 : 0)
+      : 0;
     const moveDirX = this.ride ? -Math.sin(course) * along : -sin * f + cos * s;
     const moveDirZ = this.ride ? -Math.cos(course) * along : -cos * f - sin * s;
     if (bushHit) {
