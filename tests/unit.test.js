@@ -4214,7 +4214,6 @@ test('grove benches and the house clear the road', async () => {
   for (const b of GROVE_BENCHES) assert.ok(!onRoad(b.x, b.z, .5));
 });
 
-
 test('grove aisles and house gate remain walkable while walls stop the walker', async () => {
   const { buildBenchGrove, GROVE_BENCHES } = await import('../src/bench-grove.js');
   const old = globalThis.document;

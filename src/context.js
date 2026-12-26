@@ -14,8 +14,7 @@ const HOUSE_FLOOR = 3.3;
 
 // Wall colour, window pattern and trim for each kind of neighbouring block.
 // Colours follow the photos where one exists: cream and mustard on the block
-// south of the pond, its pink east end, SCAD's grey frame, glass and red
-// terraces, and white hostels. Everything else is a plain painted guess.
+// south of the pond, its pink east end and white hostels. Everything else is a plain painted guess.
 const STYLES = {
   cream: { wall: [218, 210, 192], trim: '#efe9dc', roof: '#a8a49b', core: true, ledges: true },
   white: { wall: [233, 232, 227], trim: '#f6f4ee', roof: '#b7b3aa', core: true, ledges: true },
@@ -25,7 +24,6 @@ const STYLES = {
   mustard: { wall: [204, 146, 56], trim: '#e0b060', roof: '#a8a49b', win: [0.3, 0.7, 0.3, 0.72] },
   // The road and north sides of this one get their own fronts in hostel-road.js.
   pink: { wall: [214, 142, 134], trim: '#d9b0a8', roof: '#a8a49b', core: true },
-  scad: { wall: [104, 108, 110], trim: '#ecebe6', roof: '#b25a40', win: [0.06, 0.94, 0.12, 0.9], glass: [70, 86, 92], frame: [70, 72, 74], blinds: 0.1 },
   house0: { wall: [232, 224, 204], trim: '#efe7d6', roof: '#a85a3e', ledges: true, house: true },
   house1: { wall: [226, 204, 194], trim: '#f1e5dc', roof: '#b0623f', ledges: true, house: true },
   house2: { wall: [238, 236, 228], trim: '#f4f2ea', roof: '#9c5a44', ledges: true, house: true },
@@ -93,10 +91,10 @@ export function buildContext(scene, tex, q) {
       return [x + Math.sign(u) * lip * o.ux + Math.sign(v) * lip * vx, z + Math.sign(u) * lip * o.uz + Math.sign(v) * lip * vz];
     });
     const trim = builder(trims, st.trim), trimFrom = trim.pos.length;
-    prism(trim, eaves, b.h - 0.3, b.h + (b.terrace ? 1.1 : 0.9));
+    prism(trim, eaves, b.h - 0.3, b.h + 0.9);
     for (let i = 0; i < 4; i++) {
       const k = (i + 1) % 4;
-      cap(trim, [eaves[i], eaves[k], corners[k], corners[i]], b.h + (b.terrace ? 1.1 : 0.9));
+      cap(trim, [eaves[i], eaves[k], corners[k], corners[i]], b.h + 0.9);
     }
     for (const [part, from] of [[wall, wallFrom], [roof, roofFrom], [trim, trimFrom]]) standLevel(part.pos, corners, from);
 
@@ -136,16 +134,14 @@ export function buildContext(scene, tex, q) {
     }
 
     // Black plastic water tanks on a low stand, the common Indian roof detail.
-    if (!b.terrace) {
-      const tanks = [];
-      const count = st.house ? 1 : 2 + (index % 3);
-      const tu = st.house ? -hu * 0.4 : -cu * 0.6 + (index % 2 ? 4 : -4);
-      for (let t = 0; t < count; t++) {
-        tanks.push(new THREE.CylinderGeometry(0.72, 0.72, 1.35, 16).translate(tu + t * 1.8, b.h + 1.25, side * -hv * 0.35));
-        tanks.push(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 10).translate(tu + t * 1.8, b.h + 1.98, side * -hv * 0.35));
-      }
-      local.tank.push(place(mergeGeometries(tanks), b));
+    const tanks = [];
+    const count = st.house ? 1 : 2 + (index % 3);
+    const tu = st.house ? -hu * 0.4 : -cu * 0.6 + (index % 2 ? 4 : -4);
+    for (let t = 0; t < count; t++) {
+      tanks.push(new THREE.CylinderGeometry(0.72, 0.72, 1.35, 16).translate(tu + t * 1.8, b.h + 1.25, side * -hv * 0.35));
+      tanks.push(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 10).translate(tu + t * 1.8, b.h + 1.98, side * -hv * 0.35));
     }
+    local.tank.push(place(mergeGeometries(tanks), b));
 
     if (b.solar) {
       const c = Math.cos(b.rot), s = Math.sin(b.rot);

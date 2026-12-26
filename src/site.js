@@ -990,7 +990,7 @@ function scadRow(id, a, b, bays) {
   const row = [turned(id, (a.x + b.x) / 2, (a.z + b.z) / 2, len, 10, 19, rot, 'scad', { own: true })];
   for (let i = 0; i < bays; i++) {
     const t = ((i + 0.5) / bays) * len;
-    row.push(turned(`${id}.${i + 1}`, a.x + ux * t - uz * 12, a.z + uz * t + ux * 12, 11.5, 11.5, 14.5 - (i % 2) * 3.4, rot + Math.PI / 4, 'scad', { terrace: true, own: true }));
+    row.push(turned(`${id}.${i + 1}`, a.x + ux * t - uz * 12, a.z + uz * t + ux * 12, 11.5, 11.5, 14.5 - (i % 2) * 3.4, rot + Math.PI / 4, 'scad', { own: true }));
   }
   return row;
 }
@@ -1947,9 +1947,9 @@ export function planSite(q) {
   courtPlants.shrubs.push(...WALL_BUSHES);
   for (const list of [palms, trees, shrubs, grass, flowers, trunks]) for (const p of list) if (inNoyyalCourt(p.x, p.z, .6)) p.hidden = true;
   for (const list of [palms, trees, shrubs, grass, flowers]) for (const p of list) if (onNoyyalWay(p.x, p.z, .6)) p.hidden = true;
+  for (const list of [shrubs, grass, flowers]) for (const p of list) if (onScadPaving(p.x, p.z, .4)) p.hidden = true;
   // Crowns reach well past their trunks, so trees and palms stand further off.
   // The walk drops the trunks itself, because the planting test hashes their list.
-  for (const list of [shrubs, grass, flowers]) for (const p of list) if (onScadPaving(p.x, p.z, .4)) p.hidden = true;
   for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
   for (const list of [palms, trees, far]) for (const p of list) if (inHospital(p.x, p.z, 4.5)) p.hidden = true;
   for (const p of far) if (inside(p.x, p.z, -4.5, HOSPITAL.grounds)) p.hidden = true;
