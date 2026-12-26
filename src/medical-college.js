@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshBuilder, cap } from './geometry.js';
 import * as T from './textures.js';
-import { facadeMaterial, concreteMaterial, glowAtNight, mesh } from './materials.js';
+import { facadeMaterial, concreteMaterial, glowAtNight, groundShade, mesh } from './materials.js';
+import { scatter } from './slope-foot.js';
 import { rng } from './rng.js';
 import { AHS, MEDICAL, inMedical, inOutline } from './site.js';
 import { atTowerDoor } from './ahs.js';
@@ -294,13 +295,8 @@ export function buildMedicalCollege(tex, q) {
     block(TRIM, face - .05, face, z - .85, z + .85, 5.75, 6.85);
     block(DARK, face - .07, face - .05, z - .75, z + .75, 5.83, 6.77);
   }
-  block('#1d2740', face - .12, face, door.z0, door.z1, 3.25, 3.8);
-  // The round logo: four coloured leaves about one centre, left of the name.
-  for (const [k, color] of ['#d8323c', '#2457c5', '#2f9e44', '#f08c1a'].entries()) {
-    const turn = k * Math.PI / 2 + .3, at = (r, t) => new THREE.Vector3(face - .03 - k * .002, 4.85 + r * Math.sin(t), mid - 4.6 + r * Math.cos(t));
-    const pts = [at(.08, turn), at(.6, turn), at(.66, turn + .9), at(.36, turn + 1.5)];
-    paint.tone(color).quad(pts, new THREE.Vector3(-1, 0, 0), pts.map((v) => [v.z, v.y]));
-  }
+  block('#1d2740', face - .12, face, mid - 3.4, mid + 3.4, 3.34, 3.84);
+  logo(paint, face - .03, 4.9, mid - 4.6, low ? 12 : 28);
   // The yellow and white shop front to the left of the doors.
   const shop = door.z0 - 7.2;
   block(TRIM, door.x + .3, door.x + 3.6, shop, door.z0 - .3, 0, 4.1);
@@ -313,8 +309,8 @@ export function buildMedicalCollege(tex, q) {
   obbs.push({ x: (door.x + deep) / 2, z: (shop + door.z1 + .3) / 2, hu: (deep - door.x) / 2 + .2, hv: (door.z1 + .3 - shop) / 2, ux: 1, uz: 0 });
 
   const boards = [
-    { text: 'SAVEETHA MEDICAL COLLEGE', ground: PANEL, ink: '#fff', w: 9, h: 1.3, at: [face - .03, mid + 1], y: 4.25, yaw: -Math.PI / 2 },
-    { text: 'Serve to Excel', ground: PANEL, ink: '#fff', w: 3.2, h: .45, at: [face - .035, mid + 3.8], y: 3.85, yaw: -Math.PI / 2 },
+    { text: 'SAVEETHA MEDICAL COLLEGE', ground: coat(PANEL, 1.22), ink: '#fff', w: 9, h: 1.3, at: [face - .03, mid + 1], y: 4.25, yaw: -Math.PI / 2 },
+    { text: 'Serve to Excel', ground: coat(PANEL, 1.22), ink: '#fff', w: 3.2, h: .45, at: [face - .035, mid + 3.8], y: 3.85, yaw: -Math.PI / 2 },
     { text: 'SAVEETHA', blocks: ['#e2a524', '#d8d4e8', '#e2a524'], ground: '#5b2a7a', ink: '#fff', w: 1.6, h: 3.2, at: [69, door.z0 - 11], y: .25, yaw: -Math.PI / 2 },
     { blocks: ['#3b5c9c', '#7f8fa8', '#3b5c9c'], ground: '#e7e9ec', ink: '#23386a', w: 2.4, h: 2.6, at: [70, door.z1 + 6], y: .6, yaw: -Math.PI / 2 },
     { blocks: ['#6a7a8c', '#a4553f', '#3b5c9c'], ground: '#dde1e6', ink: '#23386a', w: 2, h: 2.6, at: [72.5, door.z1 + 10], y: .6, yaw: -Math.PI / 2 },
@@ -328,7 +324,7 @@ export function buildMedicalCollege(tex, q) {
   // Paved forecourt from the arcade to the doors.
   flat(paving, new THREE.Shape(MEDICAL.court.map(([x, z]) => new THREE.Vector2(x, -z))), .05);
   porch(paint, low, obbs, circles, glass);
-  lawns(paint, low, obbs);
+  lawns(group, paint, low, obbs);
 
   // Solar rows as long tilted sheets with a pale lower edge.
   for (const { a, b, side } of solarRows()) {
@@ -358,9 +354,10 @@ export function buildMedicalCollege(tex, q) {
 
   // The tour's light dulls paint, so this building's is lifted.
   const lift = new THREE.Color().setScalar(1.22);
-  const facade = (seed, wallColor, extra) => facadeMaterial(T.facade({ seed, wall: wallColor, glass: [44, 56, 66], frame: [226, 228, 228], cols: 4, rows: 4, win: [.24, .76, .22, .74], mullions: 1, transom: false, blinds: .25, stain: .2, ...extra }), { color: lift });
-  const trim = paint.material(tex);
-  trim.color.copy(lift);
+  const facade = (seed, wallColor, extra) => facadeMaterial(T.facade({ seed, wall: wallColor, glass: [44, 56, 66], frame: [226, 228, 228], cols: 4, rows: 4, win: [.24, .76, .22, .74], mullions: 1, transom: false, blinds: .25, stain: .04, ...extra }), { color: lift });
+  // Smooth paint: the shared weathering gives it grain, dust and faint rain marks, without the
+  // upright streaks of the plaster texture.
+  const trim = groundShade(new THREE.MeshStandardMaterial({ color: lift, vertexColors: true, roughness: .88 }));
   group.add(mesh(wing.build(), facade(61, [236, 238, 240]), { name: 'medical-wings' }));
   group.add(mesh(front.build(), facade(62, [236, 232, 220], { win: [.21, .79, .24, .74] }), { name: 'medical-front' }));
   group.add(mesh(paint.build(), trim, { name: 'medical-trim' }));
@@ -388,10 +385,13 @@ function porch(paint, low, obbs, circles, glass) {
   for (let x = x0 + 2; x < x1 - 2; x += 4) {
     for (const z of [z0 + 3.4, (z0 + z1) / 2, z1 - 3.4]) glass.push(new THREE.PlaneGeometry(.45, .45).rotateX(Math.PI / 2).translate(x, under + .34, z));
   }
-  for (const [a, b, c, d] of [[x0, x0 + .4, z0, z1], [x0 + .4, x1, z0, z0 + .4], [x0 + .4, x1, z1 - .4, z1]]) {
-    block(CHARCOAL, a, b, c, d, under, under + .5, true);
+  for (const [a, b, c, d] of [[x0 + .06, x0 + .4, z0 + .06, z1 - .06], [x0 + .4, x1, z0 + .06, z0 + .4], [x0 + .4, x1, z1 - .4, z1 - .06]]) {
     block(TERRACOTTA, a, b, c, d, under + .5, under + 1.7);
-    block(CHARCOAL, a, b, c, d, under + 1.7, under + 2);
+  }
+  // The two charcoal beams round the three open sides, their edges chamfered except at low.
+  const cut = low ? 0 : .09;
+  for (const [y0, y1] of [[under, under + .5], [under + 1.7, under + 2]]) {
+    rim(paint.tone(CHARCOAL), MEDICAL.porch, [[-.4, y0], [-cut, y0], [0, y0 + cut], [0, y1 - cut], [-cut, y1], [-.4, y1], [-.4, y0]]);
   }
   // White diamonds along the three outer faces.
   for (const [from, to, out] of [[[x0, z1], [x0, z0], [-1, 0]], [[x0, z0], [x1, z0], [0, -1]], [[x1, z1], [x0, z1], [0, 1]]]) {
@@ -410,6 +410,14 @@ function porch(paint, low, obbs, circles, glass) {
     paint.prism('#f5d57a', ring(x, z, r, n), .25, 3.9);
     paint.prism(CHARCOAL, ring(x, z, r, n), 3.9, under + .35);
     for (const y of [1.3, 2.6]) paint.prism('#a58e50', ring(x, z, r + .008, n), y, y + .03);
+    // Rounded collars where the two colours meet and on the plinth.
+    if (!low) {
+      for (const [color, y, out] of [['#a58e50', 3.9, .045], ['#8f8262', .25, .04]]) {
+        for (const [from, to, y0, y1] of [[r, r + out, y - .06, y - .02], [r + out, r + out, y - .02, y + .03], [r + out, r, y + .03, y + .07]]) {
+          band(paint.tone(color), x, z, from, to, y0, y1, n);
+        }
+      }
+    }
     for (let k = 0; k < 4; k++) {
       const t = k * Math.PI / 2 + Math.PI / 4;
       paint.prism(YELLOW, ring(x + (r - .02) * Math.cos(t), z + (r - .02) * Math.sin(t), .05, 4), 3.9, under);
@@ -429,26 +437,112 @@ function porch(paint, low, obbs, circles, glass) {
   }
 }
 
-// Lawns with a yellow and black kerb and a low dark red hedge inside it.
-function lawns(paint, low, obbs) {
-  const random = rng(5172), piece = low ? 1.2 : .6;
-  const block = (color, a, b, c, d, y0, y1) => paint.prism(color, [[a, c], [b, c], [b, d], [a, d]], y0, y1);
-  for (const [x0, x1, z0, z1] of MEDICAL.lawns) {
-    cap(paint.tone('#5c9a34'), [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], .09);
-    for (const e of edges([[x0, z0], [x1, z0], [x1, z1], [x0, z1]])) {
-      const n = Math.round(e.len / piece), ux = (e.q[0] - e.p[0]) / e.len, uz = (e.q[1] - e.p[1]) / e.len;
-      const at = (d, inward) => [e.p[0] + ux * d - e.nx * inward, e.p[1] + uz * d - e.nz * inward];
-      for (let i = 0; i < n; i++) paint.prism(i % 2 ? DARK : YELLOW, [at(i * e.len / n, 0), at((i + 1) * e.len / n, 0), at((i + 1) * e.len / n, .25), at(i * e.len / n, .25)], 0, .26);
-      // Clumps of uneven size, so the hedge does not read as a wall.
-      for (let d = .5; d < e.len - .9;) {
-        const end = Math.min(d + (low ? 2.4 : .28 + random() * .3), e.len - .5), out = low ? 0 : random() * .14;
-        const tone = ['#4e1a2b', '#3f1522', '#5c2233', '#34301f'][Math.floor(random() * 4)];
-        paint.prism(tone, [at(d, .42 + out), at(end, .5 + out), at(end, .8 + out), at(d, .86 + out)], .09, .28 + random() * .2);
-        d = end;
-      }
-    }
-    obbs.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hu: (x1 - x0) / 2, hv: (z1 - z0) / 2, ux: 1, uz: 0 });
+// A moulding run round the porch's three open sides. Each profile point is how far inside
+// the edge it lies, as a negative number, and its height.
+function rim(builder, { x0, x1, z0, z1 }, profile) {
+  const line = (d, y) => [[x1, z1 + d], [x0 - d, z1 + d], [x0 - d, z0 - d], [x1, z0 - d]].map(([x, z]) => new THREE.Vector3(x, y, z));
+  const outward = [[0, 1], [-1, 0], [0, -1]];
+  for (let i = 0; i + 1 < profile.length; i++) {
+    const [d0, y0] = profile[i], [d1, y1] = profile[i + 1], a = line(d0, y0), b = line(d1, y1);
+    outward.forEach(([ox, oz], k) => {
+      const n = new THREE.Vector3(ox * (y1 - y0), d0 - d1, oz * (y1 - y0)).normalize();
+      builder.quad([a[k], a[k + 1], b[k + 1], b[k]], n, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    });
   }
+}
+
+// One ring of an upright round moulding, from one radius to another.
+function band(builder, x, z, r0, r1, y0, y1, n) {
+  const low = ring(x, z, r0, n), high = ring(x, z, r1, n);
+  low.forEach((p, i) => {
+    const j = (i + 1) % n, t = (i + .5) / n * Math.PI * 2;
+    const normal = new THREE.Vector3(Math.cos(t) * (y1 - y0), r0 - r1, Math.sin(t) * (y1 - y0)).normalize();
+    builder.quad([new THREE.Vector3(p[0], y0, p[1]), new THREE.Vector3(low[j][0], y0, low[j][1]), new THREE.Vector3(high[j][0], y1, high[j][1]), new THREE.Vector3(high[i][0], y1, high[i][1])], normal, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  });
+}
+
+// The round logo on the porch wall, which faces west: four looped leaves that cross one
+// another inside a white circle.
+function logo(paint, x, y, z, n) {
+  const loop = (color, depth, cu, cv, turn, [a, b], [c, d]) => {
+    const at = (t, ru, rv) => {
+      const u = ru * Math.cos(t), v = rv * Math.sin(t);
+      return new THREE.Vector3(x - depth, y + cv + u * Math.sin(turn) + v * Math.cos(turn), z + cu + u * Math.cos(turn) - v * Math.sin(turn));
+    };
+    for (let i = 0; i < n; i++) {
+      const [s, t] = [i, i + 1].map((k) => k / n * Math.PI * 2);
+      const pts = [at(s, a, b), at(t, a, b), at(t, c, d), at(s, c, d)];
+      paint.tone(color).quad(pts, new THREE.Vector3(-1, 0, 0), pts.map((v) => [v.z, v.y]));
+    }
+  };
+  loop('#f4f1e6', 0, 0, 0, 0, [.72, .72], [.66, .66]);
+  ['#2f9e44', '#d8323c', '#2457c5', '#f08c1a'].forEach((color, k) => {
+    const turn = Math.PI / 4 + k * Math.PI / 2;
+    loop(color, .004 * (k + 1), .25 * Math.cos(turn), .25 * Math.sin(turn), turn + .35, [.37, .27], [.2, .11]);
+  });
+}
+
+// A closed outline with its corners cut again and again until it runs as one curve.
+export function rounded(pts, times) {
+  for (let k = 0; k < times; k++) {
+    pts = pts.flatMap((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      return [.25, .75].map((s) => [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]);
+    });
+  }
+  return pts;
+}
+
+// Lawns with a yellow and black kerb that turns along their curve, and inside it a low dark
+// red hedge of loose leaves over dark earth.
+function lawns(group, paint, low, obbs) {
+  const random = rng(5172), clumps = [];
+  for (const outline of MEDICAL.lawns) {
+    const pts = rounded(outline, low ? 2 : 3), sides = edges(pts);
+    const round = sides.reduce((s, e) => s + e.len, 0);
+    // The point a distance along the edge, moved in from it.
+    const at = (d, inward) => {
+      let left = ((d % round) + round) % round, i = 0;
+      while (left > sides[i].len) left -= sides[i++].len;
+      const e = sides[i], f = sides[(i + 1) % sides.length], k = left / e.len;
+      const b = sides[(i + sides.length - 1) % sides.length];
+      const [from, to] = [[b, e], [e, f]].map(([m, o]) => [(m.nx + o.nx) / 2, (m.nz + o.nz) / 2]);
+      return [0, 1].map((j) => e.p[j] + (e.q[j] - e.p[j]) * k - inward * (from[j] + (to[j] - from[j]) * k));
+    };
+    flat(paint.tone('#5c9a34'), new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), .09);
+    const blocks = 2 * Math.round(round / (low ? 2.4 : 1.2)), piece = round / blocks;
+    for (let i = 0; i < blocks; i++) {
+      const [s, t] = [i * piece, (i + 1) * piece], tone = i % 2 ? DARK : YELLOW;
+      paint.prism(tone, [at(s, 0), at(t, 0), at(t, .25), at(s, .25)], 0, .26);
+      cap(paint.tone('#35261c'), [at(s, .25), at(t, .25), at(t, 1.05), at(s, 1.05)], .1);
+    }
+    for (let d = 0; d < round; d += low ? .6 : .26) {
+      const [x, z] = at(d, .65 + (random() - .5) * .3);
+      clumps.push({ x, z, high: .35 + random() * .15, turn: random() * 6.283, tone: ['#4a1a30', '#5a1a2b', '#3d1428', '#632433', '#321a24'][Math.floor(random() * 5)] });
+    }
+    for (const e of edges(rounded(outline, 2))) {
+      obbs.push({ x: (e.p[0] + e.q[0]) / 2, z: (e.p[1] + e.q[1]) / 2, hu: e.len / 2, hv: .12, ux: (e.q[0] - e.p[0]) / e.len, uz: (e.q[1] - e.p[1]) / e.len });
+    }
+  }
+  const leaves = new THREE.MeshStandardMaterial({ roughness: .8, side: THREE.DoubleSide });
+  scatter(group, 'medical-hedge', clump(low ? 5 : 12, low ? .24 : .13), leaves, clumps.length, (i) => {
+    const c = clumps[i];
+    return { x: c.x, y: .1, z: c.z, yaw: c.turn, scale: [1, c.high, 1], color: c.tone };
+  });
+}
+
+// A tuft of pointed leaves about half a metre across and one unit high, each tipped its own way.
+function clump(count, size) {
+  const random = rng(5175), leaves = new MeshBuilder();
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.4, out = .24 * Math.sqrt((i + .5) / count), mid = new THREE.Vector3(out * Math.cos(a), .25 + random() * .65, out * Math.sin(a));
+    const along = new THREE.Vector3(Math.cos(a + random()), .2 + random() * .9, Math.sin(a + random())).normalize().multiplyScalar(size);
+    const across = new THREE.Vector3(-along.z, 0, along.x).setLength(size * .55);
+    const pts = [mid.clone().sub(along), mid.clone().add(across), mid.clone().add(along), mid.clone().sub(across)];
+    // Up and outwards, so the tuft shades as one rounded bush.
+    leaves.quad(pts, new THREE.Vector3(Math.cos(a) * .5, 1, Math.sin(a) * .5).normalize(), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
+  return leaves.build();
 }
 
 // A horizontal face from a shape drawn in x and minus z.
@@ -490,7 +584,7 @@ export function solarRows() {
 
 // Palms stand between the arcade and the building. The night photos show trees at both
 // sides of the tower's door, which faces the front road. Positions are estimates.
-export const MEDICAL_PALMS = [[60, 190], [63, 196], [61, 201], [59, 219], [60, 221], [63, 227], [67, 184], [66, 234], [59, 205], [69, 224]]
+export const MEDICAL_PALMS = [[60, 190], [63, 196], [61, 201], [59, 219], [60, 221], [63, 227], [67, 184], [66, 234], [59, 205], [59.5, 227]]
   .map(([x, z], i) => ({ x, z, s: .95 + .12 * Math.sin(i * 2.7), rot: i * 2.4, r: .3, royal: true }));
 export const TOWER_TREES = [[AHS.x - 25.2, AHS.z - 18.7, 1.25], [AHS.x - 30, AHS.z + 8.9, 1.05]].map(([x, z, s], i) => ({ x, z, s, rot: i * 2, r: .35 }));
 
