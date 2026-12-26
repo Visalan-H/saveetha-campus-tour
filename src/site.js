@@ -985,10 +985,10 @@ function scadRow(id, a, b, bays) {
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
   const rot = Math.atan2(-uz, ux);
-  const row = [turned(id, (a.x + b.x) / 2, (a.z + b.z) / 2, len, 10, 19, rot, 'scad')];
+  const row = [turned(id, (a.x + b.x) / 2, (a.z + b.z) / 2, len, 10, 19, rot, 'scad', { own: true })];
   for (let i = 0; i < bays; i++) {
     const t = ((i + 0.5) / bays) * len;
-    row.push(turned(`${id}.${i + 1}`, a.x + ux * t - uz * 12, a.z + uz * t + ux * 12, 11.5, 11.5, 14.5 - (i % 2) * 3.4, rot + Math.PI / 4, 'scad', { terrace: true }));
+    row.push(turned(`${id}.${i + 1}`, a.x + ux * t - uz * 12, a.z + uz * t + ux * 12, 11.5, 11.5, 14.5 - (i % 2) * 3.4, rot + Math.PI / 4, 'scad', { terrace: true, own: true }));
   }
   return row;
 }

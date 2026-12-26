@@ -4146,3 +4146,44 @@ test('the hospital sign wall bulges over a porch the walker can cross to the hal
   const stop = move({ x, z: z + rz + drive / 2 }, 0, -drive, .35, world);
   assert.ok(stop.z > z + rz - 1 && stop.z < z + rz, 'the fence stops a walker beside the drive');
 });
+
+test('SCAD rows keep their collision footprints and the middle street open', async () => {
+  const { buildScadRows } = await import('../src/scad-rows.js');
+  const rows = CONTEXT.filter((b) => /^4[ns](\.|$)/.test(b.id));
+  assert.equal(rows.length, 26);
+  assert.ok(rows.every((b) => b.own && !b.gone));
+  const obbs = rows.map(contextObb);
+  const beds = buildScadRows(new THREE.Scene(), { paint: {}, concrete: {} }, pickQuality({ override: 'low' }));
+  const world = { circles: [], boxes: [], obbs: [...obbs, ...beds], arcs: [] };
+  const route = [[-130, -189], [-100, -185], [-70, -181], [-40, -177], [-15, -173]];
+  for (const path of [route, [...route].reverse()]) {
+    const p = { x: path[0][0], z: path[0][1] };
+    for (const [x, z] of path.slice(1)) {
+      move(p, x - p.x, z - p.z, .35, world);
+      assert.ok(Math.hypot(p.x - x, p.z - z) < .1, `street blocked at ${p.x}, ${p.z}`);
+    }
+  }
+  for (const b of rows.filter((entry) => !entry.id.includes('.'))) {
+    const o = contextObb(b), p = { x: o.x - o.uz * (o.hv + 3), z: o.z + o.ux * (o.hv + 3) };
+    move(p, o.uz * 5, -o.ux * 5, .35, world);
+    assert.ok(Math.hypot(p.x - o.x, p.z - o.z) > o.hv, 'wall stops the walker');
+  }
+  for (const tier of ['low', 'high']) {
+    const scene = new THREE.Scene();
+    buildScadRows(scene, { paint: {}, concrete: {} }, pickQuality({ override: tier }));
+    const meshes = scene.children.filter((m) => m.name.startsWith('scad-rows-'));
+    const added = scene.children;
+    const triangles = added.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3, 0);
+    assert.ok(added.length <= 14 && triangles < (tier === 'low' ? 25000 : 80000));
+    for (const m of meshes) {
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        assert.ok(obbs.some((o) => {
+          const dx = x - o.x, dz = z - o.z;
+          return Math.abs(dx * o.ux + dz * o.uz) <= o.hu + .6 && Math.abs(-dx * o.uz + dz * o.ux) <= o.hv + .6;
+        }), `outside footprint: ${x}, ${z}`);
+      }
+    }
+  }
+});

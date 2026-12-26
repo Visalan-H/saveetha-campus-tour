@@ -5,6 +5,7 @@ import { MeshBuilder, prism, cap, box } from './geometry.js';
 import { solarArray } from './ring.js';
 import * as T from './textures.js';
 import { buildScadEnd } from './scad-end.js';
+import { buildScadRows } from './scad-rows.js';
 import { facadeMaterial, concreteMaterial, mesh } from './materials.js';
 import { standLevel } from './terrain.js';
 
@@ -36,7 +37,7 @@ const styleKey = (b) => (b.style === 'house' ? `house${b.tone ?? 0}` : b.hostel 
 // Neighbouring blocks are not surveyed. Footprints follow the March 2026
 // imagery; storeys, stair cores, sunshades, roof tanks and colours follow the
 // photos listed in site.js, or typical blocks nearby where none exists.
-export function buildContext(scene, tex) {
+export function buildContext(scene, tex, q) {
   const walls = {};
   const roofs = {};
   const trims = {};
@@ -175,6 +176,7 @@ export function buildContext(scene, tex) {
   add('shedRoofBlue', new THREE.MeshStandardMaterial({ map: corrugated(), color: '#8fb6d8', roughness: 0.5, metalness: 0.35 }), 'context-shed-roof-blue');
   add('skylight', new THREE.MeshStandardMaterial({ color: '#dfe6e6', roughness: 0.3, metalness: 0.1 }), 'context-shed-skylights');
   if (panels.length) scene.add(solarArray(panels));
+  obbs.push(...buildScadRows(scene, tex, q));
   obbs.push(...buildScadEnd(scene, tex));
   return obbs;
 }
