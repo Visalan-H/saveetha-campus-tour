@@ -73,7 +73,7 @@ test('the aerial tour links to the student disclaimer and a close control', () =
   assert.match(info, /not officially affiliated with or endorsed by Saveetha Engineering College or SIMATS/);
 });
 
-test('the tour loader draws the sign without an outside picture and offers a start button', () => {
+test('the tour loader shows one sign, has a drawn spare and offers a start button', () => {
   const page = readFileSync('src/index.html', 'utf8');
   const loader = page.match(/<div id="loader">([\s\S]*?)<\/footer>/)?.[1];
   assert.ok(loader);
@@ -89,4 +89,29 @@ test('the tour loader draws the sign without an outside picture and offers a sta
   const drawn = [...loader.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).sort();
   const sign = [...outlines.matchAll(/[`'](M[^`']+)[`']/g)].map((m) => m[1].replace(/\s+/g, ' ')).sort();
   assert.deepEqual(drawn, sign);
+});
+
+test('the drawn sign takes over only when both pictures fail', async () => {
+  const page = readFileSync('src/index.html', 'utf8');
+  const script = page.match(/<script>(\s*\/\/ Only one sign shows[^]*?)<\/script>/)[1];
+  async function open(broken, innerWidth = 412) {
+    const names = new Set(), styles = {}, window = {};
+    const loader = {
+      classList: { add: (...added) => added.forEach((name) => names.add(name)), remove: (name) => names.delete(name) },
+      style: { setProperty: (name, value) => { styles[name] = value; } },
+    };
+    class Image {
+      decode() { return broken.some((name) => this.src.includes('=' + name + '&')) ? Promise.reject(new Error('no picture')) : Promise.resolve(); }
+    }
+    const scope = { document: { getElementById: () => loader }, location: { protocol: 'https:', search: '' }, innerWidth, innerHeight: 900, Image, window, matchMedia: () => ({ addEventListener() {} }) };
+    new Function(...Object.keys(scope), script)(...Object.values(scope));
+    const atOnce = names.has('lit');
+    await window.signPicture;
+    return { atOnce, photo: names.has('lit'), pictures: Object.keys(styles).sort() };
+  }
+  assert.deepEqual(await open([]), { atOnce: true, photo: true, pictures: ['--dark', '--sign'] });
+  assert.deepEqual(await open(['tall']), { atOnce: true, photo: true, pictures: ['--dark'] });
+  assert.deepEqual(await open(['tall-dark']), { atOnce: true, photo: true, pictures: ['--sign'] });
+  assert.deepEqual(await open(['tall', 'tall-dark']), { atOnce: true, photo: false, pictures: [] });
+  assert.deepEqual(await open([], 900), { atOnce: false, photo: false, pictures: [] });
 });
