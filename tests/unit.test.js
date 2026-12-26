@@ -4146,3 +4146,25 @@ test('the hospital sign wall bulges over a porch the walker can cross to the hal
   const stop = move({ x, z: z + rz + drive / 2 }, 0, -drive, .35, world);
   assert.ok(stop.z > z + rz - 1 && stop.z < z + rz, 'the fence stops a walker beside the drive');
 });
+
+test('the grey tower replaces its context block and its court bay stops a walker', async () => {
+  const { buildGreyTower, TOWER, COURT_BAY } = await import('../src/grey-tower.js');
+  const plot = CONTEXT.find((b) => b.id === '5i');
+  assert.ok(plot.own);
+  for (const tier of ['low', 'high']) {
+    const scene = new THREE.Scene(), obbs = [contextObb(plot)];
+    buildGreyTower(scene, { paint: {}, concrete: {} }, { tier }, obbs);
+    const concrete = new THREE.Box3().setFromObject(scene.getObjectByName('grey-tower-concrete'));
+    assert.ok(concrete.max.y >= TOWER.floor * TOWER.floors - .01);
+    assert.ok(concrete.min.x >= TOWER.west - .3 && concrete.max.x <= TOWER.east + .3);
+    const bay = new THREE.Box3().setFromObject(scene.getObjectByName('grey-tower-brick'));
+    assert.ok(Math.abs(bay.max.z - COURT_BAY.south) < .01);
+    const world = { circles: [], boxes: [], obbs, arcs: [], kerbs: [] };
+    const p = { x: 205, z: -140 };
+    move(p, 0, -10, .35, world);
+    assert.ok(p.z > COURT_BAY.south, `walked into the bay at ${p.z}`);
+    const along = { x: 190, z: -140 };
+    move(along, 15, 0, .35, world);
+    assert.ok(Math.abs(along.x - 205) < .05, 'court route stays open');
+  }
+});

@@ -9,6 +9,7 @@ import { campusDetails } from './grounds.js';
 import { buildBenchPath } from './bench-path.js';
 import { buildHostelRoad } from './hostel-road.js';
 import { buildBrickHostel, BRICK_CARS } from './brick-hostel.js';
+import { buildGreyTower } from './grey-tower.js';
 import { buildSlopeFoot } from './slope-foot.js';
 import { buildSouthHostel } from './south-hostel.js';
 import { buildFrontWalk } from './front-walk.js';
@@ -548,6 +549,7 @@ export function buildLandscape(scene, tex, q) {
   buildNoyyal(scene, tex, q, obbs, kerbZones);
   buildFrontWalk(scene, tex, q, obbs, kerbZones);
   lamps.push(...buildBrickHostel(scene, tex, q, obbs, kerbZones));
+  buildGreyTower(scene, tex, q, obbs);
   const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
   lamps.push(...buildSlopeFoot(scene, q, obbs));
   buildStarGarden(scene, tex, q, obbs, kerbZones);

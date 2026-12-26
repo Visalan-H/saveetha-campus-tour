@@ -1058,7 +1058,7 @@ export const CONTEXT = [
   rect('5f', 136, 160, -163, -144, 18, 'white'),
   rect('5g', 163, 221, -201, -188, 24, 'cream'),
   rect('5h', 189, 221, -188, -172, 20, 'grey'),
-  rect('5i', 161, 221, -170, -147, 24, 'concrete'),
+  rect('5i', 161, 221, -170, -147, 24, 'concrete', { own: true }),
   rect('5j', 221, 239, -192, -166, 26, 'pink'),
   rect('5k', 92, 158, -149, -129, 13.6, 'grey', { own: true }),
   // 6. Light-blue roofed hall on the north-east bank of the pond.
