@@ -749,8 +749,12 @@ export const SLOPE_TREES = [106, 112.5, 119, 125.5, 132, 147, 154, 160.5, 168, 1
   .map((x, i) => ({ x, z: lowRoadZ(x) + 6.85 + .2 * Math.sin(i * 2.7), s: 1.2 + .15 * Math.sin(i * 1.9), r: .22, rot: i * 2.3, open: true }));
 // Slat benches behind the two-wheelers, facing the road.
 export const SLOPE_BENCHES = [109.5, 122.5, 129, 217].map((x) => ({ x, z: lowRoadZ(x) + 7.8 }));
-// Swept soil under the grove; keep seeded tree positions.
-export const inGroveSoil = (x, z) => x >= 140 && x <= 203 && z >= lowRoadZ(x) + 8.9 && z <= -92;
+// Swept soil under the grove, and the plot of the house beside it. Seeded trees keep their places.
+export const GROVE_SOIL = [129.6, 203];
+export const inGroveSoil = (x, z) => x >= 116.5 && x <= 203 && z >= lowRoadZ(x) + 8.9 && z <= (x < GROVE_SOIL[0] ? -86.4 : -92);
+// Young trees with thin trunks between the older ones.
+export const GROVE_TREES = [[143.4, -94.8], [154.6, -103.6], [158.4, -99.6], [163.6, -102.4], [170.4, -98], [176.8, -102.2], [184.6, -97.2], [191.4, -102.6]]
+  .map(([x, z], i) => ({ x, z, s: .62 + .1 * Math.sin(i * 2.3), r: .12, rot: i * 1.7, open: true }));
 
 // The tree-lined two-wheeler parking road on the south bank of the pond. It leaves the college
 // road near the top of the slope, runs west above the water and turns north up the west bank.
@@ -1918,7 +1922,7 @@ export function planSite(q) {
     if (besideHostelRoad(p.x, p.z, .8) || (s > 40 && s < 82 && w > 0 && w < 20)) p.hidden = true;
   }
   // Use explicit rotations so the yard does not shift plants elsewhere.
-  courtPlants.trees.push(...GARDEN_TREES, ...VERGE_TREES, ...BED_TREES, ...SHADE_TREES, ...SLOPE_TREES);
+  courtPlants.trees.push(...GARDEN_TREES, ...VERGE_TREES, ...BED_TREES, ...SHADE_TREES, ...SLOPE_TREES, ...GROVE_TREES);
   courtPlants.trunks.push(...GARDEN_TREES, ...VERGE_TREES, ...ROW_PALMS, ...BED_PALMS, ...BED_TREES, ...SHADE_TREES);
   // The entrance island is planted by hand. The pots on the steps stay.
   const byDoors = (p) => {

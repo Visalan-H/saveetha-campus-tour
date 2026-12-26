@@ -2,19 +2,22 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concreteMaterial, mesh } from './materials.js';
 import { gritAndLeaves, GRIT_TILE } from './roadside-textures.js';
-import { corrugated, scatter } from './slope-foot.js';
-import { lowRoadZ } from './site.js';
+import { scatter } from './slope-foot.js';
+import { GROVE_SOIL, GROVE_TREES, lowRoadZ } from './site.js';
 import { rng } from './rng.js';
 import { carMeshes } from './cars.js';
 
-// The house footprint and front direction are estimates from the 2026 walk.
-// It is narrower and further south than the first satellite estimate to clear the road and trees.
-export const GROVE_HOUSE = { x0: 116, x1: 128, z0: -103, z1: -93, height: 10.2 };
+// The layout follows a May 2026 walk. The house stands west of the grove with its porch to
+// the south. Benches fill the ground beside its east wall in close rows that face a small
+// shelter, and older ones stand along the road. Exact positions are estimates.
+export const GROVE_HOUSE = { x0: 118.2, x1: 128.2, z0: -105, z1: -93, height: 10.2 };
+const SHELTER = { x: 134, z: -94.6 };
+const ROWS = [[132.9, 134.9], [132.2, 134.2], [132, 133.9, 135.8], [132.2, 134.1, 136], [131.9, 133.8, 135.7], [132.1, 134, 135.9]];
 export const GROVE_BENCHES = [
-  ...[144, 157, 171, 183, 192].map((x) => ({ x, z: lowRoadZ(x) + 7.8, yaw: Math.PI })),
-  ...[-105, -101.5, -97.5].flatMap((z, row) => [164, 169, 174, 179].map((x, i) =>
-    ({ x: x + .13 * Math.sin(i * 2 + row), z: z + .12 * Math.sin(i * 3), yaw: .04 * Math.sin(i * 2.3 + row) }))),
+  ...[134.6, 144, 157, 171, 183, 192].map((x) => ({ x, z: lowRoadZ(x) + 7.8, yaw: Math.PI, color: '#744238' })),
+  ...ROWS.flatMap((row, k) => row.map((x, i) => ({ x, z: -98 - k * 1.3 + .1 * Math.sin(i * 4 + k * 2.3), yaw: .07 * Math.sin(i * 2.7 + k * 1.9), color: '#a63a2f' }))),
 ];
+const GROVE_CARS = [{ x: 145.6, z: -102.4, yaw: .3, color: '#e4e5e3' }, { x: 151, z: -101.6, yaw: .2, color: '#1f2326' }];
 
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 function addBatch(scene, name, parts, material) {
@@ -22,16 +25,16 @@ function addBatch(scene, name, parts, material) {
   scene.add(mesh(geometry, material, { name }));
 }
 function ground(scene, q) {
-  const x0 = 140, x1 = 203, points = [[x0, lowRoadZ(x0) + 8.76], [x1, lowRoadZ(x1) + 8.76], [x1, -92], [x0, -92]];
-  const geo = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .025, 0);
+  const [x0, x1] = GROVE_SOIL, points = [[x0, lowRoadZ(x0) + 8.76], [x1, lowRoadZ(x1) + 8.76], [x1, -92], [x0, -92]];
+  const geo = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .075, 0);
   const p = geo.attributes.position, uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / GRIT_TILE, p.getZ(i) / GRIT_TILE);
   const mat = new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: '#ffffff', emissive: '#55504c', emissiveIntensity: .38, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   scene.add(mesh(geo, mat, { name: 'grove-soil', cast: false }));
   const random = rng(1581), count = q.tier === 'low' ? 240 : 700;
   scatter(scene, 'grove-leaves', new THREE.PlaneGeometry(.12, .055).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide }), count, () => {
-    const x = 141 + random() * 61, z0 = lowRoadZ(x) + 9.05;
-    return { x, z: z0 + random() * (-92.2 - z0), y: .045, scale: .5 + random(), color: ['#78644a', '#957d5c', '#625341'][Math.floor(random() * 3)] };
+    const x = 130 + random() * 72, z0 = lowRoadZ(x) + 9.05;
+    return { x, z: z0 + random() * (-92.2 - z0), y: .09, scale: .5 + random(), color: ['#78644a', '#957d5c', '#625341'][Math.floor(random() * 3)] };
   });
 }
 
@@ -49,32 +52,64 @@ function benches(scene, tex, obbs) {
   outline.lineTo(.16, 0); outline.quadraticCurveTo(0, .23, -.16, 0); outline.closePath();
   for (const x of [-.58, .58]) frames.push(new THREE.ExtrudeGeometry(outline, { depth: .12, bevelEnabled: false, curveSegments: 6 }).rotateY(Math.PI / 2).translate(x - .06, 0, 0));
   const shape = (parts) => mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g));
-  const a = new THREE.InstancedMesh(shape(slats), new THREE.MeshStandardMaterial({ color: '#963d30', roughness: .8 }), GROVE_BENCHES.length);
+  const a = new THREE.InstancedMesh(shape(slats), new THREE.MeshStandardMaterial({ roughness: .62 }), GROVE_BENCHES.length);
   const b = new THREE.InstancedMesh(shape(frames), concreteMaterial(tex, '#aaa59e', { roughness: .95 }), GROVE_BENCHES.length);
   const matrix = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), scale = new THREE.Vector3(1, 1, 1);
-  GROVE_BENCHES.forEach(({ x, z, yaw }, i) => {
+  GROVE_BENCHES.forEach(({ x, z, yaw, color }, i) => {
     matrix.compose(pos.set(x, 0, z), quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale);
     a.setMatrixAt(i, matrix); b.setMatrixAt(i, matrix);
+    a.setColorAt(i, new THREE.Color(color));
     obbs.push({ x, z, hu: .75, hv: .27, ux: Math.cos(yaw), uz: -Math.sin(yaw), maxY: .5, surface: true, seat: { canTurn: true } });
   });
   for (const [m, name] of [[a, 'grove-bench-slats'], [b, 'grove-bench-frames']]) { m.name = name; m.castShadow = m.receiveShadow = true; scene.add(m); }
 }
 
+// One slope of a hipped sheet roof. Every second line stands proud, as pressed sheet does.
+function ribbedSlope(a, b, ridgeA, ridgeB, rise = .95) {
+  const n = 2 * Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / .17), positions = [];
+  const at = (i, up) => {
+    const t = i / n, [p, q] = up ? [ridgeA, ridgeB] : [a, b];
+    return [p[0] + (q[0] - p[0]) * t, (up ? rise : 0) + (i % 2) * .035, p[1] + (q[1] - p[1]) * t];
+  };
+  for (let i = 0; i < n; i++) positions.push(...at(i, 0), ...at(i, 1), ...at(i + 1, 0), ...at(i + 1, 0), ...at(i, 1), ...at(i + 1, 1));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 function shelter(scene, obbs) {
-  const x = 195, z = -99.7, steel = [], roof = [];
-  for (const dx of [-2, 2]) for (const dz of [-1.6, 1.6]) {
+  const { x, z } = SHELTER, steel = [], roof = [];
+  for (const dz of [-1.1, 1.1]) steel.push(box(2.6, .05, .05, x, .95, z + dz), box(3, .07, .1, x, .04, z + dz));
+  for (const dx of [-1.3, 1.3]) for (const dz of [-1.1, 1.1]) {
     steel.push(box(.075, 2.8, .075, x + dx, 1.4, z + dz));
     obbs.push({ x: x + dx, z: z + dz, hu: .06, hv: .06, ux: 1, uz: 0 });
   }
-  for (const side of [-1, 1]) roof.push(corrugated(4.5, 2.15, .16, .025).rotateX(-Math.PI / 2 + side * .34).translate(x, 3.12, z + side * .95));
+  const eave = [[-1.8, -1.5], [1.8, -1.5], [1.8, 1.5], [-1.8, 1.5]], ridge = [[-.55, 0], [.55, 0], [.55, 0], [-.55, 0]];
+  for (let side = 0; side < 4; side++) roof.push(ribbedSlope(eave[side], eave[(side + 1) % 4], ridge[side], ridge[(side + 1) % 4]).translate(x, 2.75, z));
   addBatch(scene, 'grove-shelter-posts', steel, new THREE.MeshStandardMaterial({ color: '#5e493f', roughness: .86, metalness: .2 }));
   addBatch(scene, 'grove-shelter-roof', roof, new THREE.MeshStandardMaterial({ color: '#794a3e', roughness: .85, metalness: .15, side: THREE.DoubleSide }));
 }
 
-function house(scene, tex, obbs) {
-  const pale = [], grey = [], dark = [], rail = [], tile = [], gold = [], silver = [], brown = [];
+// The house is drawn with its front to +x and then turned to face south. The turn also
+// swaps left and right, so the triangles change their winding.
+const HOUSE_TURN = new THREE.Matrix4().set(0, 0, 1, 221.2, 0, 1, 0, 0, 1, 0, 0, -221, 0, 0, 0, 1);
+function turned(g) {
+  const flat = g.index ? g.toNonIndexed() : g;
+  flat.applyMatrix4(HOUSE_TURN);
+  for (const { array, itemSize } of Object.values(flat.attributes)) for (let i = 0; i < array.length; i += itemSize * 3) for (let k = 0; k < itemSize; k++) {
+    const second = i + itemSize + k, third = second + itemSize, value = array[second];
+    array[second] = array[third];
+    array[third] = value;
+  }
+  return flat;
+}
+
+function house(scene, tex, blocks) {
+  const obbs = { push: (o) => blocks.push({ ...o, x: o.z + 221.2, z: o.x - 221, hu: o.hv, hv: o.hu }) };
+  const pale = [], grey = [], dark = [], rail = [], tile = [], gold = [], silver = [], brown = [], lilac = [];
   // Swept earth and pavers cover the forecourt without changing the paved path.
-  const earth = new THREE.PlaneGeometry(23, 16).rotateX(-Math.PI / 2).translate(125.5, .035, -101);
+  const earth = new THREE.PlaneGeometry(13, 20).rotateX(-Math.PI / 2).translate(123, .035, -96.4);
   scene.add(mesh(earth, new THREE.MeshStandardMaterial({ color: '#ada399', roughness: 1 }), { name: 'grove-house-earth', cast: false }));
   tile.push(box(4.8, .035, 6, 128.5, .06, -97));
   // A recessed middle bay leaves deep balcony openings on the east-facing front.
@@ -112,14 +147,18 @@ function house(scene, tex, obbs) {
     for (let dz = -length / 2 + .25; dz < length / 2; dz += .42) rail.push(new THREE.TorusGeometry(.12, .012, 5, 10).rotateY(Math.PI / 2).translate(129.1, 1.34, z + dz));
     obbs.push({ x: 129.1, z, hu: .12, hv: length / 2, ux: 1, uz: 0 });
   }
-  // The road-side wall and its ironwork follow the house plot.
-  grey.push(box(13, .5, .23, 122.6, .25, -103.8));
-  rail.push(box(13, .05, .05, 122.6, 1.5, -103.8));
-  for (let x = 116.2; x < 129; x += .28) {
-    rail.push(box(.035, 1.1, .035, x, 1.05, -103.8));
-    gold.push(new THREE.ConeGeometry(.045, .12, 4).translate(x, 1.66, -103.8));
+  // A stained wall with ironwork runs along both sides of the plot.
+  for (const z of [-103.8, -91.9]) {
+    grey.push(box(13.2, .85, .23, 122.6, .42, z));
+    rail.push(box(13.2, .05, .05, 122.6, 1.75, z), box(13.2, .04, .04, 122.6, .98, z));
+    for (let x = 116.1; x < 129.1; x += .28) {
+      rail.push(box(.03, 1.05, .03, x, 1.35, z));
+      gold.push(new THREE.ConeGeometry(.04, .12, 4).translate(x, 1.92, z));
+    }
+    obbs.push({ x: 122.6, z, hu: 6.6, hv: .12, ux: 1, uz: 0 });
   }
-  obbs.push({ x: 122.6, z: -103.8, hu: 6.5, hv: .12, ux: 1, uz: 0 });
+  // The side towards the benches has a lilac ground floor.
+  lilac.push(box(10, 3.1, .03, 121, 1.6, -92.99));
   // Both gate leaves fold back beside the opening.
   for (const z of [-100.35, -95.25]) {
     rail.push(box(1.65, .05, .05, 129.9, 1.5, z));
@@ -152,7 +191,7 @@ function house(scene, tex, obbs) {
   ctx.fillStyle = '#202020'; ctx.fillRect(0, 0, 512, 96);
   ctx.fillStyle = '#fff'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('PAALARU RESIDENCY', 256, 60);
   const signMap = new THREE.CanvasTexture(signCanvas); signMap.colorSpace = THREE.SRGBColorSpace;
-  const sign = mesh(new THREE.PlaneGeometry(1.9, .36).rotateY(Math.PI / 2).translate(128.08, 4.45, -101.7), new THREE.MeshStandardMaterial({ map: signMap }), { name: 'grove-house-sign' });
+  const sign = mesh(new THREE.PlaneGeometry(1.9, .36).translate(119.5, 4.45, -92.92), new THREE.MeshStandardMaterial({ map: signMap }), { name: 'grove-house-sign' });
   scene.add(sign);
   const colour = (list, value) => {
     const c = new THREE.Color(value);
@@ -162,26 +201,40 @@ function house(scene, tex, obbs) {
       g.setAttribute('color', new THREE.BufferAttribute(values, 3));
     }
   };
-  colour(dark, '#303d40'); colour(brown, '#72544a');
+  colour(dark, '#303d40'); colour(brown, '#72544a'); colour(lilac, '#b5afc0');
   colour(rail, '#454b49'); colour(silver, '#bfc5c5');
   const materials = [
     ['grove-house-plaster', pale, new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: .9 })],
     ['grove-house-grey', grey, concreteMaterial(tex, '#8d9092', { roughness: .95 })],
-    ['grove-house-windows', [...dark, ...brown], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 })],
+    ['grove-house-windows', [...dark, ...brown, ...lilac], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 })],
     ['grove-house-metal', [...rail, ...silver], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .55 })],
     ['grove-house-tiles', tile, new THREE.MeshStandardMaterial({ color: '#a34138', roughness: .9, side: THREE.DoubleSide })],
     ['grove-house-finials', gold, new THREE.MeshStandardMaterial({ color: '#b99b43', roughness: .55, metalness: .5 })],
   ];
-  for (const [name, parts, material] of materials) addBatch(scene, name, parts, material);
+  for (const [name, parts, material] of materials) addBatch(scene, name, parts.map(turned), material);
   obbs.push({ x: 121, z: -98, hu: 5, hv: 5, ux: 1, uz: 0 });
-  const cars = carMeshes(1, true, { far: true }), transform = new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(128.1, .08, -97);
-  cars.forEach((car, i) => { car.setMatrixAt(0, transform); if (!i) car.setColorAt(0, new THREE.Color('#702528')); car.name = 'grove-porch-car'; car.castShadow = car.receiveShadow = true; scene.add(car); });
-  obbs.push({ x: 128.1, z: -97, hu: 1.8, hv: .85, ux: 1, uz: 0 });
+}
+
+// One car stands under the porch and two on the soil.
+function parkedCars(scene, obbs) {
+  const list = [{ x: 124.2, z: -93, yaw: Math.PI, color: '#702528' }, ...GROVE_CARS];
+  carMeshes(list.length, true, { far: true }).forEach((car, part) => {
+    list.forEach(({ x, z, yaw, color }, i) => {
+      car.setMatrixAt(i, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, x < 130 ? .08 : .03, z));
+      if (!part) car.setColorAt(i, new THREE.Color(color));
+    });
+    car.name = 'grove-cars';
+    car.castShadow = car.receiveShadow = true;
+    scene.add(car);
+  });
+  for (const { x, z, yaw } of list) obbs.push({ x, z, hu: .85, hv: 1.8, ux: Math.cos(yaw), uz: -Math.sin(yaw) });
 }
 
 export function buildBenchGrove(scene, tex, q, obbs) {
   ground(scene, q);
   benches(scene, tex, obbs);
+  for (const { x, z, r } of GROVE_TREES) obbs.push({ x, z, hu: r, hv: r, ux: 1, uz: 0 });
   shelter(scene, obbs);
   house(scene, tex, obbs);
+  parkedCars(scene, obbs);
 }
