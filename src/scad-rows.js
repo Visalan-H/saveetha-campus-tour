@@ -29,7 +29,7 @@ export function buildScadRows(scene, tex, q) {
       const y = f * floor;
       box(frame, -x, x, Math.max(0, y - .25), y + .17, -z, z);
     }
-    const spacing = bay ? 1 : Math.ceil(b.w / 4.1);
+    const spacing = bay ? 2 : Math.ceil(b.w / 4.1);
     for (let i = 0; i <= spacing; i++) {
       const px = -x + (2 * x * i) / spacing;
       for (const pz of [-z, z]) box(frame, px - .18, px + .18, 0, top, pz - .18, pz + .18);
@@ -42,11 +42,22 @@ export function buildScadRows(scene, tex, q) {
       const a = x - 1.3, c = z - 1.3;
       for (let f = 0; f <= levels; f++) {
         const y = top + .27 + f * floor;
-        box(upper, -a, a, y, y + .25, -c, c);
+        box(upper, -a, a, y, y + .5, -c, c);
       }
+      for (const side of [-1, 1]) box(upper, -a, a, top + .77 + levels * floor, top + 1.25 + levels * floor, side * c - .15, side * c + .15);
       for (const px of [-a + .22, a - .22]) for (const pz of [-c + .22, c - .22]) {
         box(upper, px - .22, px + .22, top + .27, top + .27 + levels * floor, pz - .22, pz + .22);
         if (q.tier !== 'low') box(steel, px - .025, px + .025, top + .52 + levels * floor, top + 1.25 + levels * floor, pz - .025, pz + .025);
+      }
+    }
+    if (!bay) {
+      for (let f = 0; f <= 3; f++) {
+        const y = top + .27 + f * floor;
+        box(upper, -x, x, y, y + .5, -z + 1, z - 1);
+      }
+      for (let i = 0; i <= 12; i++) {
+        const px = -x + 2 * x * i / 12;
+        for (const pz of [-z + 1.2, z - 1.2]) box(upper, px - .23, px + .23, top, top + 10.47, pz - .23, pz + .23);
       }
     }
     add(white ? 'white' : 'dark', frame, b);
