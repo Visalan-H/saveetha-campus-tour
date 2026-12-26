@@ -4044,3 +4044,29 @@ test('the model road stops at the hospital drive', () => {
   assert.equal(road.b.z, HOSPITAL.roadEnd);
   assert.equal(ROADS.find((r) => r.a?.x === -102 && r.a.z === 102).b.z, 265, 'the planting still sees the old line');
 });
+
+test('the medical college porch covers a walkable drop-off on round columns', async () => {
+  const { MEDICAL, inMedical } = await import('../src/site.js');
+  const { buildMedicalCollege, MEDICAL_PALMS } = await import('../src/medical-college.js');
+  const { obbs, circles, group } = withCanvas(() => buildMedicalCollege({ concrete: {}, paint: {} }, pickQuality({ override: 'high' })));
+  const world = { circles: [...circles, ...MEDICAL_PALMS], boxes: [], obbs, arcs: [] };
+  const { porch, lawns, door } = MEDICAL;
+  assert.ok(porch.under >= 7 && porch.x1 - porch.x0 >= 10);
+  // From the arcade opening, under the porch, to the doors.
+  for (const z of [209.5, 212, 213.5]) {
+    const p = move({ x: 56, z }, door.x - 1 - 56, 0, .35, world);
+    assert.ok(Math.hypot(p.x - door.x + 1, p.z - z) < .05, `stopped at ${p.x},${p.z}`);
+  }
+  for (const [x, z] of porch.columns) {
+    const p = move({ x: x - 3, z }, 3, 0, .35, { circles, boxes: [], obbs: [], arcs: [] });
+    assert.ok(Math.hypot(p.x - x, p.z - z) > porch.r, 'walked through a column');
+  }
+  for (const [x0, x1, z0, z1] of lawns) assert.ok(z1 < 209 || z0 > 215, `lawn ${x0},${x1} in the way in`);
+  for (const p of MEDICAL_PALMS) assert.ok(!inMedical(p.x, p.z) && porch.columns.every(([x, z]) => Math.hypot(p.x - x, p.z - z) > porch.r + p.r));
+  // Nothing of the building hangs below head height between the columns.
+  const trim = group.getObjectByName('medical-trim').geometry.attributes.position;
+  for (let i = 0; i < trim.count; i++) {
+    const x = trim.getX(i), y = trim.getY(i), z = trim.getZ(i);
+    if (x > porch.x0 + 2 && x < porch.x1 - 4 && z > porch.z0 + 3 && z < porch.z1 - 3) assert.ok(y < .15 || y > porch.under, `${x},${y},${z} in the drop-off`);
+  }
+});
