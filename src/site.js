@@ -950,16 +950,17 @@ export const FRONT_ROAD = ROADS.find((r) => r.kind === 'line' && r.a.x === 44 &&
 export const FRONT_WALK = {
   west: 30, east: 38.5, lift: .18, from: 108, to: 222, crossing: [163, 169],
   road: { from: 106, to: 226 },
-  arcade: { west: 52.2, east: 55.3, door: [209, 215] },
+  // Openings for the medical college door and for the library door of the tower.
+  arcade: { west: 52.2, east: 55.3, door: [209, 215], library: [118, 130] },
 };
 // Trees grow through the floor and roof, mostly along the west row. Royal palms stand in the
 // east hedge. Spacing and every position are estimates.
 export const FRONT_TREES = [[31.7, 113], [31.5, 122], [31.8, 131.5], [36.9, 135], [31.6, 141], [31.7, 151], [31.5, 158], [36.8, 173], [31.7, 176], [31.5, 186], [31.8, 195], [36.9, 199], [31.6, 204], [31.7, 214]]
   .map(([x, z], i) => ({ x, z, r: .22, rot: i * 2.4 }));
-export const FRONT_PALMS = [112, 121, 131, 140, 149, 158, 174, 183, 196, 205, 219]
+export const FRONT_PALMS = [112, 116, 131, 140, 149, 158, 174, 183, 196, 205, 219]
   .map((z, i) => ({ x: 49.4, z, r: .3, s: 1.02 + .08 * Math.sin(i * 2.1), sy: 1.05 + .1 * Math.sin(i * 1.3), rot: i * 1.9, peacock: z === 140 || z === 196 }));
 export const FRONT_HEDGE = Array.from({ length: 135 }, (_, i) => ({ x: 48.95, z: 108.4 + i * .84, s: .8 + .06 * Math.sin(i * 1.7), rot: i * 2.4 }))
-  .filter(({ z }) => z < FRONT_WALK.arcade.door[0] - .3 || z > FRONT_WALK.arcade.door[1] + .3);
+  .filter(({ z }) => [FRONT_WALK.arcade.library, FRONT_WALK.arcade.door].every(([a, b]) => z < a - .3 || z > b + .3));
 export const frontWalkSpans = () => [[FRONT_WALK.from, FRONT_WALK.crossing[0]], [FRONT_WALK.crossing[1], FRONT_WALK.to]];
 export function frontWalkHeight(x, z) {
   const { west, east, lift } = FRONT_WALK;

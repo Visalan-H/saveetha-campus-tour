@@ -52,7 +52,7 @@ export function buildCampus(scene, q, aniso) {
   const block = buildBlock(tex, q);
   scene.add(block.group);
   scene.add(block.interior);
-  const ahs = buildAhs(scene, tex);
+  const ahs = buildAhs(scene, tex, q);
   const medical = buildMedicalCollege(tex, q);
   scene.add(medical.group);
   const land = buildLandscape(scene, tex, q);
