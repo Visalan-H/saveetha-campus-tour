@@ -5,6 +5,7 @@ import * as T from './textures.js';
 import { facadeMaterial, concreteMaterial, glowAtNight, mesh } from './materials.js';
 import { rng } from './rng.js';
 import { AHS, MEDICAL, inMedical, inOutline } from './site.js';
+import { atTowerDoor } from './ahs.js';
 
 // Saveetha Medical College after the March 2026 satellite view, two 2025 drone films, one
 // night photo of December 2026 from across the front road and two edited daytime photos of
@@ -488,16 +489,15 @@ export function solarRows() {
 }
 
 // Palms stand between the arcade and the building. The night photos show trees at both
-// sides of the tower's door. Positions are estimates.
+// sides of the tower's door, which faces the front road. Positions are estimates.
 export const MEDICAL_PALMS = [[60, 190], [63, 196], [61, 201], [59, 219], [60, 221], [63, 227], [67, 184], [66, 234], [59, 205], [69, 224]]
   .map(([x, z], i) => ({ x, z, s: .95 + .12 * Math.sin(i * 2.7), rot: i * 2.4, r: .3, royal: true }));
-export const TOWER_TREES = [[AHS.x - 15.5, AHS.z - 21, 1.25], [AHS.x + 15, AHS.z - 21.5, 1.05]].map(([x, z, s], i) => ({ x, z, s, rot: i * 2, r: .35 }));
+export const TOWER_TREES = [[AHS.x - 25.2, AHS.z - 18.7, 1.25], [AHS.x - 30, AHS.z + 8.9, 1.05]].map(([x, z, s], i) => ({ x, z, s, rot: i * 2, r: .35 }));
 
 // The seeded planting keeps its lists. What stands in the building, on the forecourt or in
 // the tower's doorway is only hidden.
 export function plantMedicalCollege(layout) {
-  const taken = (p) => inMedical(p.x, p.z) || inOutline(p.x, p.z, MEDICAL.court) ||
-    (Math.abs(p.x - AHS.x) < 13 && p.z > AHS.z - 29 && p.z < AHS.z - 15);
+  const taken = (p) => inMedical(p.x, p.z) || inOutline(p.x, p.z, MEDICAL.court) || atTowerDoor(p.x, p.z);
   for (const kind of ['palms', 'trees', 'shrubs', 'flowers', 'grass']) layout[kind] = layout[kind].map((p) => (taken(p) ? { ...p, hidden: true } : p));
   layout.courtPlants.palms.push(...MEDICAL_PALMS);
   layout.courtPlants.trees.push(...TOWER_TREES);

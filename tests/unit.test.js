@@ -3888,23 +3888,65 @@ test('the medical college stands clear of the front walk, the tower and the spaw
   for (const p of layout.trees) if (!p.hidden) assert.ok(!inMedical(p.x, p.z));
 });
 
-test('the steps and boards at the tower door stop a walker, and the ramp between them leads to the door', async () => {
+// Metres out from the tower's middle and to the right of someone facing its west door.
+const atLibrary = (r, s) => {
+  const a = -100 * Math.PI / 180;
+  return { x: AHS.x + Math.sin(a) * r + Math.cos(a) * s, z: AHS.z + Math.cos(a) * r - Math.sin(a) * s };
+};
+
+test('the west entrance of the tower stops a walker everywhere but the steps and ramp to the door', async () => {
   const { entranceColliders, towerWall } = await import('../src/ahs.js');
-  const a = -176 * Math.PI / 180, spot = (r, s) => ({ x: AHS.x + Math.sin(a) * r + Math.cos(a) * s, z: AHS.z + Math.cos(a) * r - Math.sin(a) * s });
-  const obbs = entranceColliders(), world = { circles: [], boxes: [], obbs, arcs: [towerWall()] };
-  const walk = (s, r = 23.95) => {
-    const from = spot(30, s), to = spot(r, s);
+  const world = { circles: [], boxes: [], obbs: entranceColliders(), arcs: [towerWall()] };
+  // How far short of `r` metres a walker coming straight in at `s` stops.
+  const short = (s, r) => {
+    const from = atLibrary(34, s), to = atLibrary(r, s);
     const end = move({ ...from }, to.x - from.x, to.z - from.z, .35, world);
     return Math.hypot(end.x - to.x, end.z - to.z);
   };
-  assert.ok(walk(.1, 19.9) < .05, 'ramp');
-  assert.ok(walk(.1, 18) > .5, 'doors');
-  assert.ok(walk(11, 20) > 1, 'tower wall');
-  assert.ok(floorAt(spot(24.8, .1).x, spot(24.8, .1).z) > .1 && floorAt(spot(20, .1).x, spot(20, .1).z) > .4, 'the ramp climbs');
-  assert.equal(floorAt(spot(26, .1).x, spot(26, .1).z), 0);
-  assert.ok(walk(-4) > .5, 'steps');
-  assert.ok(walk(-9) > .9 && walk(9) > .9, 'boards');
-  for (const s of [-9, 9]) assert.ok(!onRoad(spot(24.4, s).x, spot(24.4, s).z), 'board on the road');
+  assert.ok(short(3.5, 21.4) < .05, 'up the ramp to the doors');
+  assert.ok(short(1.2, 21.4) < .05, 'up the round steps to the doors');
+  assert.ok(short(3.5, 19.5) > 1, 'doors');
+  assert.ok(short(-.3, 22) > 1, 'column');
+  assert.ok(short(-5, 24) > 3, 'stairs');
+  assert.ok(short(6.8, 23) > .3, 'slanted wall');
+  assert.ok(short(10, 26) > 2 && short(-10, 26) > 2, 'boards');
+  assert.ok(short(14, 15) > 3 && short(-14, 15) > 3, 'tower wall');
+  const height = (r, s) => floorAt(atLibrary(r, s).x, atLibrary(r, s).z);
+  assert.equal(height(28, 3.5), 0);
+  assert.ok(height(25.4, 3.5) > .1 && height(25.4, 3.5) < .35, 'the ramp climbs');
+  for (const [r, y] of [[25, .15], [24.6, .3], [23.9, .45]]) assert.ok(Math.abs(height(r, 1) - y) < 1e-9, `step at ${r}`);
+  assert.ok(Math.abs(height(21.5, 3.5) - .45) < 1e-9);
+});
+
+test('a walker goes from the front road through the arcade to the library door', async () => {
+  const { entranceColliders, towerWall } = await import('../src/ahs.js');
+  const { TOWER_TREES } = await import('../src/medical-college.js');
+  const { world } = frontWalk();
+  const all = { circles: TOWER_TREES, boxes: [], obbs: [...world.obbs, ...entranceColliders()], arcs: [towerWall()] };
+  const from = atLibrary(44, 3.5), to = atLibrary(21.4, 3.5);
+  assert.ok(from.x < FRONT_WALK.road.to && from.x < 48, 'starts on the road');
+  const end = move({ ...from }, to.x - from.x, to.z - from.z, .35, all);
+  assert.ok(Math.hypot(end.x - to.x, end.z - to.z) < .05, `stopped at ${end.x}, ${end.z}`);
+});
+
+test('the library entrance stays behind the arcade and clear of the medical college and planting', async () => {
+  const { buildAhs, atTowerDoor } = await import('../src/ahs.js');
+  const { plantMedicalCollege } = await import('../src/medical-college.js');
+  const { inMedical } = await import('../src/site.js');
+  const scene = new THREE.Scene(), untextured = { map: null, bump: null };
+  withCanvas(() => buildAhs(scene, { concrete: untextured, paint: untextured }, pickQuality({ override: 'high' })));
+  for (const name of ['ahs-entrance', 'ahs-approach', 'ahs-doors', 'ahs-rail-glass', 'ahs-steel', 'ahs-signs']) {
+    const part = scene.getObjectByName(name), at = part.geometry.attributes.position, v = new THREE.Vector3();
+    part.updateWorldMatrix(true, false);
+    for (let i = 0; i < at.count; i++) {
+      v.fromBufferAttribute(at, i).applyMatrix4(part.matrixWorld);
+      assert.ok(v.x > 55.75 && !inMedical(v.x, v.z), `${name} at ${v.x.toFixed(2)}, ${v.z.toFixed(2)}`);
+    }
+  }
+  const layout = planSite(pickQuality({ override: 'high' }));
+  plantMedicalCollege(layout);
+  for (const list of [layout.palms, layout.trees, layout.shrubs, layout.flowers, layout.grass]) for (const p of list) assert.ok(p.hidden || !atTowerDoor(p.x, p.z));
+  assert.ok(!atTowerDoor(AHS.x, AHS.z - 24), 'the north side has its planting again');
 });
 
 const frontWalk = () => {
@@ -3929,7 +3971,7 @@ test('the covered walk is clear from end to end and across its crossing', () => 
 
 test('the balustrades and columns of the front walk stop a walker', () => {
   const { world } = frontWalk();
-  for (const z of [125, 140, 190]) {
+  for (const z of [135, 140, 190]) {
     assert.ok(move({ x: 34.25, z }, 8, 0, .35, world).x < FRONT_WALK.east - .5, `east at ${z}`);
     assert.ok(move({ x: 46, z }, 10, 0, .35, world).x < FRONT_WALK.arcade.west - .3, `arcade at ${z}`);
   }

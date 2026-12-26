@@ -14,8 +14,11 @@ const BLUE = '#2f5f8c', GOLD = '#c79a45', CREAM = '#d6c194', PALE = '#c9c2b2', T
 const COLUMN_H = 3.2, BEAM_H = .5, EAVE = W.lift + COLUMN_H + BEAM_H, RISE = .85, BAY = 5.5;
 const ROWS = [W.west + .35, W.east - .35];
 const { road: ROAD, arcade: A, crossing: CROSSING } = W;
-const ARCADE_SPANS = [[W.from, A.door[0]], [A.door[1], W.to]];
-const KERBS = [{ x: 39.85, gap: CROSSING }, { x: 48.15, gap: A.door }];
+const WAYS = [A.library, A.door];
+// The stretches of `from` to `to` left between the gaps, which run in order.
+const around = (from, to, gaps) => [from, ...gaps.flat(), to].flatMap((v, i, all) => i % 2 ? [] : [[v, all[i + 1]]]);
+const ARCADE_SPANS = around(W.from, W.to, WAYS);
+const KERBS = [{ x: 39.85, gaps: [CROSSING] }, { x: 48.15, gaps: WAYS }];
 
 // A coloured piece of a merged mesh. All share position, normal, uv and colour.
 function tint(g, color) {
@@ -154,7 +157,7 @@ function arcade(paint, balusters, obbs, detail) {
     paint.push(tint(new THREE.CylinderGeometry(.14, .14, .05, 6).rotateZ(Math.PI / 2).translate(A.west - .15, 3.2, at), CREAM), block('#8a6a35', .04, .09, .09, A.west - .18, 3.2, at));
   }
   // Notice boards in the bays, as plain colour blocks.
-  for (const [at, w, color] of [[128, 1.3, '#8d2f62'], [177, 1.1, '#e4e2da'], [206.5, 1.2, '#2e5c9a'], [217.5, 1.4, '#e4e2da']]) {
+  for (const [at, w, color] of [[146, 1.3, '#8d2f62'], [177, 1.1, '#e4e2da'], [206.5, 1.2, '#2e5c9a'], [217.5, 1.4, '#e4e2da']]) {
     paint.push(block('#4c4a46', .07, 1.56, w + .1, A.east - .35, 1.55, at), block(color, .05, 1.46, w, A.east - .39, 1.55, at), block('#e2b63c', .02, .2, w * .8, A.east - .42, 1.2, at));
   }
 }
@@ -209,7 +212,7 @@ function ground(scene, tex, q, paint, kerbs) {
   const west = 40, width = 8, length = ROAD.to - ROAD.from, size = { x: west, w: width, d: length };
   // Pale worn concrete with saw cuts. The arcade floor and the way across to the door share it.
   const concrete = [slabTop(west, west + width, ROAD.from, ROAD.to, .042, size), slabTop(A.west - .4, A.east + .5, W.from, W.to, .045, size),
-    slabTop(48, A.west - .4, ...A.door, .044, size), slabTop(W.west - 2, west, ...CROSSING, .046, size)];
+    ...WAYS.map((way) => slabTop(48, A.west - .4, ...way, .044, size)), slabTop(W.west - 2, west, ...CROSSING, .046, size)];
   const road = new THREE.MeshStandardMaterial({ map: roadSurface(q, width, length, { line: false }), color: new THREE.Color('#f4f1ea').multiplyScalar(2.1), roughness: .93, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 });
   grained(road, tex, [2.4 / width, 2.4 / length], { depth: .15 });
   scene.add(mesh(mergeGeometries(concrete), road, { name: 'front-road', cast: false }));
@@ -228,9 +231,8 @@ function ground(scene, tex, q, paint, kerbs) {
       if (stop) kerbs.push({ x, z, hu: .13, hv: length / n / 2, ux: 1, uz: 0, maxY: height });
     }
   };
-  for (const { x, gap } of KERBS) {
-    run(x, ROAD.from, x, gap[0], .24, true);
-    run(x, gap[1], x, 223, .24, true);
+  for (const { x, gaps } of KERBS) {
+    for (const [from, to] of around(ROAD.from, 223, gaps)) run(x, from, x, to, .24, true);
   }
   for (const [from, to] of frontWalkSpans()) {
     for (const x of [W.west, W.east]) run(x, from, x, to, W.lift + .005, false);
@@ -249,7 +251,7 @@ function ground(scene, tex, q, paint, kerbs) {
   scene.add(kerb);
   // Earth in the two planted beds.
   for (const [from, to] of [[ROAD.from, CROSSING[0]], [CROSSING[1], 223]]) paint.push(block('#4b3a29', 1.1, .09, to - from, 39.15, .045, (from + to) / 2));
-  for (const [from, to] of [[ROAD.from, A.door[0]], [A.door[1], 223]]) paint.push(block('#4b3a29', 1.9, .1, to - from, 49.25, .05, (from + to) / 2));
+  for (const [from, to] of around(ROAD.from, 223, WAYS)) paint.push(block('#4b3a29', 1.9, .1, to - from, 49.25, .05, (from + to) / 2));
 }
 
 // One tuft of spider plant: arching blades with a pale middle (8849, 8857).
