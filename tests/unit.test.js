@@ -4169,21 +4169,16 @@ test('SCAD rows keep their collision footprints and the middle street open', asy
     assert.ok(Math.hypot(p.x - o.x, p.z - o.z) > o.hv, 'wall stops the walker');
   }
   for (const tier of ['low', 'high']) {
-    const scene = new THREE.Scene();
+    const scene = new THREE.Scene(), at = new THREE.Matrix4();
     buildScadRows(scene, { paint: {}, concrete: {} }, pickQuality({ override: tier }));
-    const meshes = scene.children.filter((m) => m.name.startsWith('scad-rows-'));
-    const added = scene.children;
-    const triangles = added.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3, 0);
-    assert.ok(added.length <= 14 && triangles < (tier === 'low' ? 25000 : 80000));
-    for (const m of meshes) {
+    const triangles = scene.children.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1), 0);
+    assert.ok(scene.children.length <= 14 && triangles < (tier === 'low' ? 25000 : 80000), `${tier}: ${triangles}`);
+    // Nothing solid stands where a walker can pass. The fold between two bays closes at the wall.
+    const near = (x, z, y) => assert.ok(y > 3 || world.obbs.some((o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) <= o.hu + .6 && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) <= o.hv + .6), `${tier}: open to walkers at ${x}, ${y}, ${z}`);
+    for (const m of scene.children.filter((entry) => entry.name.startsWith('scad-rows-'))) {
       const pos = m.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i), z = pos.getZ(i);
-        assert.ok(obbs.some((o) => {
-          const dx = x - o.x, dz = z - o.z;
-          return Math.abs(dx * o.ux + dz * o.uz) <= o.hu + .6 && Math.abs(-dx * o.uz + dz * o.ux) <= o.hv + .6;
-        }), `outside footprint: ${x}, ${z}`);
-      }
+      if (m.isInstancedMesh) for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, at); near(at.elements[12], at.elements[14], at.elements[13]); }
+      else for (let i = 0; i < pos.count; i++) near(pos.getX(i), pos.getZ(i), pos.getY(i));
     }
   }
 });

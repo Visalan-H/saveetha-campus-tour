@@ -1264,6 +1264,20 @@ export function contextObb(b) {
   return { x: b.x, z: b.z, hu: b.w / 2, hv: b.d / 2, ux: Math.cos(b.rot), uz: -Math.sin(b.rot) };
 }
 
+// The two rows of the architecture school in their own frames, `s` along a row and `t`
+// across it towards the front. `reach` is half the diagonal of a turned bay.
+export const SCAD_ROWS = ['4n', '4s'].map((id) => {
+  const spine = CONTEXT.find((b) => b.id === id), bay = CONTEXT.find((b) => b.id === `${id}.1`), { ux, uz } = contextObb(spine);
+  return { spine, half: spine.w / 2, step: spine.w / 12, reach: bay.w / Math.SQRT2, place: (s, t) => [spine.x + ux * s - uz * t, spine.z + uz * s + ux * t] };
+});
+// Pavers fill the street between the rows and the strip in front of the south row. The far
+// edges are estimates from the 2022 drone photo.
+export const SCAD_PAVING = SCAD_ROWS.map(({ half, place }, i) => {
+  const far = [35.5, 24.5][i];
+  return closedLine([[-half - 3, 4], [half + 9, 4], [half + 9, far], [-half - 3, far]].map((p) => place(...p)));
+});
+export const onScadPaving = (x, z, pad = 0) => SCAD_PAVING.some((line) => depthIn(line, x, z) > -pad);
+
 // Keep the original sampling area so the hospital extension does not move seeded trees.
 export const PLANTING_BOUND = { minX: -240, maxX: 645, minZ: -405, maxZ: 264 };
 export const BOUND = { ...PLANTING_BOUND, maxZ: HOSPITAL.grounds.maxZ };
@@ -1933,11 +1947,7 @@ export function planSite(q) {
   for (const list of [palms, trees, shrubs, grass, flowers]) for (const p of list) if (onNoyyalWay(p.x, p.z, .6)) p.hidden = true;
   // Crowns reach well past their trunks, so trees and palms stand further off.
   // The walk drops the trunks itself, because the planting test hashes their list.
-  for (const list of [shrubs, grass, flowers]) for (const p of list) {
-    const along = (p.x + 69) * .989 + (p.z + 179.8) * .146;
-    const across = -(p.x + 69) * .146 + (p.z + 179.8) * .989;
-    if (Math.abs(along) < 82 && Math.abs(across) < 15.5) p.hidden = true;
-  }
+  for (const list of [shrubs, grass, flowers]) for (const p of list) if (onScadPaving(p.x, p.z, .4)) p.hidden = true;
   for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
   for (const list of [palms, trees, far]) for (const p of list) if (inHospital(p.x, p.z, 4.5)) p.hidden = true;
   for (const p of far) if (inside(p.x, p.z, -4.5, HOSPITAL.grounds)) p.hidden = true;
