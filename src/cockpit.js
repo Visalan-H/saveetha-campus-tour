@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { gripArm } from './hands.js';
+import { gripArm, pressArm } from './hands.js';
+import { carTelemetry } from './bicycle.js';
 import { cut, sink, whole } from './shell.js';
 import { makeCanvas, canvasTexture } from './textures.js';
 import { skin, loft, pipe, turned, Parts, RUBBER, PLASTIC, GLOSS, CHROME } from './loft.js';
@@ -14,11 +15,11 @@ const BLACK = '#141517', DARK = '#202225', GREY = '#3a3c3f', SAND = '#a39a89', L
 const WHEEL = { y: 0.86, z: 0.44, r: 0.178, tilt: 0.42 };
 const DIALS = { y: 0.982, z: 0.6, w: 0.29, h: 0.097, tilt: 0.16 };
 const SCREEN = { y: 0.93, z: 0.584, w: 0.225, h: 0.128, tilt: 0.1 };
-const TOP_KMH = 160, SWEEP = 2.2;
+const TOP_KMH = 80, SWEEP = 2.2;
 
 const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
 
-// Dials on the upper half of the sheet and the centre screen on the lower half.
+// Left O is the analog RPM dial; right O is drawn live as a digital speed ring.
 function displays() {
   const c = makeCanvas(768, 696), ctx = c.getContext('2d');
   ctx.fillStyle = '#08090a';
@@ -26,24 +27,28 @@ function displays() {
   ctx.lineCap = 'round';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const [x, marks, step, label] of [[230, 8, 20, 'km/h'], [538, 7, 1, 'x1000']]) {
-    ctx.strokeStyle = '#6d7479';
-    ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.arc(x, 132, 112, 0, 7); ctx.stroke();
-    for (let i = 0; i <= marks * 2; i++) {
-      const a = Math.PI * 1.5 - SWEEP + (i / marks) * SWEEP, major = i % 2 === 0, r = major ? 84 : 92;
-      ctx.strokeStyle = label === 'x1000' && i >= marks * 2 - 2 ? '#d8402f' : '#e8ecee';
-      ctx.lineWidth = major ? 5 : 3;
-      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r, 132 + Math.sin(a) * r); ctx.lineTo(x + Math.cos(a) * 101, 132 + Math.sin(a) * 101); ctx.stroke();
-      if (!major) continue;
-      ctx.fillStyle = '#e8ecee';
-      ctx.font = '600 21px sans-serif';
-      ctx.fillText(String((i / 2) * step), x + Math.cos(a) * 63, 132 + Math.sin(a) * 63);
-    }
-    ctx.fillStyle = '#8f979c';
-    ctx.font = '15px sans-serif';
-    ctx.fillText(label, x, 190);
+  // Left O: Analog RPM dial (0–8 x1000) matching the 3rd-person HUD.
+  const x = 230, marks = 8;
+  ctx.strokeStyle = '#525861';
+  ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(x, 132, 112, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i <= marks * 2; i++) {
+    const a = Math.PI * 1.5 - SWEEP + (i / marks) * SWEEP, major = i % 2 === 0, r = major ? 84 : 92;
+    ctx.strokeStyle = i >= marks * 2 - 2 ? '#c53030' : major ? '#e5e7eb' : '#6b7280';
+    ctx.lineWidth = major ? 5 : 3;
+    ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r, 132 + Math.sin(a) * r); ctx.lineTo(x + Math.cos(a) * 101, 132 + Math.sin(a) * 101); ctx.stroke();
+    if (!major) continue;
+    ctx.fillStyle = i >= marks * 2 - 2 ? '#c53030' : '#d1d5db';
+    ctx.font = '700 21px ui-monospace, monospace';
+    ctx.fillText(String(i / 2), x + Math.cos(a) * 63, 132 + Math.sin(a) * 63);
   }
+  ctx.fillStyle = '#6b7280';
+  ctx.font = '600 15px sans-serif';
+  ctx.fillText('x1000', x, 194);
+  // Right O outer matte bezel (live digital speedo sits cleanly inside it).
+  ctx.strokeStyle = '#525861';
+  ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(538, 132, 112, 0, Math.PI * 2); ctx.stroke();
   // The screen shows a plain road map with a heading arrow.
   ctx.save();
   ctx.translate(0, 260);
@@ -210,37 +215,220 @@ export function cockpit(shape, body, one) {
     facing(sheet(new THREE.PlaneGeometry(DIALS.w, DIALS.h), 440 / 696, 1), DIALS, SEAT_X),
     facing(sheet(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), 0, 436 / 696), SCREEN, 0),
   ]), face));
-  const needle = new THREE.Mesh(new THREE.PlaneGeometry(0.0024, 0.036).translate(0, 0.014, 0), new THREE.MeshBasicMaterial({ color: '#ff5a36' }));
+  const needleMat = new THREE.MeshBasicMaterial({ color: '#dc2626' });
+  const needleGeo = new THREE.PlaneGeometry(0.0024, 0.036).translate(0, 0.014, 0);
+  const tachoNeedle = new THREE.Mesh(needleGeo, needleMat);
   const pivot = new THREE.Group();
   pivot.position.set(SEAT_X, DIALS.y, DIALS.z);
   pivot.rotation.set(DIALS.tilt, Math.PI, 0, 'YXZ');
-  needle.position.set((230 / 768 - 0.5) * DIALS.w, (0.5 - 132 / 256) * DIALS.h, 0.002);
-  pivot.add(needle);
+  // Left O gets the live red RPM needle.
+  tachoNeedle.position.set((230 / 768 - 0.5) * DIALS.w, (0.5 - 132 / 256) * DIALS.h, 0.002);
+  pivot.add(tachoNeedle);
+
+  // Live right-hand digital speed ring + center tell-tale icons matching the 3rd-person cockpit.
+  let digTex = null, digCtx = null, ledTex = null, ledCtx = null, lastDig = '', lastLed = '';
+  if (typeof document !== 'undefined') {
+    const dc = makeCanvas(256, 256);
+    digCtx = dc.getContext('2d');
+    digTex = canvasTexture(dc, { repeat: false });
+    const digMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.084, 0.084), new THREE.MeshBasicMaterial({ map: digTex }));
+    digMesh.position.set((538 / 768 - 0.5) * DIALS.w, (0.5 - 132 / 256) * DIALS.h, 0.0038);
+    pivot.add(digMesh);
+
+    const lc = makeCanvas(96, 192);
+    ledCtx = lc.getContext('2d');
+    ledTex = canvasTexture(lc, { repeat: false });
+    const ledMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.08), new THREE.MeshBasicMaterial({ map: ledTex }));
+    ledMesh.position.set(0, (0.5 - 132 / 256) * DIALS.h, 0.0038);
+    pivot.add(ledMesh);
+  }
+  const drawCluster = (ride, speed) => {
+    const { kmh, gear } = carTelemetry(ride || { speed, spec: { back: 3.5, motor: { gears: [5, 9, 14, 22] } } });
+    const stalled = Boolean(ride?.stalled);
+    const label = stalled ? 'OFF' : gear === 'N' || gear === 'R' ? gear : `D${gear}`;
+    if (digCtx) {
+      const key = `${label}|${kmh}|${stalled}`;
+      if (key !== lastDig) {
+        lastDig = key;
+        digCtx.fillStyle = '#08090a';
+        digCtx.fillRect(0, 0, 256, 256);
+        digCtx.strokeStyle = '#1f2227';
+        digCtx.lineWidth = 10;
+        digCtx.beginPath(); digCtx.arc(128, 128, 108, 0, Math.PI * 2); digCtx.stroke();
+        const frac = Math.min(1, kmh / TOP_KMH);
+        if (frac > 0.005) {
+          const a0 = Math.PI * 0.75, a1 = a0 + frac * Math.PI * 1.5;
+          digCtx.strokeStyle = '#d1d5db';
+          digCtx.lineCap = 'round';
+          digCtx.beginPath(); digCtx.arc(128, 128, 108, a0, a1); digCtx.stroke();
+        }
+        digCtx.textAlign = 'center';
+        digCtx.textBaseline = 'middle';
+        digCtx.fillStyle = stalled ? '#c53030' : '#9ca3af';
+        digCtx.font = '700 32px ui-monospace, monospace';
+        digCtx.fillText(label, 128, 72);
+        digCtx.fillStyle = '#f3f4f6';
+        digCtx.font = '700 76px ui-monospace, monospace';
+        digCtx.fillText(String(kmh), 128, 142);
+        digCtx.fillStyle = '#7c848e';
+        digCtx.font = '600 24px ui-monospace, monospace';
+        digCtx.fillText('km/h', 128, 192);
+        digTex.needsUpdate = true;
+      }
+    }
+    if (ledCtx) {
+      const brk = Boolean(ride?.braking) || stalled;
+      const dmg = ride?.damage || 0;
+      const eng = stalled || dmg >= 0.75 ? 2 : dmg >= 0.35 ? 1 : 0;
+      const key = `${brk}|${eng}`;
+      if (key !== lastLed) {
+        lastLed = key;
+        ledCtx.fillStyle = '#08090a';
+        ledCtx.fillRect(0, 0, 96, 192);
+        ledCtx.lineCap = 'round';
+        ledCtx.lineJoin = 'round';
+        // Brake (!)
+        ledCtx.strokeStyle = brk ? '#c53030' : '#2a2d33';
+        ledCtx.lineWidth = 4;
+        ledCtx.beginPath(); ledCtx.arc(48, 56, 14, 0, Math.PI * 2); ledCtx.stroke();
+        ledCtx.beginPath(); ledCtx.moveTo(48, 49); ledCtx.lineTo(48, 58); ledCtx.moveTo(48, 63); ledCtx.lineTo(48, 64); ledCtx.stroke();
+        // Check Engine
+        ledCtx.strokeStyle = eng === 2 ? '#c53030' : eng === 1 ? '#c88a2b' : '#2a2d33';
+        ledCtx.beginPath();
+        ledCtx.moveTo(32, 98); ledCtx.lineTo(39, 98); ledCtx.lineTo(39, 92); ledCtx.lineTo(57, 92);
+        ledCtx.lineTo(57, 98); ledCtx.lineTo(64, 98); ledCtx.lineTo(68, 104); ledCtx.lineTo(68, 114);
+        ledCtx.lineTo(62, 114); ledCtx.lineTo(58, 118); ledCtx.lineTo(38, 118); ledCtx.lineTo(34, 112);
+        ledCtx.lineTo(32, 112); ledCtx.closePath(); ledCtx.stroke();
+        // Fuel pump
+        ledCtx.strokeStyle = '#5a4a2a';
+        ledCtx.strokeRect(36, 138, 18, 24);
+        ledCtx.beginPath(); ledCtx.moveTo(54, 144); ledCtx.lineTo(62, 148); ledCtx.lineTo(62, 158); ledCtx.stroke();
+        ledTex.needsUpdate = true;
+      }
+    }
+  };
+  drawCluster(null, 0);
   lit.add(pivot);
+
+  // Live rear-view mirror surfaces (interior center + left & right door mirrors), shown in 1st-person view.
+  const mapUv = (g, u0, u1, v0, v1) => {
+    const { uv } = g.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+    return g;
+  };
+  const mirrorMat = new THREE.MeshBasicMaterial({ color: '#eef3f5' });
+  const mirrors = new THREE.Group();
+  mirrors.visible = false;
+  mirrors.add(new THREE.Mesh(
+    mapUv(new THREE.PlaneGeometry(0.188, 0.039).rotateY(Math.PI).translate(0, 0, -0.0128).rotateY(0.32).rotateX(0.12).translate(0, roof - 0.105, front + 0.03), 0.78, 0.22, 0.24, 0.76),
+    mirrorMat,
+  ));
+  for (const [s, u0, u1] of [[-1, 0.52, 0.02], [1, 0.98, 0.48]]) {
+    mirrors.add(new THREE.Mesh(
+      mapUv(new THREE.CircleGeometry(1, 24).scale(0.066, 0.04, 1).rotateY(Math.PI).rotateY(s * 0.06).translate(s * 0.922, 1.047, 0.611), u0, u1, 0.18, 0.82),
+      mirrorMat,
+    ));
+  }
+  lit.add(mirrors);
 
   const steering = new THREE.Group(), wheel = one(rim.build());
   steering.position.set(SEAT_X, WHEEL.y, WHEEL.z);
   steering.rotation.x = WHEEL.tilt;
   steering.add(wheel);
 
-  // The driver's arms, seen from the driver's own eyes only.
-  const held = new Parts();
-  for (const side of [-1, 1]) {
-    const a = 0.3, elbow = new THREE.Vector3(side * 0.27, -0.1, -0.32).applyAxisAngle(new THREE.Vector3(1, 0, 0), -WHEEL.tilt);
-    gripArm(held, { hand: [side * Math.cos(a) * WHEEL.r, Math.sin(a) * WHEEL.r, 0], along: [-side * Math.sin(a), Math.cos(a), 0], elbow: elbow.toArray(), side, skin: '#b8835c', sleeve: '#f8fafc' });
-  }
-  const arms = one(held.build());
+  // The driver's arms and seated body, seen from the driver's own eyes only.
+  const elbowPos = (side) => new THREE.Vector3(side * 0.25, -0.1, -0.34).applyAxisAngle(new THREE.Vector3(1, 0, 0), -WHEEL.tilt);
+  const buildArm = (side) => {
+    const p = new Parts(), a = 0.3;
+    gripArm(p, { hand: [side * Math.cos(a) * WHEEL.r, Math.sin(a) * WHEEL.r, 0], along: [-side * Math.sin(a), Math.cos(a), 0], elbow: elbowPos(side).toArray(), side, skin: '#b8835c', sleeve: '#f8fafc' });
+    return one(p.build());
+  };
+  const hornArmParts = new Parts();
+  pressArm(hornArmParts, { palm: [-0.008, -0.004, -0.032], elbow: elbowPos(-1).toArray(), skin: '#b8835c', sleeve: '#f8fafc' });
+  const leftArm = buildArm(1), rightArm = buildArm(-1), rightHornArm = one(hornArmParts.build());
+  rightHornArm.visible = false;
+  const arms = new THREE.Group();
   arms.visible = false;
+  arms.add(leftArm, rightArm, rightHornArm);
   steering.add(arms);
+
+  // Seated driver torso, trousers and shoes on the driver seat (separate male/female outfits matching avatar.js; no head so it never clips the 1st-person camera).
+  const buildDriverBody = (isFemale) => {
+    const bodyParts = new Parts();
+    const shirt = isFemale ? '#f8fafc' : '#4d7c3f';
+    const pants = '#232a36', shoe = isFemale ? '#f8fafc' : '#b9bcc0';
+    const w = isFemale ? 0.88 : 1;
+    // Torso resting against the backrest.
+    bodyParts.add(loft([
+      [0.54, -0.11, 0.145 * w, 0.085, 3],
+      [0.68, -0.15, 0.155 * w, 0.092, 3],
+      [0.84, -0.18, 0.17 * w, 0.095, 3],
+      [0.93, -0.19, 0.165 * w, 0.08, 3],
+    ], { x: SEAT_X, sides: 18, steps: 3 }), shirt, CLOTH);
+    // Upper-arm shoulder caps bridging torso to the white forearm sleeves.
+    for (const s of [-1, 1]) {
+      bodyParts.add(pipe([
+        [SEAT_X + s * 0.165 * w, 0.87, -0.15],
+        [SEAT_X + s * 0.23, 0.77, -0.02],
+        [SEAT_X + s * 0.245, 0.73, 0.08],
+      ], isFemale ? 0.044 : 0.05, 12, 8), shirt, CLOTH);
+    }
+    // Hips, thighs on the seat cushion, calves down to the footwell, and shoes near the pedals.
+    bodyParts.add(loft([
+      [0.51, -0.13, 0.16 * w, 0.06, 3],
+      [0.525, 0.0, 0.165 * w, 0.065, 3],
+    ], { x: SEAT_X, sides: 16, steps: 2 }), pants, CLOTH);
+    for (const s of [-1, 1]) {
+      const legX = SEAT_X + s * 0.095;
+      bodyParts.add(pipe([[legX, 0.54, -0.02], [legX + s * 0.015, 0.55, 0.16], [legX + s * 0.015, 0.53, 0.34]], 0.064, 12, 8), pants, CLOTH);
+      bodyParts.add(pipe([[legX + s * 0.015, 0.52, 0.34], [legX, 0.42, 0.51], [legX - s * 0.01, 0.33, 0.65]], 0.05, 12, 8), pants, CLOTH);
+      bodyParts.add(new THREE.BoxGeometry(0.082, 0.055, 0.18).rotateX(-0.38).translate(legX - s * 0.01, 0.33, 0.71), shoe, RUBBER);
+    }
+    const mesh = one(bodyParts.build());
+    mesh.visible = false;
+    return mesh;
+  };
+  const driverMale = buildDriverBody(false), driverFemale = buildDriverBody(true);
+  const driverBody = new THREE.Group();
+  driverBody.visible = false;
+  driverBody.add(driverMale, driverFemale);
+  driverMale.visible = true;
+  lit.add(driverBody);
+
+  let hornReach = 0;
   return {
     cabin: [one(parts.build()), lit, steering],
     arms,
-    // Turns the wheel with the front tyres and the needle with the speed in m/s.
-    drive(steer, speed) {
+    driverBody,
+    setDriverGender(gender) {
+      const female = gender === 'female';
+      driverMale.visible = !female;
+      driverFemale.visible = female;
+    },
+    mirrors,
+    mirrorMat,
+    // Turns the wheel with the front tyres and drives the left RPM needle, right digital speedo, tell-tales, and horn arm reach.
+    drive(steer, speed, ride) {
       wheel.rotation.z = -steer * 7;
-      // The hands follow a little and let the rim slide through.
-      arms.rotation.z = THREE.MathUtils.clamp(-steer * 1.2, -0.4, 0.4);
-      needle.rotation.z = SWEEP - Math.min(1, Math.abs(speed) * 3.6 / TOP_KMH) * SWEEP * 2;
+      // Left hand follows the rim; right hand opens flat and presses straight onto the center horn boss when honking.
+      const follow = THREE.MathUtils.clamp(-steer * 1.2, -0.4, 0.4);
+      leftArm.rotation.z = follow;
+      const honking = Boolean(ride && performance.now() < (ride.hornUntil || 0));
+      hornReach += ((honking ? 1 : 0) - hornReach) * 0.32;
+      const flat = hornReach > 0.32;
+      rightArm.visible = !flat;
+      rightHornArm.visible = flat;
+      if (!flat) {
+        const lift = hornReach / 0.32;
+        rightArm.rotation.z = follow * (1 - lift);
+        rightArm.position.set(lift * 0.06, -lift * 0.02, -lift * 0.025);
+      } else {
+        const press = (hornReach - 0.32) / 0.68;
+        rightHornArm.position.set((1 - press) * -0.035, (1 - press) * 0.015, -0.024 + press * 0.03);
+      }
+      const rpm = ride?.stalled ? 0 : carTelemetry(ride || { speed, spec: { back: 3.5, motor: { gears: [5, 9, 14, 22] } } }).rpm;
+      tachoNeedle.rotation.z = SWEEP - Math.min(1, rpm) * SWEEP * 2;
+      drawCluster(ride, speed);
     },
   };
 }

@@ -117,7 +117,7 @@ function bikeRig(kind) {
 }
 
 function carRig(kind) {
-  const spec = VEHICLES[kind], { hull, wheels, cabin, arms, drive } = carPieces(kind), group = new THREE.Group();
+  const spec = VEHICLES[kind], { hull, wheels, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, drive } = carPieces(kind), group = new THREE.Group();
   const chassis = new THREE.Group(), body = new THREE.Group();
   chassis.rotation.y = Math.PI;
   group.add(chassis);
@@ -158,12 +158,14 @@ function carRig(kind) {
   hull[0].geometry = hull[0].geometry.clone();
   const shellPos = hull[0].geometry.attributes.position;
   const basePos = new Float32Array(shellPos.array);
-  let appliedDamage = 0;
-  function applyDents(damage) {
-    if (Math.abs(damage - appliedDamage) < 0.004) return;
-    appliedDamage = damage;
+  let appliedFront = 0, appliedRear = 0;
+  function applyDents(frontDamage, rearDamage) {
+    if (Math.abs(frontDamage - appliedFront) < 0.004 && Math.abs(rearDamage - appliedRear) < 0.004) return;
+    appliedFront = frontDamage;
+    appliedRear = rearDamage;
+    const total = Math.min(1, frontDamage + rearDamage);
     const arr = shellPos.array;
-    if (damage <= 0.004) {
+    if (total <= 0.004) {
       arr.set(basePos);
       shellPos.needsUpdate = true;
       return;
@@ -171,17 +173,25 @@ function carRig(kind) {
     for (let i = 0; i < arr.length; i += 3) {
       const bx = basePos[i], by = basePos[i + 1], bz = basePos[i + 2];
       let x = bx, y = by, z = bz;
-      // Front bumper, nose and fenders crumple inward and ripple progressively with damage.
-      if (bz > 1.05 && by < 0.94) {
+      // Front bumper, nose and fenders crumple inward only from front impacts.
+      if (frontDamage > 0.004 && bz > 1.05 && by < 0.94) {
         const frontW = THREE.MathUtils.smoothstep(bz, 1.05, 1.84);
         const ripple = Math.sin(bx * 11.5 + by * 7.2) * 0.55 + Math.cos(bx * 19.3 - bz * 9.4) * 0.45;
-        z -= frontW * damage * (0.14 + 0.06 * Math.abs(ripple));
-        y += frontW * damage * ripple * 0.032;
-        x += frontW * damage * ripple * 0.025 * Math.sign(bx || 1);
+        z -= frontW * frontDamage * (0.14 + 0.06 * Math.abs(ripple));
+        y += frontW * frontDamage * ripple * 0.032;
+        x += frontW * frontDamage * ripple * 0.025 * Math.sign(bx || 1);
       }
-      // At heavier damage, add side-panel dents along the flanks.
-      if (damage > 0.42 && Math.abs(bx) > 0.72 && by > 0.25 && by < 0.9 && bz > -1.35 && bz < 1.35) {
-        const sideD = (damage - 0.42) / 0.58;
+      // Rear bumper and tail crumple inward from rear impacts.
+      if (rearDamage > 0.004 && bz < -1.15 && by < 0.96) {
+        const rearW = THREE.MathUtils.smoothstep(-bz, 1.15, 1.88);
+        const ripple = Math.sin(bx * 10.8 + by * 7.8) * 0.55 + Math.cos(bx * 18.1 + bz * 8.6) * 0.45;
+        z += rearW * rearDamage * (0.14 + 0.06 * Math.abs(ripple));
+        y += rearW * rearDamage * ripple * 0.03;
+        x += rearW * rearDamage * ripple * 0.024 * Math.sign(bx || 1);
+      }
+      // At heavier total damage, add side-panel dents along the flanks.
+      if (total > 0.42 && Math.abs(bx) > 0.72 && by > 0.25 && by < 0.9 && bz > -1.35 && bz < 1.35) {
+        const sideD = (total - 0.42) / 0.58;
         const dent = Math.max(0, Math.sin(bz * 5.2 + by * 6.4) * Math.cos(bz * 2.9));
         x -= Math.sign(bx) * sideD * dent * 0.055;
       }
@@ -192,7 +202,7 @@ function carRig(kind) {
     shellPos.needsUpdate = true;
   }
 
-  // Articulated hood panel hinged at the windscreen base; pops open progressively on impacts.
+  // Articulated front hood and rear boot lid; front hits pop the hood, rear hits pop the boot.
   const hoodMat = new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0.22 });
   const bayMat = new THREE.MeshStandardMaterial({ color: 0x1a1d20, roughness: 0.9, metalness: 0.15 });
   const hoodPivot = new THREE.Group();
@@ -205,6 +215,17 @@ function carRig(kind) {
   const engineBay = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.05, 0.66), bayMat);
   engineBay.position.set(0, 0.85, 1.4);
   engineBay.visible = false;
+  const bootPivot = new THREE.Group();
+  bootPivot.position.set(0, 0.9, kind === 'saloon' ? -1.36 : -1.48);
+  bootPivot.visible = false;
+  const bootLen = kind === 'saloon' ? 0.54 : 0.36;
+  const bootPanel = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.026, bootLen), hoodMat);
+  bootPanel.position.set(0, 0.005, -bootLen * 0.5);
+  bootPanel.rotation.x = -0.1;
+  bootPivot.add(bootPanel);
+  const bootBay = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.05, bootLen * 0.9), bayMat);
+  bootBay.position.set(0, 0.84, bootPivot.position.z - bootLen * 0.5);
+  bootBay.visible = false;
   const sootMat = new THREE.MeshBasicMaterial({ color: 0x0b0c0e, transparent: true, opacity: 0.72, depthWrite: false });
   const sootPatch = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.56), sootMat);
   sootPatch.rotation.x = -Math.PI / 2;
@@ -215,7 +236,7 @@ function carRig(kind) {
   fireGlow.rotation.x = -Math.PI / 2;
   fireGlow.position.set(0, 0.892, 1.46);
   fireGlow.visible = false;
-  body.add(hoodPivot, engineBay, sootPatch, fireGlow);
+  body.add(hoodPivot, engineBay, bootPivot, bootBay, sootPatch, fireGlow);
 
   // Pooled engine smoke puffs and fiery sparks rising from under the front hood.
   const smokeGroup = new THREE.Group();
@@ -256,27 +277,34 @@ function carRig(kind) {
       brakeGroup.visible = Boolean(ride.braking);
       reverseGroup.visible = Boolean(ride.reversing);
       for (const { mesh, steers } of wheels) mesh.rotation.set(ride.roll, steers ? THREE.MathUtils.clamp(ride.steer, -0.62, 0.62) : 0, 0);
-      drive(ride.steer, ride.speed);
+      drive(ride.steer, ride.speed, ride);
 
-      applyDents(ride.damage || 0);
+      applyDents(ride.frontDamage || 0, ride.rearDamage || 0);
       const flare = ride.stallFlare || 0;
       const popped = (ride.hoodAngle || 0) > 0.015;
       hoodPivot.visible = engineBay.visible = popped;
-      sootPatch.visible = Boolean(ride.stalled);
-      if (sootPatch.visible) sootMat.opacity = 0.68 + flare * 0.24;
+      const bootPopped = (ride.bootAngle || 0) > 0.015;
+      bootPivot.visible = bootBay.visible = bootPopped;
+      sootPatch.visible = Boolean(ride.stalled) && popped;
+      if (sootPatch.visible) sootMat.opacity = 0.84 + flare * 0.14;
       if (popped) {
         const rattle = ride.stalled ? Math.sin(smokeClock * (18 + flare * 20)) * (0.012 + flare * 0.025) : 0;
         hoodPivot.rotation.x = -(ride.hoodAngle + rattle);
+      }
+      if (bootPopped) {
+        const rattle = ride.stalled ? Math.sin(smokeClock * (15 + flare * 16)) * (0.01 + flare * 0.02) : 0;
+        bootPivot.rotation.x = ride.bootAngle + rattle;
       }
 
       const smoke = ride.smokeLevel || 0;
       smokeGroup.visible = smoke > 0.02;
       if (smokeGroup.visible) {
         smokeClock += Math.max(0, dt) * (0.65 + smoke * 0.85 + flare * 0.9);
-        // Light steam on small bumps darkens to thick soot-black engine smoke when stalled/cranked.
-        const shade = THREE.MathUtils.lerp(0.84, 0.2, Math.min(1, ride.damage * 1.05)) * (1 - flare * 0.68);
-        smokeMat.color.setRGB(shade + flare * 0.09, shade + flare * 0.02, shade + 0.03 * (1 - ride.damage) * (1 - flare));
-        smokeMat.opacity = Math.min(0.86, smoke * 0.62 + flare * 0.24);
+        // Once stalled, keep thick soot-black smoke permanently; cranking adds fiery embers on top.
+        const stalled = Boolean(ride.stalled);
+        const shade = stalled ? 0.055 : THREE.MathUtils.lerp(0.84, 0.2, Math.min(1, ride.damage * 1.05)) * (1 - flare * 0.68);
+        smokeMat.color.setRGB(shade + flare * 0.09, shade + flare * 0.02, shade + (stalled ? 0 : 0.03 * (1 - ride.damage) * (1 - flare)));
+        smokeMat.opacity = stalled ? Math.min(0.92, 0.82 + flare * 0.1) : Math.min(0.86, smoke * 0.62 + flare * 0.24);
         const speedBack = THREE.MathUtils.clamp(ride.speed * 0.08, -0.5, 1.1);
         for (const p of puffs) {
           const { phase, driftX, driftZ } = p.userData;
@@ -301,7 +329,9 @@ function carRig(kind) {
         }
       }
     },
-    inside(on) { arms.visible = on; },
+    inside(on) { arms.visible = on; if (driverBody) driverBody.visible = on; if (mirrors) mirrors.visible = on; },
+    setDriverGender,
+    mirrorMat,
     spec,
   };
 }
@@ -335,6 +365,8 @@ export function createGarage(parent, { onChange } = {}) {
       return {
         group: rig.group,
         inside: rig.inside,
+        setDriverGender: rig.setDriverGender,
+        mirrorMat: rig.mirrorMat,
         update(x, y, z, ride, dt) {
           rig.group.visible = true;
           rig.group.position.set(x, y + bikeBumpLift(ride), z);

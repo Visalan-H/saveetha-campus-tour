@@ -544,9 +544,12 @@ export class WalkControls {
       this.mount = this.garage.take(this.vehicle);
       this.ride = newRide(heading, spec);
       this.ride.damage = this.vehicle.damage || 0;
+      this.ride.frontDamage = this.vehicle.frontDamage || 0;
+      this.ride.rearDamage = this.vehicle.rearDamage || 0;
       this.ride.stalled = Boolean(this.vehicle.stalled);
       this.ride.hoodAngle = this.vehicle.hoodAngle || 0;
-      this.ride.smokeLevel = this.ride.stalled ? 1 : (this.ride.damage > 0.3 ? (this.ride.damage - 0.25) * 0.95 : 0);
+      this.ride.bootAngle = this.vehicle.bootAngle || 0;
+      this.ride.smokeLevel = this.ride.stalled ? 1 : (this.ride.frontDamage > 0.3 ? (this.ride.frontDamage - 0.25) * 0.95 : 0);
       this.ride.rise = pavingRise(x, z);
       this.glideTo(x, floorAt(x, z), z);
       this.yawGoal = heading;
@@ -568,7 +571,7 @@ export class WalkControls {
 
   getOff() {
     if (!this.ride) return false;
-    const { heading, spec, rise, damage, stalled, hoodAngle } = this.ride, { x, z } = this.pos;
+    const { heading, spec, rise, damage, frontDamage, rearDamage, stalled, hoodAngle, bootAngle } = this.ride, { x, z } = this.pos;
     const exit = this.enabled ? this.exitSpot(heading, spec) : null;
     if (this.enabled && !exit) {
       this.ride.stopping = false;
@@ -583,8 +586,11 @@ export class WalkControls {
     else if (exit) Object.assign(this.pos, exit);
     if (this.vehicle) {
       this.vehicle.damage = damage || 0;
+      this.vehicle.frontDamage = frontDamage || 0;
+      this.vehicle.rearDamage = rearDamage || 0;
       this.vehicle.stalled = Boolean(stalled);
       this.vehicle.hoodAngle = hoodAngle || 0;
+      this.vehicle.bootAngle = bootAngle || 0;
       this.garage.leave(this.vehicle, { x, y: floorAt(x, z) + rise, z, heading });
       this.vehicle = null;
     }

@@ -1080,6 +1080,36 @@ async function boot() {
     if (ride) dash.update(ride, dt);
   };
 
+  // Live rear-view mirror pass for 1st-person car driving (center + side mirrors share one light 256x112 target).
+  let mirrorTarget = null, mirrorCam = null;
+  const updateCarMirrors = () => {
+    const ride = mode === 'walk' && walk.ride?.spec.cabin && !walk.thirdPerson ? walk.ride : null;
+    if (ride) walk.mount?.setDriverGender?.(avatar.gender);
+    const mat = ride && walk.mount?.mirrorMat;
+    if (!mat) return;
+    if (!mirrorTarget) {
+      mirrorTarget = new THREE.WebGLRenderTarget(256, 112, { depthBuffer: true, stencilBuffer: false });
+      mirrorCam = new THREE.PerspectiveCamera(56, 256 / 112, 0.25, 220);
+    }
+    if (mat.map !== mirrorTarget.texture) {
+      mat.map = mirrorTarget.texture;
+      mat.needsUpdate = true;
+    }
+    const sin = Math.sin(ride.heading), cos = Math.cos(ride.heading);
+    const carGroup = walk.mount.group, pos = carGroup.position;
+    const px = pos.x + sin * 2.05, py = pos.y + 1.28, pz = pos.z + cos * 2.05;
+    mirrorCam.position.set(px, py, pz);
+    mirrorCam.lookAt(px + sin * 30, py - 0.35, pz + cos * 30);
+    const prevVis = carGroup.visible, prevShadow = renderer.shadowMap.enabled, prevTarget = renderer.getRenderTarget();
+    carGroup.visible = false;
+    renderer.shadowMap.enabled = false;
+    renderer.setRenderTarget(mirrorTarget);
+    renderer.render(scene, mirrorCam);
+    renderer.setRenderTarget(prevTarget);
+    renderer.shadowMap.enabled = prevShadow;
+    carGroup.visible = prevVis;
+  };
+
   function frame() {
     // Compare the same instant even if a download spans hundreds of animation ticks.
     if (COMPARE_FRAME && opened && status.frames >= 4 && document.body.dataset.sharp !== '1') return;
@@ -1141,6 +1171,7 @@ async function boot() {
     // Otherwise the browser shows one blank frame and the page flashes.
     const next = governor.sample(dt);
     if (next) renderer.setPixelRatio(next);
+    updateCarMirrors();
     renderCampus();
     captureReportView(canvas);
     status.frames = (status.frames || 0) + 1;

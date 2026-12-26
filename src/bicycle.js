@@ -36,8 +36,8 @@ export const newRide = (heading, spec = BICYCLE) => ({
   bumpKind: 'low', bumpCooldown: 0, climbOffset: 0,
   braking: false, reversing: false, brakeJerk: 0, brakeJerkStrength: 0, brakeSpeed: 0,
   throttle: 0, boosting: false, hornUntil: 0,
-  damage: 0, stalled: false, stallFlare: 0, crash: 0, crashDuration: 0.48, crashStrength: 0, crashDir: 1, crashSide: 1,
-  crashCooldown: 0, hoodAngle: 0, smokeLevel: 0,
+  damage: 0, frontDamage: 0, rearDamage: 0, stalled: false, stallFlare: 0, crash: 0, crashDuration: 0.48, crashStrength: 0, crashDir: 1, crashSide: 1,
+  crashCooldown: 0, hoodAngle: 0, bootAngle: 0, smokeLevel: 0,
 });
 
 // Smooth damped nose-dip and rebound pitch (rad) when a car brakes hard to a sudden halt.
@@ -71,7 +71,9 @@ export function triggerCarCrash(ride, impactSpeed, hitKind = 'large', hitEnd = 1
   const speedFactor = THREE.MathUtils.clamp((impactSpeed - 1.1) / 13.5, 0.14, 1.35);
   const severity = THREE.MathUtils.clamp(speedFactor * surfaceScale, 0.12, 1);
   const deltaDamage = THREE.MathUtils.clamp(severity * 0.62, 0.12, 0.72);
-  ride.damage = Math.min(1, ride.damage + deltaDamage);
+  if (hitEnd < 0) ride.rearDamage = Math.min(1, (ride.rearDamage || 0) + deltaDamage);
+  else ride.frontDamage = Math.min(1, (ride.frontDamage || 0) + deltaDamage);
+  ride.damage = Math.min(1, (ride.frontDamage || 0) + (ride.rearDamage || 0));
   if (ride.damage >= 1) ride.stalled = true;
   const duration = 0.36 + severity * 0.26;
   ride.crash = duration;
@@ -82,8 +84,12 @@ export function triggerCarCrash(ride, impactSpeed, hitKind = 'large', hitEnd = 1
   ride.crashCooldown = CAR_CRASH_COOLDOWN;
   // Bounce back gently on impact rather than sliding silently to zero.
   ride.speed = -ride.crashDir * Math.min(3.5, impactSpeed * (0.2 + 0.14 * severity));
-  // Brief steam puff on light bumps, thicker persistent engine smoke as damage accumulates.
-  ride.smokeLevel = Math.min(1, Math.max(ride.smokeLevel, 0.28 + severity * 0.45, ride.damage * 0.9));
+  // Front hits puff engine steam/smoke; rear hits only add exhaust smoke once heavily damaged.
+  if (hitEnd >= 0) {
+    ride.smokeLevel = Math.min(1, Math.max(ride.smokeLevel, 0.28 + severity * 0.45, ride.frontDamage * 0.9));
+  } else if (ride.stalled || ride.rearDamage > 0.55) {
+    ride.smokeLevel = Math.min(1, Math.max(ride.smokeLevel, 0.25 + ride.rearDamage * 0.45));
+  }
   return true;
 }
 
@@ -177,11 +183,17 @@ export function stepRide(ride, { throttle, steer, sprint }, dt) {
   if (ride.crash > 0) ride.crash = Math.max(0, ride.crash - dt);
   if (ride.crashCooldown > 0) ride.crashCooldown = Math.max(0, ride.crashCooldown - dt);
   if (spec.cabin) {
-    const baseHood = ride.stalled ? 0.72 : (ride.damage > 0.08 ? 0.05 + ride.damage * 0.46 : 0);
+    const front = ride.frontDamage || 0;
+    const rear = ride.rearDamage || 0;
     const crashPop = ride.crash > 0 ? Math.sin((1 - ride.crash / (ride.crashDuration || 0.48)) * Math.PI) * 0.14 * ride.crashStrength : 0;
-    const targetHood = Math.min(0.82, baseHood + crashPop);
+    // Front hood only lifts from front damage; rear hits pop the rear boot lid instead.
+    const baseHood = front > 0.08 ? (ride.stalled && front >= 0.45 ? 0.72 : 0.05 + front * 0.52) : 0;
+    const targetHood = Math.min(0.82, baseHood + (front > 0 && ride.crashDir > 0 ? crashPop : 0));
     ride.hoodAngle = dt > 0 ? ride.hoodAngle + (targetHood - ride.hoodAngle) * (1 - Math.exp(-10 * dt)) : targetHood;
-    const baseSmoke = ride.stalled ? 1 : (ride.damage > 0.3 ? (ride.damage - 0.25) * 0.95 : 0);
+    const baseBoot = rear > 0.08 ? (ride.stalled && rear >= 0.45 ? 0.68 : 0.06 + rear * 0.48) : 0;
+    const targetBoot = Math.min(0.76, baseBoot + (rear > 0 && ride.crashDir < 0 ? crashPop : 0));
+    ride.bootAngle = dt > 0 ? ride.bootAngle + (targetBoot - ride.bootAngle) * (1 - Math.exp(-10 * dt)) : targetBoot;
+    const baseSmoke = ride.stalled ? 1 : (front > 0.3 ? (front - 0.25) * 0.95 : 0);
     if (ride.smokeLevel > baseSmoke && dt > 0) {
       ride.smokeLevel = Math.max(baseSmoke, ride.smokeLevel - dt * 0.14);
     } else if (ride.smokeLevel < baseSmoke) {
