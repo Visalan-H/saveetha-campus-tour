@@ -71,7 +71,8 @@ import { createMovingShadow } from '../src/moving-shadow.js';
 import { buildHostelRoad } from '../src/hostel-road.js';
 import { buildSouthHostel, strips } from '../src/south-hostel.js';
 import { buildNoyyal } from '../src/noyyal.js';
-import { HOSTEL_ROAD, NOYYAL, hostelRoadLocal, hostelRoadPoint, besideHostelRoad, inNoyyalCourt, noyyalSand } from '../src/site.js';
+import { buildNoyyalWorks } from '../src/noyyal-works.js';
+import { HOSTEL_ROAD, NOYYAL, hostelRoadLocal, hostelRoadPoint, besideHostelRoad, inNoyyalCourt, noyyalSand, onNoyyalWay } from '../src/site.js';
 import { buildBrickHostel, BRICK_CARS, WEST_WINDOWS } from '../src/brick-hostel.js';
 import { SHIFT_DOOR } from '../src/shift-front.js';
 import { buildSlopeFoot, FENCE } from '../src/slope-foot.js';
@@ -3475,7 +3476,7 @@ test('the path to the Noyyal door is clear and its steps lead up to it', () => {
     move(p, x - p.x, z - p.z, .35, world);
     assert.ok(Math.hypot(p.x - x, p.z - z) < .01, `stopped at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
   }
-  assert.deepEqual([2, 1.45, 1].map((out) => hostelStepHeight(door, front + out)), [0, .15, .3]);
+  assert.deepEqual([2, 1.45, 1.1, .8].map((out) => hostelStepHeight(door, front + out)), [0, .1, .2, .3]);
   move(p, 0, -6, .35, world);
   assert.ok(p.z > front && p.z < front + .5, `stopped at ${p.z}`);
   for (const t of [...palms, ...trees, ...trunks]) assert.ok(t.hidden || !inNoyyalCourt(t.x, t.z, .4), `tree on the paving at ${t.x},${t.z}`);
@@ -3934,5 +3935,43 @@ test('the SHIFT signs and door stay on the front of the brick block', () => {
     const at = new THREE.Box3().setFromObject(scene.getObjectByName(`brick-hostel-${name}`));
     assert.ok(at.min.x > plot.x - plot.w / 2 && at.max.x < plot.x + plot.w / 2, name);
     assert.ok(at.min.z > south - 2.2 && at.max.z < south + 2, `${name} reaches from ${at.min.z} to ${at.max.z}`);
+  }
+});
+
+test('the gate beside the brick block leads over its ramp to the Noyyal door court', () => {
+  const scene = new THREE.Scene(), obbs = [], kerbs = [], layout = planSite(pickQuality({ override: 'high' }));
+  buildNoyyal(scene, { paint: {}, concrete: {} }, pickQuality({ override: 'low' }), obbs, kerbs);
+  const trunks = layout.trunks.filter((t) => !onNoyyalWay(t.x, t.z, .6));
+  const world = { circles: trunks, boxes: [], obbs: [...obbs, ...CONTEXT.map(contextObb)], arcs: [], kerbs };
+  const p = { x: 90.6, z: -118 }, { front, door, ramp } = NOYYAL;
+  for (const [x, z] of [[90.6, -132], [90, -141], [82, -151.2], [58, -151.2], [50, -152.5], [door, -152.5], [door, front + 2]]) {
+    move(p, x - p.x, z - p.z, .35, world);
+    assert.ok(Math.hypot(p.x - x, p.z - z) < .05, `stopped at ${p.x.toFixed(1)},${p.z.toFixed(1)} on the way to ${x},${z}`);
+  }
+  assert.deepEqual([ramp.front, -129.6, ramp.sill[0], -131.45, ramp.back].map((z) => +hostelStepHeight(90.6, z).toFixed(2)), [0, .09, .18, .09, 0]);
+  for (const list of [layout.palms, layout.trees, layout.shrubs, layout.grass, layout.flowers]) {
+    for (const t of list) assert.ok(t.hidden || !onNoyyalWay(t.x, t.z, .4), `plant on the way at ${t.x},${t.z}`);
+  }
+  // The closed leaf and the sheets beside the way stop the walker.
+  for (const [from, dx, dz, held] of [[[89.1, -129], 0, -4, (q) => q.z > NOYYAL.gate.z], [[90.6, -134], 3, 0, (q) => q.x < 92]]) {
+    const q = { x: from[0], z: from[1] };
+    move(q, dx, dz, .35, world);
+    assert.ok(held(q), `passed to ${q.x.toFixed(1)},${q.z.toFixed(1)}`);
+  }
+});
+
+test('the Noyyal works stay in the yard, stop the walker and leave the hoarding open at both ends', () => {
+  const scene = new THREE.Scene(), obbs = [];
+  buildNoyyalWorks(scene, pickQuality({ override: 'low' }), obbs);
+  const size = new THREE.Box3().setFromObject(scene), { x0, x1, z0, z1 } = NOYYAL.yard;
+  assert.ok(size.min.x > x0 && size.max.x < x1 && size.min.z > z0 - .4 && size.max.z < z1, 'inside the yard');
+  const world = { circles: [], boxes: [], obbs: [...obbs, ...CONTEXT.map(contextObb)], arcs: [], kerbs: [] };
+  const stopped = { x: 22, z: -156 };
+  move(stopped, 0, -4, .35, world);
+  assert.ok(stopped.z > -157.6, 'the hoarding holds');
+  for (const x of [14, 35]) {
+    const q = { x, z: -156.5 };
+    move(q, 0, -5, .35, world);
+    assert.ok(Math.abs(q.z + 161.5) < .1, `closed at ${x}`);
   }
 });

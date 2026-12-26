@@ -677,11 +677,24 @@ export function besideHostelRoad(x, z, pad = 0) {
 export const NOYYAL = {
   door: 43.65, front: -157, hedge: -156.2,
   court: closedLine([[35.6, -155.6], [51.4, -155.6], [57.4, -153.4], [57.4, -143.6], [42.8, -143.6], [42.8, -119.8], [39.4, -119.8], [39.4, -146.5], [35.6, -146.5]]),
-  steps: [{ west: 41.95, east: 45.35, front: -155.75, top: .3 }, { west: 41.75, east: 45.55, front: -155.4, top: .15 }],
+  // Three treads, the highest first (December 2026).
+  steps: [{ west: 41.95, east: 45.35, front: -156.1, top: .3 }, { west: 41.85, east: 45.45, front: -155.75, top: .2 }, { west: 41.75, east: 45.55, front: -155.4, top: .1 }],
   bed: closedLine(roundCorners([[43.4, -151.6], [56, -151.6], [56, -147], [43.4, -147]].map(([x, z]) => ({ x, z, r: 1.8 })))),
   yard: { x0: 7, x1: 79, z0: -168.6, z1: -120.2 },
+  // The gate beside the brick block (December 2026 night photos). The photos show the gate, the
+  // open ground before it and the low ramp. The course of the path behind it is an estimate.
+  gate: { x0: 88.4, x1: 91.6, z: -130.6 },
+  ramp: { west: 89.85, east: 91.35, front: -129, sill: [-130.2, -130.9], back: -132, top: .18 },
+  apron: { x0: 79, x1: 92, z0: -129.6, z1: -119.8 },
+  path: closedLine([[91.1, -129.6], [91.1, -142.4], [82.5, -152.3], [57.4, -152.3], [57.4, -150.1], [81.5, -150.1], [88.9, -141.6], [88.9, -129.6]]),
 };
 export const inNoyyalCourt = (x, z, pad = 0) => depthIn(NOYYAL.court, x, z) > -pad;
+// The path to the gate and the open ground before it. Nothing seeded is drawn there. The
+// seeded trunks stay in the plan and campus.js drops their colliders.
+export function onNoyyalWay(x, z, pad = 0) {
+  const a = NOYYAL.apron;
+  return depthIn(NOYYAL.path, x, z) > -pad || x > a.x0 - pad && x < a.x1 + pad && z > a.z0 - pad && z < a.z1 + pad;
+}
 // How much sand covers the grass, from 0 to 1. It thins out along a ragged edge.
 export function noyyalSand(x, z) {
   const { x0, x1, z0, z1 } = NOYYAL.yard, inside = Math.min(x - x0, x1 - x, z - z0, z1 - z);
@@ -714,6 +727,8 @@ export function hostelStepHeight(x, z) {
   const s = PORCH_STEPS, r = PORCH_RAMP;
   if (x >= s.west && x <= s.east && z >= s.back && z < s.front) return Math.min(s.count, Math.ceil((s.front - z) / s.tread)) * s.rise;
   if (x >= r.west && x < r.east && z >= r.back && z <= r.front) return s.top * (x - r.west) / (r.east - r.west);
+  const g = NOYYAL.ramp;
+  if (x >= g.west && x <= g.east && z <= g.front && z >= g.back) return g.top * Math.min(1, (g.front - z) / (g.front - g.sill[0]), (z - g.back) / (g.sill[1] - g.back));
   return NOYYAL.steps.find((t) => x >= t.west && x <= t.east && z >= NOYYAL.front && z <= t.front)?.top ?? 0;
 }
 
@@ -1807,6 +1822,7 @@ export function planSite(q) {
   for (const [name, list] of Object.entries(ISLAND_SHRUBS)) courtPlants[name] = [...courtPlants[name], ...list];
   courtPlants.shrubs.push(...WALL_BUSHES);
   for (const list of [palms, trees, shrubs, grass, flowers, trunks]) for (const p of list) if (inNoyyalCourt(p.x, p.z, .6)) p.hidden = true;
+  for (const list of [palms, trees, shrubs, grass, flowers]) for (const p of list) if (onNoyyalWay(p.x, p.z, .6)) p.hidden = true;
   courtPlants.trees.push(...NOYYAL_TREES);
   courtPlants.trunks.push(...NOYYAL_TREES);
   courtPlants.hedge = [...courtPlants.hedge, ...NOYYAL_HEDGE];
