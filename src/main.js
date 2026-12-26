@@ -83,6 +83,8 @@ async function boot() {
   const pack = await saved;
   // Building blocks the page, so the picture of the sign has to be on screen first. It gets a second at most.
   await Promise.race([window.signPicture, new Promise((done) => setTimeout(done, 1000))]);
+  // Neither picture has arrived, so the drawn sign takes over.
+  if (!$('loader').style.length) $('loader').classList.remove('lit');
   await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
   vehicleReach.value = q.vehicles;
   windowDepth.value = q.tier !== 'low';
