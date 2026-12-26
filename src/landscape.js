@@ -9,7 +9,9 @@ import { campusDetails } from './grounds.js';
 import { buildBenchPath } from './bench-path.js';
 import { buildHostelRoad } from './hostel-road.js';
 import { buildBrickHostel, BRICK_CARS } from './brick-hostel.js';
+import { buildGreyTower } from './grey-tower.js';
 import { buildSlopeFoot } from './slope-foot.js';
+import { buildBenchGrove } from './bench-grove.js';
 import { buildSouthHostel } from './south-hostel.js';
 import { buildFrontWalk } from './front-walk.js';
 import { buildNoyyal } from './noyyal.js';
@@ -264,7 +266,8 @@ function roadMeshes(scene, tex, kerbZones) {
     if (inEntranceBed(l.u, l.v, .5)) return; // The island has its own closed kerb.
     if (x>70 && x<82 && Math.abs(z+112)<1) return;
     if (near(x, z) || onRoad(x, z, -0.3, road) || onPaved(x, z, 0.4) || inBusLot(x, z, .5) || walkKerb(x, z) || onRoadsideApproach(x, z) || onParkingEdge(x, z) || besideHostelRoad(x, z) || inNoyyalCourt(x, z, .3) || onNoyyalWay(x, z, .3) || onStar(x, z, .4) || onLakeRoad(x, z, .3) || onFrontStrip(x, z) || inHospital(x, z) || atTowerDoor(x, z)) return;
-    kerbs.push({ x, z, rot, c: i % 2 ? (road.campus || road===ROADS[3] ? '#f8bf30' : '#efede6') : '#1c1d1e' });
+    const yardKerb = x >= 66 && x <= 112 && z >= -120 && z <= -75;
+    kerbs.push({ x, z, rot, c: i % 2 ? (yardKerb || road.campus || road===ROADS[3] ? '#f8bf30' : '#efede6') : '#1c1d1e' });
   };
   for (const road of ROADS.map(hospitalRoad)) {
     if (road === FRONT_ROAD) continue;
@@ -538,18 +541,20 @@ export function buildLandscape(scene, tex, q) {
   const kerbZones = [];
   const kerbCount = roadMeshes(scene, tex, kerbZones);
   const carBoxes = parking(scene, tex);
-  const obbs = buildContext(scene, tex);
+  const obbs = buildContext(scene, tex, q);
   const polygons = [];
   addPond(scene,tex,obbs,polygons);
-  const lamps = [...entranceLights(scene,obbs), ...campusDetails(scene,obbs,tex,kerbZones)];
+  const lamps = [...entranceLights(scene,obbs), ...campusDetails(scene,obbs,tex,kerbZones,q)];
   buildBenchPath(scene,obbs,kerbZones);
   buildHostelRoad(scene, tex, q, obbs, kerbZones);
   buildSouthHostel(scene, tex, q);
   buildNoyyal(scene, tex, q, obbs, kerbZones);
   buildFrontWalk(scene, tex, q, obbs, kerbZones);
   lamps.push(...buildBrickHostel(scene, tex, q, obbs, kerbZones));
+  buildGreyTower(scene, tex, q, obbs);
   const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
   lamps.push(...buildSlopeFoot(scene, q, obbs));
+  buildBenchGrove(scene, tex, q, obbs);
   buildStarGarden(scene, tex, q, obbs, kerbZones);
   buildLakeRoad(scene, tex, q, obbs, kerbZones);
   buildHospital(scene, tex, q, polygons);

@@ -4146,3 +4146,122 @@ test('the hospital sign wall bulges over a porch the walker can cross to the hal
   const stop = move({ x, z: z + rz + drive / 2 }, 0, -drive, .35, world);
   assert.ok(stop.z > z + rz - 1 && stop.z < z + rz, 'the fence stops a walker beside the drive');
 });
+
+test('SCAD rows keep their collision footprints and the middle street open', async () => {
+  const { buildScadRows } = await import('../src/scad-rows.js');
+  const rows = CONTEXT.filter((b) => /^4[ns](\.|$)/.test(b.id));
+  assert.equal(rows.length, 26);
+  assert.ok(rows.every((b) => b.own && !b.gone));
+  const obbs = rows.map(contextObb);
+  const beds = buildScadRows(new THREE.Scene(), { paint: {}, concrete: {} }, pickQuality({ override: 'low' }));
+  const world = { circles: [], boxes: [], obbs: [...obbs, ...beds], arcs: [] };
+  const route = [[-130, -189], [-100, -185], [-70, -181], [-40, -177], [-15, -173]];
+  for (const path of [route, [...route].reverse()]) {
+    const p = { x: path[0][0], z: path[0][1] };
+    for (const [x, z] of path.slice(1)) {
+      move(p, x - p.x, z - p.z, .35, world);
+      assert.ok(Math.hypot(p.x - x, p.z - z) < .1, `street blocked at ${p.x}, ${p.z}`);
+    }
+  }
+  for (const b of rows.filter((entry) => !entry.id.includes('.'))) {
+    const o = contextObb(b), p = { x: o.x - o.uz * (o.hv + 3), z: o.z + o.ux * (o.hv + 3) };
+    move(p, o.uz * 5, -o.ux * 5, .35, world);
+    assert.ok(Math.hypot(p.x - o.x, p.z - o.z) > o.hv, 'wall stops the walker');
+  }
+  for (const tier of ['low', 'high']) {
+    const scene = new THREE.Scene(), at = new THREE.Matrix4();
+    buildScadRows(scene, { paint: {}, concrete: {} }, pickQuality({ override: tier }));
+    const triangles = scene.children.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1), 0);
+    assert.ok(scene.children.length <= 14 && triangles < (tier === 'low' ? 25000 : 80000), `${tier}: ${triangles}`);
+    // Nothing solid stands where a walker can pass. The fold between two bays closes at the wall.
+    const near = (x, z, y) => assert.ok(y > 3 || world.obbs.some((o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) <= o.hu + .6 && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) <= o.hv + .6), `${tier}: open to walkers at ${x}, ${y}, ${z}`);
+    for (const m of scene.children.filter((entry) => entry.name.startsWith('scad-rows-'))) {
+      const pos = m.geometry.attributes.position;
+      if (m.isInstancedMesh) for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, at); near(at.elements[12], at.elements[14], at.elements[13]); }
+      else for (let i = 0; i < pos.count; i++) near(pos.getX(i), pos.getZ(i), pos.getY(i));
+    }
+  }
+});
+
+test('the grey tower replaces its context block and its court bay stops a walker', async () => {
+  const { buildGreyTower, TOWER, COURT_BAY } = await import('../src/grey-tower.js');
+  const plot = CONTEXT.find((b) => b.id === '5i');
+  assert.ok(plot.own);
+  for (const tier of ['low', 'high']) {
+    const scene = new THREE.Scene(), obbs = [contextObb(plot)];
+    buildGreyTower(scene, { paint: {}, concrete: {} }, { tier }, obbs);
+    const concrete = new THREE.Box3().setFromObject(scene.getObjectByName('grey-tower-concrete'));
+    assert.ok(concrete.max.y >= TOWER.floor * TOWER.floors - .01);
+    assert.ok(concrete.min.x >= TOWER.west - .3 && concrete.max.x <= TOWER.east + .3);
+    const bay = new THREE.Box3().setFromObject(scene.getObjectByName('grey-tower-brick'));
+    assert.ok(Math.abs(bay.max.z - COURT_BAY.south) < .01);
+    const world = { circles: [], boxes: [], obbs, arcs: [], kerbs: [] };
+    const p = { x: 205, z: -140 };
+    move(p, 0, -10, .35, world);
+    assert.ok(p.z > COURT_BAY.south, `walked into the bay at ${p.z}`);
+    const along = { x: 190, z: -140 };
+    move(along, 15, 0, .35, world);
+    assert.ok(Math.abs(along.x - 205) < .05, 'court route stays open');
+  }
+});
+
+test('grove benches and the house clear the road', async () => {
+  const { GROVE_BENCHES } = await import('../src/bench-grove.js');
+  const { GROVE_HOUSE } = await import('../src/paalaru-house.js');
+  assert.ok(GROVE_BENCHES.length >= 14);
+  for (let x = GROVE_HOUSE.x0; x <= GROVE_HOUSE.x1; x += 1) {
+    for (let z = GROVE_HOUSE.z0; z <= GROVE_HOUSE.z1; z += 1) assert.ok(!onRoad(x, z, .2));
+  }
+  for (const b of GROVE_BENCHES) assert.ok(!onRoad(b.x, b.z, .5));
+});
+
+test('grove aisles and house gate remain walkable while walls stop the walker', async () => {
+  const { buildBenchGrove, GROVE_BENCHES } = await import('../src/bench-grove.js');
+  const old = globalThis.document;
+  const context = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}), set: (o, k, v) => { o[k] = v; return true; } });
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  try {
+    const obbs = [], scene = new THREE.Scene();
+    buildBenchGrove(scene, { concrete: {}, paint: {} }, pickQuality({ override: 'low' }), obbs);
+    const world = { circles: [], boxes: [], obbs, arcs: [], kerbs: [] };
+    const aisle = { x: 137.8, z: -107 };
+    move(aisle, 0, 13, .3, world);
+    assert.ok(aisle.z > -94.1, 'the lane beside the rows stays open');
+    const between = { x: 137.8, z: -102.55 };
+    move(between, -6.8, 0, .3, world);
+    assert.ok(between.x < 131.1, 'a walker passes between two rows');
+    const gate = { x: 122.2, z: -88 };
+    move(gate, 0, -4, .3, world);
+    assert.ok(gate.z < -91.9, 'the open gate allows entry');
+    move(gate, 0, -8, .3, world);
+    assert.ok(gate.z > -95.1, 'the house wall stops the walker');
+    const fence = { x: 131, z: -100 };
+    move(fence, -5, 0, .3, world);
+    assert.ok(fence.x > 129.3, 'the fence stops the walker');
+    const facing = GROVE_BENCHES.filter((b) => b.z > -106);
+    assert.ok(facing.length > 14 && facing.every((b) => Math.abs(b.yaw) < .1), 'the rows face the shelter');
+    assert.equal(obbs.filter((o) => o.seat).length, GROVE_BENCHES.length);
+  } finally { globalThis.document = old; }
+});
+
+// The gate remains open and the visible booth, island and fence stop the walker.
+test('petrol bunk preserves access through the gate', async () => {
+  const { buildBunk } = await import('../src/bunk.js');
+  const scene = new THREE.Scene(), obbs = [];
+  buildBunk(scene, obbs, { tier: 'low' });
+  const world = { boxes: [], circles: [], obbs, arcs: [] };
+  const p = { x: 105, z: -89 };
+  for (const [x, z] of [[98, -89], [90, -89], [79, -89]]) {
+    move(p, x - p.x, z - p.z, .35, world);
+    assert.ok(Math.hypot(p.x-x,p.z-z) < .1, `gate route stopped at ${p.x}, ${p.z}`);
+  }
+  assert.ok(move({ x: 78, z: -92 }, -5, 0, .35, world).x > 75);
+  assert.ok(move({ x: 83, z: -88 }, 0, -8, .35, world).z > -96);
+  assert.ok(move({ x: 73, z: -75 }, 0, -10, .35, world).z > -82);
+  assert.ok(move({ x: 75, z: -100 }, 0, -8, .35, world).z > -103);
+  assert.ok(move({ x: 90, z: -89 }, 0, 6, .35, world).z < -85);
+  assert.ok(move({ x: 77, z: -89 }, 0, 2, .35, world).z < -88);
+  const road = move({ x: 110, z: -114 }, -50, 0, .35, world);
+  assert.ok(road.x < 61, `road blocked at ${road.x}, ${road.z}`);
+  assert.ok(scene.getObjectByName('bunk-roofs'));
+});

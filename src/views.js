@@ -21,7 +21,7 @@ export const VIEWS = {
   clock: {title:'Clock roundabout',sub:'Main approach  /  Approximate location',target:[44,1,239],pos:[62,24,261],min:15,max:115,fog:[115,460],shadow:[44,239,50]},
   ahs: {title:'AHS building',sub:'Allied Health Sciences  /  Approximate location',target:[88,22,131],pos:[30,40,70],min:40,max:220,fog:[140,520],shadow:[88,131,70]},
   gallery: {title:'Open gallery',sub:'Round seating court north of the university',target:[58,1,-100],pos:[30,24,-135],min:14,max:120,fog:[115,430],shadow:[58,-100,40]},
-  yard: {title:'Petrol bunk',sub:'University bus yard  /  Based on 2023 footage',target:[85,1,-96],pos:[105,25,-136],min:14,max:130,fog:[115,430],shadow:[85,-96,52]},
+  yard: {title:'Petrol bunk',sub:'University bus yard  /  Based on 2022 and 2026 footage',target:[85,1,-96],pos:[105,25,-136],min:14,max:130,fog:[115,430],shadow:[85,-96,52]},
   grounds: {title:'Shaded seating court',sub:'Campus paths',target:[144,1,-84],pos:[171,22,-71],min:18,max:125,fog:[115,430],shadow:[144,-84,55]},
   secGate: {title:'College entrance gate',walkFirst:true,sub:'Eastern approach · Distance estimated',target:[gate.x,2,gate.z],pos:[gate.x+27,13,gate.z+6],min:10,max:125,fog:[110,480],shadow:[gate.x,gate.z,65]},
   drive: {title:'Palm avenue',sub:'Palm island and bus parking',target:[366,4,-232],pos:[462,64,-164],min:48,max:285,fog:[165,630],shadow:[372,-222,114]},
