@@ -84,13 +84,34 @@ test('the tour loader shows one sign, has a drawn spare and offers a start butto
   assert.doesNotMatch(page, /--campus-cover|drive-walk\.png/);
   assert.match(page, /@media \(prefers-reduced-motion: no-preference\)\s*{\s*#loader/);
 
-  // The drawn sign must stay hidden while the picture is on its way.
-  assert.ok(page.indexOf("loader.classList.add('lit', sign)") < page.indexOf("show('--dark'"));
-  assert.match(page, /catch\(\(\) => dark\)\.catch\(\(\) => loader\.classList\.remove\('lit'\)\)/);
-
   // The loader repeats the outlines of the sign in the tour. Both must stay the same.
   const outlines = readFileSync('src/campus-features.js', 'utf8').replaceAll('\r', '').match(/const WHITE_LETTERS[^]*?\];\nconst RED_LETTERS[^]*?\];/)[0];
   const drawn = [...loader.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).sort();
   const sign = [...outlines.matchAll(/[`'](M[^`']+)[`']/g)].map((m) => m[1].replace(/\s+/g, ' ')).sort();
   assert.deepEqual(drawn, sign);
+});
+
+test('the drawn sign takes over only when both pictures fail', async () => {
+  const page = readFileSync('src/index.html', 'utf8');
+  const script = page.match(/<script>(\s*\/\/ Only one sign shows[^]*?)<\/script>/)[1];
+  async function open(broken, innerWidth = 412) {
+    const names = new Set(), styles = {}, window = {};
+    const loader = {
+      classList: { add: (...added) => added.forEach((name) => names.add(name)), remove: (name) => names.delete(name) },
+      style: { setProperty: (name, value) => { styles[name] = value; } },
+    };
+    class Image {
+      decode() { return broken.some((name) => this.src.includes('=' + name + '&')) ? Promise.reject(new Error('no picture')) : Promise.resolve(); }
+    }
+    const scope = { document: { getElementById: () => loader }, location: { protocol: 'https:', search: '' }, innerWidth, innerHeight: 900, Image, window, matchMedia: () => ({ addEventListener() {} }) };
+    new Function(...Object.keys(scope), script)(...Object.values(scope));
+    const atOnce = names.has('lit');
+    await window.signPicture;
+    return { atOnce, photo: names.has('lit'), pictures: Object.keys(styles).sort() };
+  }
+  assert.deepEqual(await open([]), { atOnce: true, photo: true, pictures: ['--dark', '--sign'] });
+  assert.deepEqual(await open(['tall']), { atOnce: true, photo: true, pictures: ['--dark'] });
+  assert.deepEqual(await open(['tall-dark']), { atOnce: true, photo: true, pictures: ['--sign'] });
+  assert.deepEqual(await open(['tall', 'tall-dark']), { atOnce: true, photo: false, pictures: [] });
+  assert.deepEqual(await open([], 900), { atOnce: false, photo: false, pictures: [] });
 });
