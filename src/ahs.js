@@ -5,6 +5,7 @@ import * as T from './textures.js';
 import { facadeMaterial, concreteMaterial, mesh } from './materials.js';
 import { AHS, GALLERY } from './site.js';
 import { weather } from './weather.js';
+import { signs, painted } from './medical-college.js';
 
 const DEG = Math.PI / 180;
 const SIDES = 16;
@@ -55,8 +56,9 @@ export function buildAhs(scene, tex) {
   const bay = 3.3;
   const pipes = [];
   const tanks = [];
+  const acs = [];
   const parapet = new MeshBuilder();
-  wallQuads(walls, plan, 0, H, { su: bay * 4, sv: storey * 4, skip: (i) => plan[i].notch && plan[(i + 1) % plan.length].notch });
+  wallQuads(walls, plan, 0, H, { su: 2.25 * 4, sv: storey * 4, skip: (i) => plan[i].notch && plan[(i + 1) % plan.length].notch });
   const octagon = polygon(8, WELL, Math.PI / 8);
   wallQuads(well, octagon, storey, H, { su: bay * 4, sv: storey * 4, inward: true });
 
@@ -78,6 +80,15 @@ export function buildAhs(scene, tex) {
       slab(blue, [L, A, R], y - 0.3, y);
       rail(white, L, A, y, 1.05);
       rail(white, A, R, y, 1.05);
+    }
+    // Air conditioner units on the bay walls, as the night photos show on most floors.
+    for (let k = 1; k < levels; k++) {
+      for (const [P, Q, t] of [[L, A, .72], [A, R, .2], [L, A, .84], [A, R, .34]]) {
+        if ((k * 7 + Math.round(t * 50)) % 3 === 0) continue;
+        const nx = -(Q[1] - P[1]), nz = Q[0] - P[0], len = Math.hypot(nx, nz);
+        acs.push(new THREE.BoxGeometry(.85, .55, .32).rotateY(Math.atan2(nx, nz))
+          .translate(P[0] + (Q[0] - P[0]) * t + nx / len * .18, k * storey + 1.9, P[1] + (Q[1] - P[1]) * t + nz / len * .18));
+      }
     }
     const pipe = new THREE.CylinderGeometry(0.32, 0.32, H + 0.6, 12).translate(A[0], (H + 0.6) / 2, A[1]);
     pipes.push(pipe);
@@ -105,15 +116,6 @@ export function buildAhs(scene, tex) {
     }
   });
 
-  // Ground-floor entrance under the bay that faces the road.
-  const n0 = NOTCHES[0];
-  const mid = at(n0.a, rho(n0.a) + 1.8);
-  const tan0 = [Math.cos(n0.a), -Math.sin(n0.a)];
-  const out0 = [Math.sin(n0.a), Math.cos(n0.a)];
-  const cc = (r, s) => [mid[0] + out0[0] * r + tan0[0] * s, mid[1] + out0[1] * r + tan0[1] * s];
-  slab(blue, [cc(-6.5, -6), cc(2.4, -6), cc(2.4, 6), cc(-6.5, 6)], 3.25, 3.75);
-  const door = at(n0.a, rho(n0.a) - n0.depth + 0.15);
-
   // Roof: projecting slab, parapet and terrace around the light well.
   const roofShape = new THREE.Shape(plan.map(([px, pz]) => new THREE.Vector2(px, -pz)));
   roofShape.holes.push(new THREE.Path(octagon.map(([px, pz]) => new THREE.Vector2(px, -pz))));
@@ -124,9 +126,9 @@ export function buildAhs(scene, tex) {
 
   const machine = new THREE.BoxGeometry(9.5, 3.6, 7.6).translate(17.5, H + 1.8, 0.5);
 
-  const wallTex = T.facade({ seed: 41, wall: [204, 208, 208], glass: [44, 54, 62], frame: [240, 242, 244], cols: 4, rows: 4, win: [0.3, 0.7, 0.18, 0.86], mullions: 1, transom: true, blinds: 0.25, stain: 0.15 });
+  const wallTex = T.facade({ seed: 41, wall: [196, 202, 208], glass: [44, 54, 62], frame: [240, 242, 244], cols: 4, rows: 4, win: [0.3, 0.66, 0.1, 0.86], mullions: 1, transom: true, blinds: 0.25, stain: 0.15 });
   const wellTex = T.facade({ seed: 43, wall: [214, 210, 200], glass: [50, 58, 62], frame: [236, 234, 226], win: [0.25, 0.75, 0.2, 0.8], blinds: 0.4 });
-  const bayTex = T.facade({ seed: 45, wall: [186, 192, 194], glass: [34, 40, 46], frame: [214, 218, 222], cols: 3, rows: 4, win: [0.22, 0.62, 0.02, 0.8], mullions: 0, transom: false, blinds: 0.15, stain: 0.1 });
+  const bayTex = T.facade({ seed: 45, wall: [150, 156, 162], glass: [26, 31, 37], frame: [196, 200, 204], cols: 3, rows: 4, win: [0.1, 0.9, 0.04, 0.78], mullions: 0, transom: false, blinds: 0.15, stain: 0.1 });
   const grey = concreteMaterial(tex, '#d6dde2', { paint: true });
   const blueMat = new THREE.MeshStandardMaterial({ color: '#69b6ec', roughness: 0.55 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: '#f4f6f7', roughness: 0.5 });
@@ -135,31 +137,8 @@ export function buildAhs(scene, tex) {
   group.add(mesh(dark.build(), facadeMaterial(bayTex), { name: 'ahs-balcony-bays' }));
   group.add(mesh(well.build(), facadeMaterial(wellTex), { name: 'ahs-light-well', cast: false }));
   group.add(mesh(blue.build(), blueMat, { name: 'ahs-bands' }));
-  group.add(mesh(mergeGeometries([white.build(), ...pipes.map((g) => g.toNonIndexed())]), whiteMat, { name: 'ahs-rails' }));
+  group.add(mesh(mergeGeometries([white.build(), ...[...pipes, ...acs].map((g) => g.toNonIndexed())]), whiteMat, { name: 'ahs-rails' }));
   group.add(mesh(mergeGeometries([parapet.build(), terrace.toNonIndexed(), machine.toNonIndexed(), ...tanks.map((g) => g.toNonIndexed())]), grey, { name: 'ahs-roof-terrace' }));
-
-  // Pale entrance apron and paired columns under the projecting canopy.
-  const arrival = new MeshBuilder();
-  slab(arrival, [cc(-5, -5), cc(7, -5), cc(7, 5), cc(-5, 5)], 0.03, 0.12);
-  const entrancePieces = [];
-  for (const s of [-4.6, 4.6]) {
-    const p = cc(1.8, s);
-    entrancePieces.push(new THREE.BoxGeometry(0.45, 3.25, 0.45).translate(p[0], 1.63, p[1]));
-  }
-  group.add(mesh(arrival.build(), concreteMaterial(tex, '#d3d2c8'), { name: 'ahs-approach' }));
-  group.add(mesh(mergeGeometries(entrancePieces), whiteMat, { name: 'ahs-entrance-columns' }));
-
-  const planting = [];
-  for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
-    const p = cc(3.5, side * (6.2 + i * 1.35));
-    planting.push(new THREE.IcosahedronGeometry(0.75, 1).scale(1, 0.7, 1).translate(p[0], 0.52, p[1]));
-  }
-  group.add(mesh(mergeGeometries(planting), new THREE.MeshStandardMaterial({ color: '#587c36', roughness: 0.95 }), { name: 'ahs-entrance-planting' }));
-
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.1).translate(0, 1.55, 0), new THREE.MeshStandardMaterial({ color: '#2a3a42', roughness: 0.15, metalness: 0.5 }));
-  glass.position.set(door[0], 0, door[1]);
-  glass.rotation.y = n0.a;
-  group.add(glass);
 
   // Octagonal dome over the light well, with a lantern and gilded kalasam.
   const profile = [[DOME, 0], [DOME, 1.4], [DOME - 0.6, 1.4]];
@@ -178,12 +157,80 @@ export function buildAhs(scene, tex) {
   ];
   group.add(mesh(mergeGeometries(kalasam), gold, { name: 'ahs-kalasam' }));
 
+  const entrance = buildEntrance(tex, group);
   scene.add(group);
   scene.add(buildGallery(tex));
   // The seating tiers and centre plinth block walkers; the east and west entries stay open.
   const g = GALLERY;
   const arcs = [Math.PI, 0].map((mid) => ({ x: g.x, z: g.z, rIn: g.r - 2.6, rOut: g.r - 0.1, mid, half: Math.PI / 2 - SEAT_GAP }));
-  return { circles: [{ x, z, r: APOTHEM + 0.6 }, { x: g.x, z: g.z, r: 1.3 }], obbs: [], arcs };
+  return { circles: [{ x, z, r: APOTHEM + 0.6 }, { x: g.x, z: g.z, r: 1.3 }], obbs: entrance, arcs };
+}
+
+// The library door at the foot of the north bay, after night photos of December 2026 and a
+// 2025 day photo of the health sciences block board. The roof shows bays on the north and
+// south-south-west only, and only the north one has room for the drive, so the face is
+// likely but not proven. `s` runs to the right of someone facing the door. Sizes are estimates.
+function doorFrame() {
+  const a = NOTCHES[0].a, out = [Math.sin(a), Math.cos(a)], along = [Math.cos(a), -Math.sin(a)];
+  return { a, along, spot: (r, s) => [out[0] * r + along[0] * s, out[1] * r + along[1] * s] };
+}
+
+function buildEntrance(tex, tower) {
+  const { a, spot } = doorFrame();
+  const paint = painted(), paving = new MeshBuilder(), glass = [];
+  const block = (color, r0, r1, s0, s1, y0, y1) => paint.prism(color, [spot(r0, s0), spot(r0, s1), spot(r1, s1), spot(r1, s0)], y0, y1);
+  const pane = (r, s, y, w, h) => {
+    const [x, z] = spot(r, s);
+    glass.push(new THREE.PlaneGeometry(w, h).rotateY(a).translate(x, y + h / 2, z));
+  };
+  const white = '#e9e8e2', steel = '#8d9498', step = '#a9a69d';
+
+  slab(paving, [spot(18.4, -11), spot(25, -11), spot(25, 11), spot(18.4, 11)], .02, .07);
+  // White portal two storeys high, the canopy over the doors and the glazing above it.
+  block(white, 22.4, 23.6, -7, -5.8, 0, 7.4);
+  block(white, 22.4, 23.6, 3.2, 6.6, 0, 7.4);
+  block(white, 22.4, 23.6, -5.8, 3.2, 6.5, 7.4);
+  block(white, 19, 23.2, -5.8, 3.2, 3.35, 3.7);
+  pane(19.4, -1.3, 3.75, 8.8, 2.7);
+  for (const s of [-4, -1.3, 1.4]) block(white, 19.4, 19.55, s - .05, s + .05, 3.7, 6.5);
+  pane(19.4, -.2, .07, 5, 3);
+  for (const s of [-2.7, -.2, 2.3]) block(steel, 19.4, 19.55, s - .05, s + .05, 0, 3.1);
+  pane(23.62, 4.9, .9, 2.3, 2.9);
+  // Steps on the left climb to the mezzanine.
+  for (let i = 0; i < 19; i++) block(step, 25 - (i + 1) * .3, 25 - i * .3, -5.6, -2.4, 0, (i + 1) * .18);
+  // The ramp in the middle, with a steel rail on each side.
+  for (let i = 0; i < 10; i++) block(step, 25 - (i + 1) * .55, 25 - i * .55, -1.6, 1.8, 0, .07 + (i + 1) * .038);
+  for (const s of [-1.6, 1.8]) {
+    for (let i = 0; i <= 5; i++) block(steel, 24.9 - i, 24.96 - i, s - .03, s + .03, 0, 1 + i * .069);
+    for (let i = 0; i < 10; i++) block(steel, 24.96 - (i + 1) * .5, 24.96 - i * .5, s - .03, s + .03, .97 + i * .035, 1.04 + i * .035);
+  }
+  // Yellow barrier and the black and yellow kerbs under the two banner boards.
+  for (const s of [12.2, 14.2]) block('#c9b896', 24.4, 24.48, s, s + .08, 0, 1.3);
+  block('#d9a514', 24.4, 24.46, 12.3, 14.2, .35, 1.15);
+  for (const s0 of [-11, 7]) for (let i = 0; i < 8; i++) block(i % 2 ? '#d2a81f' : '#2c2c2a', 24.1, 24.75, s0 + i * .5, s0 + (i + 1) * .5, 0, .24);
+
+  const boards = [
+    { text: 'LIBRARY', ground: '#b3231f', ink: '#fff', w: 2.6, h: .46, at: spot(19.65, -.2), y: 2.72 },
+    { text: 'SAVEETHA', sub: 'HEALTH SCIENCES BLOCK', ground: '#e8c33a', ink: '#7a1d18', w: 4, h: 2.7, at: spot(24.4, -9), y: .3, lean: -.07 },
+    { text: 'SAVEETHA', blocks: ['#c8405a', '#3b5c9c', '#8b4a8f'], ground: '#dfe3ea', ink: '#23386a', w: 4, h: 2.7, at: spot(24.4, 9), y: .3, lean: -.07 },
+  ];
+
+  tower.add(mesh(paint.build(), paint.material(tex), { name: 'ahs-entrance' }));
+  tower.add(mesh(paving.build(), concreteMaterial(tex, '#c4bfb2'), { name: 'ahs-approach', cast: false }));
+  tower.add(mesh(mergeGeometries(glass), paint.glass(), { name: 'ahs-doors', cast: false }));
+  tower.add(signs('ahs-signs', boards.map((b) => ({ ...b, yaw: a }))));
+  return entranceColliders();
+}
+
+// The boards, the barrier, the steps and the ramp rails stop a walker.
+export function entranceColliders() {
+  const { spot, along } = doorFrame();
+  const collider = (r, s, hu, hv) => {
+    const [x, z] = spot(r, s);
+    return { x: AHS.x + x, z: AHS.z + z, hu, hv, ux: along[0], uz: along[1] };
+  };
+  return [collider(24.4, -9, 2, .2), collider(24.4, 9, 2, .2), collider(24.4, 13.2, 1.1, .2), collider(22.6, -4, 1.6, 2.6),
+    collider(22.8, -1.6, .05, 2.6), collider(22.8, 1.8, .05, 2.6)];
 }
 
 const at = (a, r) => [r * Math.sin(a), r * Math.cos(a)];
