@@ -4238,3 +4238,25 @@ test('grove aisles and house gate remain walkable while walls stop the walker', 
     assert.equal(obbs.filter((o) => o.seat).length, GROVE_BENCHES.length);
   } finally { globalThis.document = old; }
 });
+
+// The gate remains open and the visible booth, island and fence stop the walker.
+test('petrol bunk preserves access through the gate', async () => {
+  const { buildBunk } = await import('../src/bunk.js');
+  const scene = new THREE.Scene(), obbs = [];
+  buildBunk(scene, obbs, { tier: 'low' });
+  const world = { boxes: [], circles: [], obbs, arcs: [] };
+  const p = { x: 105, z: -89 };
+  for (const [x, z] of [[98, -89], [90, -89], [79, -89]]) {
+    move(p, x - p.x, z - p.z, .35, world);
+    assert.ok(Math.hypot(p.x-x,p.z-z) < .1, `gate route stopped at ${p.x}, ${p.z}`);
+  }
+  assert.ok(move({ x: 78, z: -92 }, -5, 0, .35, world).x > 75);
+  assert.ok(move({ x: 83, z: -88 }, 0, -8, .35, world).z > -96);
+  assert.ok(move({ x: 73, z: -75 }, 0, -10, .35, world).z > -82);
+  assert.ok(move({ x: 75, z: -100 }, 0, -8, .35, world).z > -103);
+  assert.ok(move({ x: 90, z: -89 }, 0, 6, .35, world).z < -85);
+  assert.ok(move({ x: 77, z: -89 }, 0, 2, .35, world).z < -88);
+  const road = move({ x: 110, z: -114 }, -50, 0, .35, world);
+  assert.ok(road.x < 61, `road blocked at ${road.x}, ${road.z}`);
+  assert.ok(scene.getObjectByName('bunk-roofs'));
+});
