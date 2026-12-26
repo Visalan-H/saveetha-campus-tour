@@ -73,7 +73,7 @@ test('the aerial tour links to the student disclaimer and a close control', () =
   assert.match(info, /not officially affiliated with or endorsed by Saveetha Engineering College or SIMATS/);
 });
 
-test('the tour loader draws the sign without an outside picture and offers a start button', () => {
+test('the tour loader shows one sign, has a drawn spare and offers a start button', () => {
   const page = readFileSync('src/index.html', 'utf8');
   const loader = page.match(/<div id="loader">([\s\S]*?)<\/footer>/)?.[1];
   assert.ok(loader);
@@ -83,6 +83,10 @@ test('the tour loader draws the sign without an outside picture and offers a sta
   assert.match(loader, /<div class="word" aria-hidden="true">/);
   assert.doesNotMatch(page, /--campus-cover|drive-walk\.png/);
   assert.match(page, /@media \(prefers-reduced-motion: no-preference\)\s*{\s*#loader/);
+
+  // The drawn sign must stay hidden while the picture is on its way.
+  assert.ok(page.indexOf("loader.classList.add('lit', sign)") < page.indexOf("show('--dark'"));
+  assert.match(page, /catch\(\(\) => dark\)\.catch\(\(\) => loader\.classList\.remove\('lit'\)\)/);
 
   // The loader repeats the outlines of the sign in the tour. Both must stay the same.
   const outlines = readFileSync('src/campus-features.js', 'utf8').replaceAll('\r', '').match(/const WHITE_LETTERS[^]*?\];\nconst RED_LETTERS[^]*?\];/)[0];
