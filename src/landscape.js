@@ -26,6 +26,7 @@ import { rng } from './rng.js';
 import { solarArray } from './ring.js';
 import * as T from './textures.js';
 import { MeshBuilder, ringSolid, prism, cap } from './geometry.js';
+import { CLOCK } from './clock.js';
 import { facadeMaterial, concreteMaterial, mesh, glowAtNight, finishAfterDay } from './materials.js';
 import {
   RING, BLOCK, headOutline, ROADS, ROAD_W, JUNCTIONS, PARKING, PAVED, HOSPITAL, hospitalRoad, inHospital, MEDICAL, CONTEXT, BOUND, BANK, LOT, PALM_ISLAND, SOUTH_ROAD, SIDE_ROAD, FOOTPATH, FORK_END, southRoadPoint, inBusLot,
@@ -249,7 +250,8 @@ function roadMeshes(scene, tex, kerbZones) {
   plain.offset.set(0.1, 0);
   plain.needsUpdate = true;
   const patchMat = overlay(new THREE.MeshStandardMaterial({ map: plain, roughness: 0.92 }), 5);
-  const patches = JUNCTIONS.map((j) => flatQuad(j.x, j.z, ROAD_W + 3.2, ROAD_W + 3.2, j.dir, 0.035));
+  // The clock circle and both roads into it are one pale surface.
+  const patches = JUNCTIONS.filter((j) => Math.hypot(j.x - CLOCK.x, j.z - CLOCK.z) > 13).map((j) => flatQuad(j.x, j.z, ROAD_W + 3.2, ROAD_W + 3.2, j.dir, 0.035));
   const pm = new THREE.Mesh(mergeGeometries(patches), patchMat);
   pm.receiveShadow = true;
   scene.add(pm);

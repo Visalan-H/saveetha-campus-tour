@@ -473,7 +473,7 @@ export const ROADS = [
   { kind:'line', a:{x:165,z:102}, b:{x:645,z:102} },
   // The clock island is distinct from the fountain by the lattice entrance.
   { kind:'arc', x:44,z:239,R:12,mid:0,half:Math.PI,campus:true },
-  { kind:'line',a:{x:44,z:251},b:{x:44,z:275} },
+  { kind:'line',a:{x:44,z:251},b:{x:44,z:275},campus:true },
   // The approach splits into two carriageways around the gate divider. These
   // lanes get no roadside trees, so planting keeps its random sequence.
   ...[-1,1].flatMap((s)=>[[44,275,44+6.8*s,284],[44+6.8*s,284,44+6.8*s,304],[44+6.8*s,304,44,313]])

@@ -219,8 +219,17 @@ function clockFace() {
   c.fillStyle = '#b64330'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = 'bold 76px Georgia';
   for (let n = 1; n <= 12; n++) { const a = n * Math.PI / 6; c.fillText(String(n), w / 2 + Math.sin(a) * w * .405, h / 2 - Math.cos(a) * h * .39); }
-  c.strokeStyle = '#eeeadd'; c.lineCap = 'round'; c.lineWidth = 13;
-  c.beginPath(); c.moveTo(w / 2, h / 2); c.lineTo(w / 2 + w * .19, h / 2 - h * .19); c.moveTo(w / 2, h / 2); c.lineTo(w / 2 - w * .07, h / 2 - h * .27); c.stroke();
+  // White arrows with a tail past the centre (drone view, 2023).
+  c.fillStyle = '#eeeadd';
+  for (const [turn, reach, tail, half] of [[-.33, .3, .1, 15], [2.4, .35, .13, 12]]) {
+    c.save();
+    c.translate(w / 2, h / 2);
+    c.rotate(turn);
+    c.beginPath();
+    for (const [x, y] of [[-half * .6, tail * h], [half * .6, tail * h], [half, -reach * h], [half * 2.2, -reach * h], [0, -(reach + .06) * h], [-half * 2.2, -reach * h], [-half, -reach * h]]) c.lineTo(x, y);
+    c.fill();
+    c.restore();
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
