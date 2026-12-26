@@ -72,7 +72,8 @@ import { buildHostelRoad } from '../src/hostel-road.js';
 import { buildSouthHostel, strips } from '../src/south-hostel.js';
 import { buildNoyyal } from '../src/noyyal.js';
 import { HOSTEL_ROAD, NOYYAL, hostelRoadLocal, hostelRoadPoint, besideHostelRoad, inNoyyalCourt, noyyalSand } from '../src/site.js';
-import { buildBrickHostel, BRICK_CARS } from '../src/brick-hostel.js';
+import { buildBrickHostel, BRICK_CARS, WEST_WINDOWS } from '../src/brick-hostel.js';
+import { SHIFT_DOOR } from '../src/shift-front.js';
 import { buildSlopeFoot, FENCE } from '../src/slope-foot.js';
 import { parkCars } from '../src/landscape.js';
 import { hostelStepHeight, lowRoadZ, onSlopeFoot, PORCH_RAMP, PORCH_STEPS, SLOPE_BENCHES, SLOPE_TREES } from '../src/site.js';
@@ -3907,4 +3908,31 @@ test('the front walk stays in its strip with no seeded planting in it', () => {
   assert.ok(box.min.x >= 28 && box.max.x < 57 && box.min.z > 104 && box.max.z < 227, JSON.stringify(box));
   const site = planSite(pickQuality({ override: 'high' }));
   for (const list of [site.palms, site.trees, site.shrubs, site.flowers]) for (const p of list) assert.ok(p.hidden || !onFrontStrip(p.x, p.z), `${p.x.toFixed(1)},${p.z.toFixed(1)}`);
+});
+
+test('the west half of the brick block has three narrow windows and then two wide ones', () => {
+  const widths = WEST_WINDOWS.map((w) => w.to - w.from);
+  assert.deepEqual(widths.map((w) => w > 3.5), [false, false, false, true, true]);
+  const plot = CONTEXT.find((b) => b.id === '5k');
+  WEST_WINDOWS.forEach((w, i) => {
+    assert.ok(w.from > (i ? WEST_WINDOWS[i - 1].to + 1 : plot.x - plot.w / 2 + .5), 'a brick pier stands before each window');
+    assert.ok(w.to < PORCH_STEPS.west);
+  });
+});
+
+test('the ground before the SHIFT door is open and its steps stop the walker', () => {
+  const { world, cars } = slopeFoot(), plot = CONTEXT.find((b) => b.id === '5k'), south = plot.z + plot.d / 2;
+  for (const car of cars) assert.ok(car.x > PORCH_STEPS.east, `a car stands west of the porch at ${car.x}`);
+  const p = { x: SHIFT_DOOR, z: -121 };
+  move(p, 0, -20, .35, world);
+  assert.ok(p.z > south + 1.2 && p.z < south + 2, `stopped at ${p.z}`);
+});
+
+test('the SHIFT signs and door stay on the front of the brick block', () => {
+  const { scene } = slopeFoot(), plot = CONTEXT.find((b) => b.id === '5k'), south = plot.z + plot.d / 2;
+  for (const name of ['shift-signs', 'shift-fascia', 'door-stone']) {
+    const at = new THREE.Box3().setFromObject(scene.getObjectByName(`brick-hostel-${name}`));
+    assert.ok(at.min.x > plot.x - plot.w / 2 && at.max.x < plot.x + plot.w / 2, name);
+    assert.ok(at.min.z > south - 2.2 && at.max.z < south + 2, `${name} reaches from ${at.min.z} to ${at.max.z}`);
+  }
 });

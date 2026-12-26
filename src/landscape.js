@@ -541,7 +541,7 @@ export function buildLandscape(scene, tex, q) {
   buildSouthHostel(scene, tex, q);
   buildNoyyal(scene, tex, q, obbs, kerbZones);
   buildFrontWalk(scene, tex, q, obbs, kerbZones);
-  buildBrickHostel(scene, tex, q, obbs, kerbZones);
+  lamps.push(...buildBrickHostel(scene, tex, q, obbs, kerbZones));
   const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
   lamps.push(...buildSlopeFoot(scene, q, obbs));
   buildStarGarden(scene, tex, q, obbs, kerbZones);
