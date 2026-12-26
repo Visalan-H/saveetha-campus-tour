@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { openBox, rod as bar } from './geometry.js';
 import { concreteMaterial, mesh, glowAtNight } from './materials.js';
 import { canvasMap } from './roadside-textures.js';
 import { roadSurface, soft, grained } from './hostel-road.js';
@@ -22,12 +23,9 @@ function tint(g, color) {
   return g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
 }
 const block = (color, w, h, d, x, y, z) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
-const rod = (color, from, to, r0, r1 = r0, sides = 6) => {
-  const a = new THREE.Vector3(...from), along = new THREE.Vector3(...to).sub(a), length = along.length();
-  const g = new THREE.CylinderGeometry(r1, r0, length, sides).translate(0, length / 2, 0);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize()));
-  return tint(g.translate(a.x, a.y, a.z), color);
-};
+const rod = (color, from, to, r0, r1 = r0, sides = 6) => tint(bar(from, to, r0, sides, r1), color);
+// A square post without its hidden ends.
+const post = (...of) => openBox(block(...of), 2, 3);
 
 function instances(geometry, material, spots, name, cast = true) {
   const m = new THREE.InstancedMesh(geometry, material, spots.length), at = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3();
@@ -50,8 +48,8 @@ function stations([from, to], step = BAY) {
 
 // Blue shaft with gold edges and a gold scrolled capital (8846 to 8856).
 function column(detail) {
-  const parts = [block(CREAM, .46, .16, .46, 0, .08, 0), block(BLUE, .38, .5, .38, 0, .41, 0), block(GOLD, .44, .07, .44, 0, .69, 0), block(BLUE, .26, 2.02, .26, 0, 1.73, 0)];
-  for (const x of [-.13, .13]) for (const z of [-.13, .13]) parts.push(block(GOLD, .045, 2.02, .045, x, 1.73, z));
+  const parts = [block(CREAM, .46, .16, .46, 0, .08, 0), post(BLUE, .38, .5, .38, 0, .41, 0), block(GOLD, .44, .07, .44, 0, .69, 0), post(BLUE, .26, 2.02, .26, 0, 1.73, 0)];
+  for (const x of [-.13, .13]) for (const z of [-.13, .13]) parts.push(post(GOLD, .045, 2.02, .045, x, 1.73, z));
   parts.push(block(GOLD, .32, .08, .32, 0, 2.78, 0));
   parts.push(tint(new THREE.CylinderGeometry(.3, .17, .3, 8).translate(0, 2.97, 0), GOLD), block(GOLD, .56, .08, .56, 0, COLUMN_H - .04, 0));
   if (detail) for (const x of [-.22, .22]) for (const z of [-.22, .22]) {
@@ -64,12 +62,12 @@ function column(detail) {
 
 // A turned gold baluster. Low quality keeps a plain square one.
 function baluster(detail) {
-  if (!detail) return block(GOLD, .09, .82, .09, 0, .41, 0);
+  if (!detail) return post(GOLD, .11, .82, .11, 0, .41, 0);
   const profile = [[.05, 0], [.085, .3], [.035, .82]].map(([r, y]) => new THREE.Vector2(r, y));
   return tint(new THREE.LatheGeometry(profile, 4), GOLD);
 }
 
-function walk(paint, columns, balusters, obbs) {
+function walk(paint, columns, balusters, obbs, space) {
   const railed = (x, from, to, y) => {
     paint.push(block(CREAM, .2, .1, to - from, x, y + .05, (from + to) / 2), block(GOLD, .16, .08, to - from, x, y + .97, (from + to) / 2));
     obbs.push({ x, z: (from + to) / 2, hu: .1, hv: (to - from) / 2, ux: 1, uz: 0 });
@@ -80,7 +78,7 @@ function walk(paint, columns, balusters, obbs) {
       columns.push({ x, y: W.lift, z });
       obbs.push({ x, z, hu: .23, hv: .23, ux: 1, uz: 0 });
       if (!i) continue;
-      const from = at[i - 1] + .23, to = z - .23, n = Math.floor((to - from) / .34);
+      const from = at[i - 1] + .23, to = z - .23, n = Math.floor((to - from) / space);
       railed(x, from, to, W.lift);
       for (let k = 0; k < n; k++) balusters.push({ x, y: W.lift + .1, z: from + (k + .5) * (to - from) / n });
     }
@@ -140,7 +138,7 @@ function arcade(paint, balusters, obbs, detail) {
         obbs.push({ x, z, hu: .18, hv: .18, ux: 1, uz: 0 });
         // Only the road side is railed, so the forecourt behind stays open.
         if (side || !i) continue;
-        const from = at[i - 1] + .18, to = z - .18, n = Math.floor((to - from) / .38);
+        const from = at[i - 1] + .18, to = z - .18, n = Math.floor((to - from) / (detail ? .38 : .46));
         paint.push(block(CREAM, .16, .09, to - from, x, .1, (from + to) / 2), block(CREAM, .14, .08, to - from, x, 1.02, (from + to) / 2));
         obbs.push({ x, z: (from + to) / 2, hu: .1, hv: (to - from) / 2, ux: 1, uz: 0 });
         for (let k = 0; k < n; k++) balusters.push({ x, y: .14, z: from + (k + .5) * (to - from) / n });
@@ -222,7 +220,7 @@ function ground(scene, tex, q, paint, kerbs) {
   // Yellow and black painted blocks: the road kerbs and the edge of the raised floor.
   const painted = [], random = rng(4472);
   const run = (x0, z0, x1, z1, height, stop) => {
-    const length = Math.hypot(x1 - x0, z1 - z0), n = Math.round(length / .85), yaw = Math.atan2(x1 - x0, z1 - z0);
+    const length = Math.hypot(x1 - x0, z1 - z0), n = Math.round(length / (q.tier === 'low' ? 1.1 : .85)), yaw = Math.atan2(x1 - x0, z1 - z0);
     for (let i = 0; i < n; i++) {
       const t = (i + .5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
       const color = new THREE.Color(i % 2 ? '#e3aa26' : '#232324').multiplyScalar(.85 + random() * .3);
@@ -238,7 +236,7 @@ function ground(scene, tex, q, paint, kerbs) {
     for (const x of [W.west, W.east]) run(x, from, x, to, W.lift + .005, false);
     for (const z of [from, to]) run(W.west, z, W.east, z, W.lift + .005, false);
   }
-  const unit = new THREE.BoxGeometry();
+  const unit = openBox(new THREE.BoxGeometry(), 3);
   const kerb = new THREE.InstancedMesh(unit, grained(new THREE.MeshStandardMaterial({ roughness: .8 }), tex, [.6, .6]), painted.length);
   const at = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   painted.forEach((p, i) => {
@@ -283,7 +281,7 @@ function trunk() {
 export function buildFrontWalk(scene, tex, q, obbs, kerbs) {
   const detail = q.tier !== 'low', paint = [], columns = [], balusters = [];
   ground(scene, tex, q, paint, kerbs);
-  walk(paint, columns, balusters, obbs);
+  walk(paint, columns, balusters, obbs, detail ? .34 : .42);
   paint.push(...roof(scene, detail));
   benches(paint, obbs);
   for (const { x, z, r } of [...FRONT_TREES, ...FRONT_PALMS]) obbs.push({ x, z, hu: r, hv: r, ux: 1, uz: 0 });
@@ -292,6 +290,7 @@ export function buildFrontWalk(scene, tex, q, obbs, kerbs) {
   // A thin steel post and the speed board at the crossing (8855). Its words are left out.
   paint.push(rod('#c9c9c4', [ROWS[0], 0, (CROSSING[0] + CROSSING[1]) / 2], [ROWS[0], EAVE + .2, (CROSSING[0] + CROSSING[1]) / 2], .05));
   paint.push(block('#24549a', 1.7, .8, .06, 29.3, 1.1, CROSSING[0] + .4), tint(new THREE.CylinderGeometry(.27, .27, .02, 16).rotateX(Math.PI / 2).translate(29.3, 1.16, CROSSING[0] + .44), '#c23b2e'), tint(new THREE.CylinderGeometry(.19, .19, .02, 16).rotateX(Math.PI / 2).translate(29.3, 1.16, CROSSING[0] + .455), '#eeece4'));
+  obbs.push({ x: ROWS[0], z: (CROSSING[0] + CROSSING[1]) / 2, hu: .06, hv: .06, ux: 1, uz: 0 }, { x: 29.3, z: CROSSING[0] + .4, hu: .85, hv: .08, ux: 1, uz: 0 });
   for (const x of [28.6, 30]) paint.push(rod('#c9a63a', [x, 0, CROSSING[0] + .4], [x, .75, CROSSING[0] + .4], .035));
 
   const painted = () => {

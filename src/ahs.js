@@ -163,7 +163,8 @@ export function buildAhs(scene, tex) {
   // The seating tiers and centre plinth block walkers; the east and west entries stay open.
   const g = GALLERY;
   const arcs = [Math.PI, 0].map((mid) => ({ x: g.x, z: g.z, rIn: g.r - 2.6, rOut: g.r - 0.1, mid, half: Math.PI / 2 - SEAT_GAP }));
-  return { circles: [{ x, z, r: APOTHEM + 0.6 }, { x: g.x, z: g.z, r: 1.3 }], obbs: entrance, arcs };
+  arcs.push(towerWall());
+  return { circles: [{ x: g.x, z: g.z, r: 1.3 }], obbs: entrance, arcs };
 }
 
 // The library door at the foot of the north bay, after night photos of December 2026 and a
@@ -173,6 +174,28 @@ export function buildAhs(scene, tex) {
 function doorFrame() {
   const a = NOTCHES[0].a, out = [Math.sin(a), Math.cos(a)], along = [Math.cos(a), -Math.sin(a)];
   return { a, along, spot: (r, s) => [out[0] * r + along[0] * s, out[1] * r + along[1] * s] };
+}
+
+// The ramp climbs from `foot` metres out to the doors in even treads.
+const RAMP = { foot: 25, tread: .55, count: 10, s0: -1.6, s1: 1.8, low: .07, rise: .038 };
+const DOOR = { r: 19.4, s: -.2, half: 2.5 };
+
+// The same frame for a point of the world: metres out from the tower's middle and `s`.
+function doorLocal(x, z) {
+  const { a, along } = doorFrame(), dx = x - AHS.x, dz = z - AHS.z;
+  return { r: dx * Math.sin(a) + dz * Math.cos(a), s: dx * along[0] + dz * along[1] };
+}
+
+export function towerRampHeight(x, z) {
+  if (Math.hypot(x - AHS.x, z - AHS.z) > RAMP.foot + 2) return 0;
+  const { r, s } = doorLocal(x, z), tread = Math.ceil((RAMP.foot - r) / RAMP.tread);
+  return s >= RAMP.s0 && s <= RAMP.s1 && tread > 0 && tread <= RAMP.count ? RAMP.low + tread * RAMP.rise : 0;
+}
+
+// No road kerb crosses the foot of the steps and the ramp.
+export function atTowerDoor(x, z) {
+  const { r, s } = doorLocal(x, z);
+  return r > 20 && r < 30 && s > -6 && s < 2.2;
 }
 
 function buildEntrance(tex, tower) {
@@ -193,14 +216,14 @@ function buildEntrance(tex, tower) {
   block(white, 19, 23.2, -5.8, 3.2, 3.35, 3.7);
   pane(19.4, -1.3, 3.75, 8.8, 2.7);
   for (const s of [-4, -1.3, 1.4]) block(white, 19.4, 19.55, s - .05, s + .05, 3.7, 6.5);
-  pane(19.4, -.2, .07, 5, 3);
+  pane(DOOR.r, DOOR.s, .07, 2 * DOOR.half, 3);
   for (const s of [-2.7, -.2, 2.3]) block(steel, 19.4, 19.55, s - .05, s + .05, 0, 3.1);
   pane(23.62, 4.9, .9, 2.3, 2.9);
   // Steps on the left climb to the mezzanine.
   for (let i = 0; i < 19; i++) block(step, 25 - (i + 1) * .3, 25 - i * .3, -5.6, -2.4, 0, (i + 1) * .18);
   // The ramp in the middle, with a steel rail on each side.
-  for (let i = 0; i < 10; i++) block(step, 25 - (i + 1) * .55, 25 - i * .55, -1.6, 1.8, 0, .07 + (i + 1) * .038);
-  for (const s of [-1.6, 1.8]) {
+  for (let i = 0; i < RAMP.count; i++) block(step, RAMP.foot - (i + 1) * RAMP.tread, RAMP.foot - i * RAMP.tread, RAMP.s0, RAMP.s1, 0, RAMP.low + (i + 1) * RAMP.rise);
+  for (const s of [RAMP.s0, RAMP.s1]) {
     for (let i = 0; i <= 5; i++) block(steel, 24.9 - i, 24.96 - i, s - .03, s + .03, 0, 1 + i * .069);
     for (let i = 0; i < 10; i++) block(steel, 24.96 - (i + 1) * .5, 24.96 - i * .5, s - .03, s + .03, .97 + i * .035, 1.04 + i * .035);
   }
@@ -222,7 +245,13 @@ function buildEntrance(tex, tower) {
   return entranceColliders();
 }
 
-// The boards, the barrier, the steps and the ramp rails stop a walker.
+// The tower stops a walker all round except on the ramp, which leads in to the doors.
+export function towerWall() {
+  const middle = NOTCHES[0].a + (RAMP.s0 + RAMP.s1) / 2 / APOTHEM, open = (RAMP.s1 - RAMP.s0) / 2 / APOTHEM;
+  return { x: AHS.x, z: AHS.z, rIn: DOOR.r - 1.5, rOut: APOTHEM + .6, mid: middle + Math.PI, half: Math.PI - open };
+}
+
+// The boards, the barrier, the steps, the ramp rails and the doors stop a walker.
 export function entranceColliders() {
   const { spot, along } = doorFrame();
   const collider = (r, s, hu, hv) => {
@@ -230,7 +259,8 @@ export function entranceColliders() {
     return { x: AHS.x + x, z: AHS.z + z, hu, hv, ux: along[0], uz: along[1] };
   };
   return [collider(24.4, -9, 2, .2), collider(24.4, 9, 2, .2), collider(24.4, 13.2, 1.1, .2), collider(22.6, -4, 1.6, 2.6),
-    collider(22.8, -1.6, .05, 2.6), collider(22.8, 1.8, .05, 2.6)];
+    collider(22.8, -1.6, .05, 2.6), collider(22.8, 1.8, .05, 2.6),
+    collider(DOOR.r, DOOR.s, DOOR.half, .1)];
 }
 
 const at = (a, r) => [r * Math.sin(a), r * Math.cos(a)];

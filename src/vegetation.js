@@ -342,7 +342,7 @@ export function buildVegetation(scene, tex, layout, q) {
   });
   const avenue = royals.map((p) => ({ ...p, sy: p.s * (0.92 + r() * 0.16), rot: r() * Math.PI * 2 }));
   // Hand-placed palms keep their own size and turn, so the seeded ones do not change.
-  const placed = (layout.courtPlants?.palms ?? []).map((p) => ({ ...p, sy: p.s }));
+  const placed = (layout.courtPlants?.palms ?? []).map((p) => ({ ...p, sy: p.sy ?? p.s }));
   avenue.push(...placed.filter((p) => !p.full));
   // R22 and R25 show the palm island with shorter trunks and long full fronds. Trunk height is
   // scaled from the bus beside them and allows for some years of growth.

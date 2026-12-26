@@ -21,7 +21,7 @@ export function painted() {
   const tones = new Map();
   const tone = (color) => tones.get(color) ?? tones.set(color, new MeshBuilder()).get(color);
   // Side walls and top of a convex four-cornered block.
-  const prism = (color, corners, y0, y1) => {
+  const prism = (color, corners, y0, y1, under = false) => {
     const b = tone(color);
     const cx = corners.reduce((s, c) => s + c[0] / corners.length, 0), cz = corners.reduce((s, c) => s + c[1] / corners.length, 0);
     corners.forEach((p, i) => {
@@ -31,6 +31,7 @@ export function painted() {
       wall(b, p, q, y0, y1, n);
     });
     cap(b, corners, y1);
+    if (under) cap(b, corners, y0, { down: true });
   };
   return {
     tone,
@@ -116,7 +117,7 @@ export function buildMedicalCollege(tex, q) {
   const block = (color, x0, x1, z0, z1, y0, y1) => paint.prism(color, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0, y1);
   // A strip standing proud of one edge: floor bands, parapets and canopies.
   const strip = (color, { p, q: r, nx, nz }, y0, y1, deep) =>
-    paint.prism(color, [p, r, [r[0] + nx * deep, r[1] + nz * deep], [p[0] + nx * deep, p[1] + nz * deep]], y0, y1);
+    paint.prism(color, [p, r, [r[0] + nx * deep, r[1] + nz * deep], [p[0] + nx * deep, p[1] + nz * deep]], y0, y1, deep >= .3);
   const solid = ({ p, q: r, len }) => obbs.push({ x: (p[0] + r[0]) / 2, z: (p[1] + r[1]) / 2, hu: len / 2, hv: .25, ux: (r[0] - p[0]) / len, uz: (r[1] - p[1]) / len });
 
   // Walls with a window bay every 3 m, a blue band at each floor and a pale parapet.
@@ -182,6 +183,7 @@ export function buildMedicalCollege(tex, q) {
       for (let y = FLOOR; y < core.h; y += FLOOR) strip(CREAM, e, y - .2, y + .12, .35);
     }
   }
+  circles.push({ x: core.x, z: core.z, r: core.r });
   const rimOut = round(core.r + .35), rimIn = round(core.well - .35);
   rimOut.forEach((p, i) => {
     const j = (i + 1) % rimOut.length;
@@ -203,8 +205,9 @@ export function buildMedicalCollege(tex, q) {
     }
     strip(CREAM, e, WING_H - .25, WING_H + 1.1, .5);
   }
-  for (const [i, e] of edges([...inner, ...MEDICAL.front.arc(11).reverse()]).entries()) {
-    if (i >= inner.length - 1) continue;
+  const ground = edges([...inner, ...MEDICAL.front.arc(11).reverse()]);
+  for (const [i, e] of ground.entries()) {
+    if (i >= inner.length && i < ground.length - 1) continue;
     wall(front, e.p, e.q, 0, FLOOR + .5, new THREE.Vector3(e.nx, 0, e.nz), 12, 4 * FLOOR, i * e.len);
     solid(e);
   }
@@ -225,7 +228,6 @@ export function buildMedicalCollege(tex, q) {
   for (const z of [door.z0, door.z1]) block(TRIM, door.x - .15, deep + .2, z - .3, z + .3, 0, 4.1);
   block('#d9a514', door.x - .2, door.x - .1, mid - .2, mid + 3, .7, 1.25);
   block(TRIM, door.x - 1.5, deep + .2, door.z0 - .6, door.z1 + .6, 4.1, 4.45);
-  block(TRIM, door.x - 1.5, door.x - .5, door.z0 - .6, door.z1 + .6, .03, .14);
   // The yellow and white shop front to the left of the doors.
   const shop = door.z0 - 7.2;
   block(TRIM, door.x + .3, door.x + 3.6, shop, door.z0 - .3, 0, 4.1);
@@ -233,7 +235,8 @@ export function buildMedicalCollege(tex, q) {
   block('#d9a514', door.x - .15, door.x + .3, shop + .4, shop + 6.4, .75, 1.25);
   block('#d9a514', door.x + .1, door.x + .3, shop + .2, shop + 6.6, 3.05, 3.4);
   for (const z of [shop + .5, shop + 3.4, shop + 6.3]) block(DARK, door.x + .2, door.x + .3, z - .04, z + .04, 1.25, 2.95);
-  obbs.push({ x: door.x + .2, z: mid - 3.9, hu: .4, hv: 9.8, ux: 1, uz: 0 });
+  // The shop and the doors stop a walker as one block, back to the wall behind them.
+  obbs.push({ x: (door.x + deep) / 2, z: (shop + door.z1 + .3) / 2, hu: (deep - door.x) / 2 + .2, hv: (door.z1 + .3 - shop) / 2, ux: 1, uz: 0 });
 
   const boards = [
     { text: 'SAVEETHA MEDICAL COLLEGE', ground: '#1f3f86', ink: '#fff', w: 8.2, h: .7, at: [door.x - 1.53, mid], y: 3.42, yaw: -Math.PI / 2 },

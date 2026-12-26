@@ -1145,7 +1145,7 @@ export const MEDICAL = {
   // The lit entrance stands out from the middle of the west front.
   door: { x: CORE[0] - 19.6, z0: CORE[1] - 5.5, z1: CORE[1] + 5.5 },
   // Paving from the front walk's arcade to the doors.
-  court: [[56.5, 188], [73, 188], [81, 196], [76, 202], [76, 215], [81, 222], [73, 232], [56.5, 232]],
+  court: [[55.7, 188], [73, 188], [81, 196], [76, 202], [76, 215], [81, 222], [73, 232], [55.7, 232]],
 };
 
 export function inOutline(x, z, pts) {
@@ -1491,7 +1491,7 @@ function onEntranceFeature(u, v, pad) {
 
 export function blocked(x, z, pad = 0) {
   const { u, v } = worldToBlock(x, z);
-  return onEntranceFeature(u, v, pad) || onPorchDrive(u, v, pad) || onRoadsideApproach(x, z) || noyyalSand(x, z) > .4 || onSlopeFoot(x, z) || underSlopeTrees(x, z) || gardenBare(x, z, pad) || onLakeRoad(x, z, pad) || onFrontStrip(x, z, pad) || unavailable(x, z, pad);
+  return onEntranceFeature(u, v, pad) || onPorchDrive(u, v, pad) || onRoadsideApproach(x, z) || noyyalSand(x, z) > .4 || onSlopeFoot(x, z) || underSlopeTrees(x, z) || gardenBare(x, z, pad) || onLakeRoad(x, z, pad) || onFrontStrip(x, z, pad) || onNoyyalWay(x, z, pad) || inHospital(x, z, pad) || inOutline(x, z, MEDICAL.court) || unavailable(x, z, pad);
 }
 
 function unavailable(x, z, pad, seeding = false) {
@@ -1908,8 +1908,10 @@ export function planSite(q) {
   // The walk drops the trunks itself, because the planting test hashes their list.
   for (const list of [shrubs, grass, flowers]) for (const p of list) if (inHospital(p.x, p.z, 1.2)) p.hidden = true;
   for (const list of [palms, trees, far]) for (const p of list) if (inHospital(p.x, p.z, 4.5)) p.hidden = true;
-  courtPlants.palms.push(...HOSPITAL_PALMS);
-  courtPlants.shrubs.push(...HOSPITAL_SHRUBS);
+  // Its lawn lies past the walk's edge, so low quality plants every second spot.
+  const every = q.tier === 'low' ? 2 : 1;
+  courtPlants.palms.push(...HOSPITAL_PALMS.filter((_, i) => i % every === 0));
+  courtPlants.shrubs.push(...HOSPITAL_SHRUBS.filter((_, i) => i % every === 0));
   courtPlants.trees.push(...NOYYAL_TREES);
   courtPlants.trunks.push(...NOYYAL_TREES);
   courtPlants.hedge = [...courtPlants.hedge, ...NOYYAL_HEDGE];

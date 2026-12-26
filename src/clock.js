@@ -3,6 +3,7 @@
 // 2026. Its bearings, sizes, colours and the unseen north-east run are estimates.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { openBox } from './geometry.js';
 import { concreteMaterial, glowAtNight, mesh } from './materials.js';
 import { rng } from './rng.js';
 
@@ -47,6 +48,8 @@ function painter(seed) {
 const at = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(
   new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+// A ring or part of one, with half the faces on low quality.
+const ring = (fine, r, tube, sides, steps, arc) => new THREE.TorusGeometry(r, tube, fine ? sides : 3, fine ? steps : Math.ceil(steps / 2), arc);
 
 // A curved limb through `points` that thins from the first radius to the last.
 function limb(points, from, to, along, sides) {
@@ -67,7 +70,7 @@ function limb(points, from, to, along, sides) {
 // One front-facing elephant on its block, in the arch's own frame: x to the viewer's right,
 // z out from the screen.
 function elephant(add, frame, fine) {
-  const sides = fine ? 12 : 7, round = (r) => new THREE.SphereGeometry(r, fine ? 18 : 10, fine ? 14 : 7);
+  const sides = fine ? 12 : 7, round = (r) => new THREE.SphereGeometry(r, fine ? 18 : r < .1 ? 5 : 10, fine ? 14 : r < .1 ? 4 : 7);
   const put = (g, colour, place = new THREE.Matrix4()) => add(g, colour, frame.clone().multiply(place), .08);
   put(box(1.02, .45, .46), 'pedestal', at(0, SCREEN.foot + .22, .34));
   put(box(1.1, .07, .52), 'pedestal', at(0, SCREEN.foot + .47, .34));
@@ -75,13 +78,13 @@ function elephant(add, frame, fine) {
   const leg = new THREE.LatheGeometry([[.15, 0], [.155, .05], [.115, .16], [.12, .42], [.15, .62], [.17, .9]].map((p) => new THREE.Vector2(...p)), sides);
   for (const x of [-.24, .24]) {
     put(leg.clone(), 'stone', at(x, floor, .38));
-    for (const y of [.12, .19]) put(new THREE.TorusGeometry(.13, .022, 6, sides * 2), 'gold', at(x, floor + y, .38, Math.PI / 2));
+    for (const y of [.12, .19]) put(ring(fine, .13, .022, 6, sides * 2), 'gold', at(x, floor + y, .38, Math.PI / 2));
     for (const dx of [-.085, 0, .085]) put(round(.045), 'ivory', at(x + dx, floor + .035, .515 - Math.abs(dx) * .3, 0, 0, 0, 1, .85, .7));
   }
   put(round(1), 'stone', at(0, 1.82, .2, 0, 0, 0, .4, .5, .2));
   put(round(1), 'stone', at(0, 2.36, .3, 0, 0, 0, .31, .38, .24));
   for (const x of [-.12, .12]) put(round(.16), 'stone', at(x, 2.62, .32, 0, 0, 0, 1, .9, .9));
-  put(new THREE.TorusGeometry(.36, .028, 6, 24, Math.PI), 'gold', at(0, 1.83, .36, 0, 0, Math.PI, 1, .8, 1));
+  put(ring(fine, .36, .028, 6, 24, Math.PI), 'gold', at(0, 1.83, .36, 0, 0, Math.PI, 1, .8, 1));
 
   // Ears: a wavy edged leaf each side, with carved ribs fanning out from the head.
   for (const side of [-1, 1]) {
@@ -96,7 +99,7 @@ function elephant(add, frame, fine) {
     const front = side < 0 ? -.075 : .085;
     put(flap, 'stone', side < 0 ? at(side * .24, 2.36, .3, 0, Math.PI, 0) : place);
     for (const [x, y] of [[.3, .27], [.36, .1], [.32, -.08], [.24, -.25], [.1, -.29]]) {
-      put(limb([[.04, .02, front], [x * .6, y * .6 + .05, front * 1.25], [x, y, front]], .026, .012, 8, 5).g, 'gold', place);
+      put(limb([[.04, .02, front], [x * .6, y * .6 + .05, front * 1.25], [x, y, front]], .026, .012, fine ? 8 : 4, fine ? 5 : 3).g, 'gold', place);
     }
   }
   // Forehead plate and its red stone, then the eyes.
@@ -105,19 +108,19 @@ function elephant(add, frame, fine) {
   put(round(.04), 'red', at(0, 2.55, .545));
   for (const x of [-.19, .19]) {
     put(round(.034), 'black', at(x, 2.37, .512));
-    put(new THREE.TorusGeometry(.05, .013, 5, 14, Math.PI), 'stone', at(x, 2.385, .512));
+    put(ring(fine, .05, .013, 5, 14, Math.PI), 'stone', at(x, 2.385, .512));
   }
   const trunk = limb([[0, 2.36, .46], [0, 2.02, .6], [0, 1.6, .6], [-.01, 1.25, .57], [.02, 1.08, .63], [.11, 1.07, .65], [.14, 1.17, .64]], .15, .04, fine ? 36 : 18, sides);
   put(trunk.g, 'stone');
   for (let i = 1; i < 9; i++) {
     const t = .18 + i * .07, p = trunk.curve.getPointAt(t), way = trunk.curve.getTangentAt(t);
     const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), way);
-    put(new THREE.TorusGeometry(.15 - .11 * t, .011, 4, sides * 2), i % 4 ? 'stone' : 'gold', new THREE.Matrix4().compose(p, turn, new THREE.Vector3(1, 1, 1)));
+    put(ring(fine, .15 - .11 * t, .011, 4, sides * 2), i % 4 ? 'stone' : 'gold', new THREE.Matrix4().compose(p, turn, new THREE.Vector3(1, 1, 1)));
   }
-  put(new THREE.TorusGeometry(.085, .022, 6, 20), 'gold', at(.05, .99, .68));
+  put(ring(fine, .085, .022, 6, 20), 'gold', at(.05, .99, .68));
   for (const s of [-1, 1]) {
     put(limb([[s * .15, 2.14, .44], [s * .24, 1.94, .6], [s * .28, 1.86, .68], [s * .25, 1.93, .72]], .055, .008, fine ? 14 : 8, 8).g, 'ivory');
-    put(new THREE.TorusGeometry(.055, .018, 5, 12), 'gold', at(s * .18, 2.08, .5, 1.1, s * .5));
+    put(ring(fine, .055, .018, 5, 12), 'gold', at(s * .18, 2.08, .5, 1.1, s * .5));
   }
 }
 
@@ -126,7 +129,7 @@ function column(add, frame, x, fine) {
   const profile = [[.15, 0], [.15, .1], [.11, .14], [.14, .22], [.085, .28], [.075, 1.9], [.11, 1.96], [.075, 2.02], [.08, 2.14], [.15, 2.24], [.15, 2.3]];
   add(new THREE.LatheGeometry(profile.map((p) => new THREE.Vector2(...p)), fine ? 14 : 7), 'column', frame.clone().multiply(at(x, SCREEN.foot, .3)));
   add(box(.34, .09, .34), 'column', frame.clone().multiply(at(x, SCREEN.foot + 2.34, .3)));
-  for (const y of [.55, 1.75]) add(new THREE.TorusGeometry(.088, .016, 5, 14), 'gold', frame.clone().multiply(at(x, SCREEN.foot + y, .3, Math.PI / 2)));
+  for (const y of [.55, 1.75]) add(ring(fine, .088, .016, 5, 14), 'gold', frame.clone().multiply(at(x, SCREEN.foot + y, .3, Math.PI / 2)));
 }
 
 // Half width and spring height of each opening, above the foot.
@@ -149,11 +152,11 @@ function arches(add, lamps, fine) {
     const wide = 2 * SCREEN.r * Math.sin(rad(half)), door = kind === 'door';
     const [inner, spring] = OPENING[kind];
     local(arched(inner, spring, .05, fine ? 24 : 10), door ? 'black' : 'red', at(0, SCREEN.foot, .03));
-    local(new THREE.TorusGeometry(inner + .06, .07, 6, fine ? 32 : 14, Math.PI), 'column', at(0, SCREEN.foot + spring, .1));
-    local(new THREE.TorusGeometry(inner + .17, .028, 5, fine ? 32 : 14, Math.PI), 'gold', at(0, SCREEN.foot + spring, .08));
+    local(ring(fine, inner + .06, .07, 6, fine ? 32 : 14, Math.PI), 'column', at(0, SCREEN.foot + spring, .1));
+    local(ring(fine, inner + .17, .028, 5, fine ? 32 : 14, Math.PI), 'gold', at(0, SCREEN.foot + spring, .08));
     for (let i = 0; i <= 8; i++) {
       const a = i / 8 * Math.PI;
-      local(new THREE.SphereGeometry(.035, 8, 6), 'gold', at(Math.cos(a) * (inner + .1), SCREEN.foot + spring + Math.sin(a) * (inner + .1), .15));
+      local(new THREE.SphereGeometry(.035, fine ? 8 : 5, fine ? 6 : 4), 'gold', at(Math.cos(a) * (inner + .1), SCREEN.foot + spring + Math.sin(a) * (inner + .1), .15));
     }
     if (door) continue;
     for (const side of [-1, 1]) column(add, frame, side * (wide / 2 - .15), fine);
@@ -174,8 +177,8 @@ function screen(add, fine) {
     }
     const top = screenTop(b), turn = Math.PI - rad(b);
     rail.push(around(b, SCREEN.r, top));
-    add(box(rad(gap) * SCREEN.r + .02, top - SCREEN.foot, .04), 'back', at(...around(b, SCREEN.r - .08, (top + SCREEN.foot) / 2).toArray(), 0, turn, 0), .06);
-    if (top - low > .1) add(box(.055, top - low, .05), 'slat', at(...around(b, SCREEN.r, (top + low) / 2).toArray(), 0, turn, 0), .22);
+    add(openBox(box(rad(gap) * SCREEN.r + .02, top - SCREEN.foot, .04), 2, 3), 'back', at(...around(b, SCREEN.r - .08, (top + SCREEN.foot) / 2).toArray(), 0, turn, 0), .06);
+    if (top - low > .1) add(openBox(box(.055, top - low, .05), 2, 3, 5), 'slat', at(...around(b, SCREEN.r, (top + low) / 2).toArray(), 0, turn, 0), .22);
   }
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rail), fine ? 120 : 48, .06, 5), 'column');
 }

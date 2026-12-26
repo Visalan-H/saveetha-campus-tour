@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { box } from './geometry.js';
+import { box, rod as bar } from './geometry.js';
 import { glowAtNight, mesh } from './materials.js';
 import { canvasMap } from './roadside-textures.js';
 import { rng } from './rng.js';
@@ -13,9 +13,7 @@ const FASCIA = { wide: 6.7, low: 2.62, side: .85, crown: 1.4, arch: 1.5 };
 
 // A round bar from `a` to `b`.
 export function rod(list, a, b, r = .025) {
-  const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from), g = new THREE.CylinderGeometry(r, r, way.length(), 8);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
-  list.push(g.translate(...from.addScaledVector(way, .5).toArray()));
+  list.push(bar(a, b, r, 8));
 }
 
 // A potted plant, `size` times the big ones at the porch.

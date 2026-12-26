@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { rod } from './geometry.js';
 import { mesh } from './materials.js';
 import { canvasMap } from './roadside-textures.js';
 import { fabricTexture, weaveTexture } from './canteen-textures.js';
 import { corrugated, heap, scatter } from './slope-foot.js';
-import { painter, rod } from './noyyal-gate.js';
+import { painter } from './noyyal-gate.js';
 import { rng } from './rng.js';
 
 // Building works round the Noyyal door in the December 2026 night photos: a net shelter over
@@ -132,7 +133,7 @@ function spoil(scene, add, q, obbs) {
   const random = rng(5441);
   for (let k = 0; k < 4; k++) for (let i = 0; i < 4 - (k > 1 ? k - 1 : 0); i++) add(block(20.3 + i * .42 + random() * .04, .1 + k * .2, -154.2 + random() * .04, .4, .19, .2), '#9f9b91', .2);
   obbs.push({ x: 20.9, z: -154.2, hu: .85, hv: .12, ux: 1, uz: 0, maxY: .8, surface: true });
-  scatter(scene, 'noyyal-works-rubble', new THREE.DodecahedronGeometry(.1, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), { low: 140, mid: 260, high: 380 }[q.tier], (i) => {
+  scatter(scene, 'noyyal-works-rubble', new THREE.DodecahedronGeometry(.1, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), { low: 70, mid: 260, high: 380 }[q.tier], (i) => {
     const [x, z, rx, , rz] = HEAPS[i % 3], a = random() * 6.283, d = .8 + random() * .65, k = .25 + random() ** 2 * 1.3;
     return { x: x + Math.cos(a) * rx * d, y: .04, z: Math.max(HOARDING.z + .2, z + Math.sin(a) * rz * d), scale: [k, k * .55, k * .8], tilt: random() - .5, color: ['#9d968a', '#8d7a63', '#b5ac9b', '#8c4a34', '#6e6a62'][Math.floor(random() * 5)] };
   });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { rod } from './geometry.js';
 import { glowAtNight, mesh } from './materials.js';
 import { canvasMap, wornConcrete, CONCRETE_TILE } from './roadside-textures.js';
 import { scatter } from './slope-foot.js';
@@ -23,13 +24,6 @@ export function painter(parts, seed) {
     for (let i = 0; i < count; i++) color.toArray(list, i * 3);
     parts.push(g.setAttribute('color', new THREE.BufferAttribute(list, 3)));
   };
-}
-
-// A round bar from one point to another.
-export function rod(a, b, radius, sides = 5) {
-  const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from), length = way.length();
-  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize());
-  return new THREE.CylinderGeometry(radius, radius, length, sides, 1, true).translate(0, length / 2, 0).applyQuaternion(turn).translate(...a);
 }
 
 const block = (x, y, z, w, h, d) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -117,11 +111,11 @@ function bush(scene, add, q, obbs) {
   });
   const blade = new THREE.ShapeGeometry(new THREE.Shape(points)).rotateX(-Math.PI / 2);
   const tones = ['#2f4a1e', '#3b5a24', '#48682a', '#567334', '#2a401b', '#6a7a36'];
-  scatter(scene, 'noyyal-gate-bush', blade, new THREE.MeshStandardMaterial({ roughness: .78, side: THREE.DoubleSide }), { low: 800, mid: 1500, high: 2200 }[q.tier], (i) => {
+  scatter(scene, 'noyyal-gate-bush', blade, new THREE.MeshStandardMaterial({ roughness: .78, side: THREE.DoubleSide }), { low: 420, mid: 1500, high: 2200 }[q.tier], (i) => {
     const [x, z, r, h] = CLUMPS[[0, 1, 1, 2, 1, 0, 2, 3, 4][i % 9]];
     // Most leaves sit near the outside of a clump, and some fill its middle.
     const a = random() * 6.283, up = random(), reach = Math.sqrt(1 - up * up) * (i % 4 ? .7 + random() * .35 : random() * .7);
-    return { x: x + Math.cos(a) * r * reach, y: .15 + up * h * (.9 + random() * .15), z: z + Math.sin(a) * r * reach * .85, scale: (q.tier === 'low' ? .23 : .17) + random() * .1, tilt: (random() - .5) * .9, roll: (random() - .5) * .9, color: tones[Math.floor(random() * tones.length)] };
+    return { x: x + Math.cos(a) * r * reach, y: .15 + up * h * (.9 + random() * .15), z: z + Math.sin(a) * r * reach * .85, scale: (q.tier === 'low' ? .32 : .17) + random() * .1, tilt: (random() - .5) * .9, roll: (random() - .5) * .9, color: tones[Math.floor(random() * tones.length)] };
   }, q.tier !== 'low');
 }
 
