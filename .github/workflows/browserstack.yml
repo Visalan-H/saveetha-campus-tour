@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   speed:
-    if: false && github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
+    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

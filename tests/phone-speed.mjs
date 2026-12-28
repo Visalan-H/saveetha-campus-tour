@@ -43,6 +43,7 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
   const show = () => {
     for (const [o, m] of swapped) o.material = m;
     for (const [o, [at, tone, count]] of arrays) { o.instanceMatrix.array.set(at); o.instanceMatrix.needsUpdate = true; if (tone) { o.instanceColor.array.set(tone); o.instanceColor.needsUpdate = true; } o.count = count; }
+    for (const [o, mask] of gone.splice(0)) o.layers.mask = mask;
     for (const o of added.splice(0)) { o.parent.remove(o); o.dispose(); }
     swapped.clear(); arrays.clear(); copies.clear();
   };
@@ -99,16 +100,75 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
       o.count = near.length; o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true;
     }
   };
+  const gone = [];
+  const away = (o) => { gone.push([o, o.layers.mask]); o.layers.set(9); };
+  // Draws every solid object in a colour of its own and reads back which ones reach the screen.
+  // Glass, water, sky and moving bodies hide nothing here and always stay.
+  p.see = () => {
+    show();
+    const r = p.renderer, scene = p.campus(), solid = [], other = [];
+    let Target;
+    scene.traverseVisible((o) => {
+      if (o.isLight && o.shadow?.map) Target ??= o.shadow.map.constructor;
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.layers.test(p.eye.layers)) return;
+      const list = [].concat(o.material);
+      (o.isMesh && !o.isSkinnedMesh && !o.isBatchedMesh && list.every((m) => !m.transparent && m.depthWrite && m.depthTest && m.colorWrite && !m.isShaderMaterial && !(m.transmission > 0)) ? solid : other).push(o);
+    });
+    if (!Target) throw Error('No shadow map to copy the picture target from');
+    const put = (text, from, to) => { if (!text.includes(from)) throw Error('Shader has no ' + from); return text.replace(from, () => to); };
+    const tag = (m, first) => {
+      const c = m.clone();
+      c.onBeforeCompile = (s, x) => {
+        m.onBeforeCompile(s, x);
+        s.uniforms.firstId = { value: first };
+        s.vertexShader = 'flat out highp int seenId;\n' + put(s.vertexShader, 'void main() {', 'void main() {\n#ifdef USE_INSTANCING\nseenId = gl_InstanceID;\n#else\nseenId = 0;\n#endif\n');
+        const end = s.fragmentShader.lastIndexOf('}');
+        s.fragmentShader = 'flat in highp int seenId;\nuniform highp int firstId;\n' + s.fragmentShader.slice(0, end) + 'highp int seen = firstId + seenId;\ngl_FragColor = vec4(float(seen & 255), float((seen >> 8) & 255), float((seen >> 16) & 255), 255.) / 255.;\n}';
+      };
+      c.customProgramCacheKey = () => m.customProgramCacheKey() + 'seen';
+      c.alphaToCoverage = false;
+      return c;
+    };
+    let next = 1;
+    const ids = [], materials = solid.map((o) => o.material), masks = other.map((o) => o.layers.mask);
+    for (const o of solid) {
+      ids.push(next);
+      o.material = Array.isArray(o.material) ? o.material.map((m) => tag(m, next)) : tag(o.material, next);
+      next += o.isInstancedMesh ? Math.max(1, o.count) : 1;
+    }
+    for (const o of other) o.layers.set(9);
+    const back = scene.background, stale = r.shadowMap.needsUpdate, auto = r.shadowMap.autoUpdate, before = r.getRenderTarget(), clear = r.getClearColor(scene.fog.color.clone()), alpha = r.getClearAlpha();
+    const w = r.domElement.width * 2, h = r.domElement.height * 2, target = new Target(w, h), pixels = new Uint8Array(w * h * 4);
+    scene.background = null; r.shadowMap.needsUpdate = false; r.shadowMap.autoUpdate = false;
+    r.setClearColor(0, 0); r.setRenderTarget(target); r.clear(); r.render(scene, p.eye);
+    r.readRenderTargetPixels(target, 0, 0, w, h, pixels);
+    r.setRenderTarget(before); r.setClearColor(clear, alpha);
+    scene.background = back; r.shadowMap.needsUpdate = stale; r.shadowMap.autoUpdate = auto;
+    solid.forEach((o, i) => { [].concat(o.material).forEach((m) => m.dispose()); o.material = materials[i]; });
+    other.forEach((o, i) => { o.layers.mask = masks[i]; });
+    target.dispose();
+    const seen = new Uint8Array(next);
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3]) seen[pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16] = 1;
+    p.shown = solid.map((o, i) => [o, Array.from({ length: o.isInstancedMesh ? o.count : 1 }, (_, n) => n).filter((n) => seen[ids[i] + n])]);
+    p.seen = { objects: solid.length, left: p.shown.filter(([, l]) => l.length).length, copies: next - 1, copiesLeft: p.shown.reduce((n, [, l]) => n + l.length, 0), always: other.length };
+  };
+  const onlySeen = () => {
+    for (const [o, list] of p.shown) {
+      if (!list.length) { away(o); continue; }
+      // Bodies with paint of their own for each copy stay whole.
+      if (!o.isInstancedMesh || list.length === o.count || Object.values(o.geometry.attributes).some((t) => t.isInstancedBufferAttribute)) continue;
+      const at = o.instanceMatrix.array, tone = o.instanceColor?.array;
+      arrays.set(o, [at.slice(), tone?.slice(), o.count]);
+      list.forEach((i, n) => { at.copyWithin(n * 16, i * 16, i * 16 + 16); tone?.copyWithin(n * 3, i * 3, i * 3 + 3); });
+      o.count = list.length; o.instanceMatrix.needsUpdate = true; if (tone) o.instanceColor.needsUpdate = true;
+    }
+  };
   const setups = {
     normal: () => {},
-    'leaves without light': () => swap(flat),
-    'lean leaves': () => swap(leaner()),
-    'lean leaves, no sky reading': () => swap(leaner({ sky: false })),
-    'lean leaves, half precision': () => swap(leaner({ half: true })),
-    'lean leaves, half precision, no wind': () => swap(leaner({ half: true, still: true })),
-    'simpler far trees': () => simpler(),
-    'lean leaves, half precision, simpler far trees': () => { simpler(); swap(leaner({ half: true })); },
-    'no plants past 200 m': () => relist(['leaves', 'fronds', 'trunks'], (list) => list.filter((c) => c[2] < 200)),
+    'only what shows': () => onlySeen(),
+    'only what shows, lean leaves': () => { onlySeen(); swap(leaner({ half: true })); },
+    'only what shows, quarter pixels': () => { onlySeen(); p.ratio(p.full / 2); },
+    'no leaves': () => each((k) => k === 'leaves', away),
   };
   p.names = Object.keys(setups);
   p.lock = () => {
@@ -137,7 +197,7 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
       if (now - start < 3500 + ms) return requestAnimationFrame(tick);
       gaps.sort((a, b) => a - b);
       const n = gaps.length, at = (q) => Math.round(gaps[Math.min(n - 1, Math.floor(n * q))] * 10) / 10;
-      p.done = { name, fps: Math.round(n * 10000 / (last - from)) / 10, middle: at(0.5), slow: at(0.95), cpu: Math.round(p.cpu / n * 10) / 10, simpler: name.includes('simpler') ? p.simpler : undefined, calls: __campus.calls, tris: __campus.triangles };
+      p.done = { name, fps: Math.round(n * 10000 / (last - from)) / 10, middle: at(0.5), slow: at(0.95), cpu: Math.round(p.cpu / n * 10) / 10, calls: __campus.calls, tris: __campus.triangles };
     };
     requestAnimationFrame(tick);
   };
@@ -166,6 +226,9 @@ export async function measure(request, { name, browserName, tiers, ...device }, 
       await request('POST', path + '/url', { url: `http://bs-local.com:8000/?intro=0&q=mid&${query}` });
       await until("const c = window.__campus; if (c?.errors[0]) throw new Error(c.errors[0]); return c?.ready && (document.body.dataset.sharp === '1' || (document.querySelector('script[src^=surface-photos]') && c.photos));", 150);
       log(`${name}, ${place}: ${JSON.stringify(await run("__probe.lock(); return { saved: document.body.dataset.sharp === '1', size: [__probe.renderer.domElement.width, __probe.renderer.domElement.height], screen: devicePixelRatio, mode: __campus.mode, kinds: __probe.census() };"))}`);
+      await run('setTimeout(() => { try { __probe.see(); } catch (e) { __probe.seen = String(e.stack || e); } }, 50);');
+      await wait(20000);
+      log(`  seen ${JSON.stringify(await until('return __probe.seen;', 120))}`);
       // The first setup runs again at the end, to show whether the phone slowed down from heat.
       for (const setup of [...await run('return __probe.names;'), 'normal']) {
         await run('__probe.run(arguments[0], 5000);', setup);
@@ -196,10 +259,11 @@ async function pictures() {
         await wait(() => __probe.eye);
         const from = __campus.frames; await wait(() => __campus.frames > from + 2);
         __probe.renderer.setAnimationLoop(null);
-        const names = __probe.names.filter((n) => !/without light|no sky|no wind|no plants/.test(n));
+        __probe.see();
+        const names = __probe.names.filter((n) => !/quarter|no leaves/.test(n));
         for (const [i, name] of [...names, 'normal'].entries()) await fetch('/save/' + i, { method: 'POST', body: await __probe.picture(name) });
-        return { names, simpler: __probe.simpler };` });
-      console.log(view, JSON.stringify(info.simpler));
+        return { names, seen: __probe.seen };` });
+      console.log(view, JSON.stringify(info.seen));
       const raw = async (b) => sharp(b).removeAlpha().raw().toBuffer(), base = await raw(files[0]);
       for (const [i, name] of [...info.names, 'normal again'].entries()) {
         const now = await raw(files[i]); let sum = 0, big = 0, lean = 0;
