@@ -104,7 +104,7 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
   const away = (o) => { gone.push([o, o.layers.mask]); o.layers.set(9); };
   // Draws every solid object in a colour of its own and reads back which ones reach the screen.
   // Glass, water, sky and moving bodies hide nothing here and always stay.
-  p.see = () => {
+  p.see = (nearby = true) => {
     show();
     const r = p.renderer, scene = p.campus(), solid = [], other = [];
     let Target;
@@ -123,7 +123,7 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
         s.uniforms.firstId = { value: first };
         s.vertexShader = 'flat out highp int seenId;\n' + put(s.vertexShader, 'void main() {', 'void main() {\n#ifdef USE_INSTANCING\nseenId = gl_InstanceID;\n#else\nseenId = 0;\n#endif\n');
         const end = s.fragmentShader.lastIndexOf('}');
-        s.fragmentShader = 'flat in highp int seenId;\nuniform highp int firstId;\n' + s.fragmentShader.slice(0, end) + 'highp int seen = firstId + seenId;\ngl_FragColor = vec4(float(seen & 255), float((seen >> 8) & 255), float((seen >> 16) & 255), 255.) / 255.;\n}';
+        s.fragmentShader = 'flat in highp int seenId;\nuniform highp int firstId;\n' + s.fragmentShader.slice(0, end) + 'highp int idHere = firstId + seenId;\ngl_FragColor = vec4(float(idHere & 255), float((idHere >> 8) & 255), float((idHere >> 16) & 255), 255.) / 255.;\n}';
       };
       c.customProgramCacheKey = () => m.customProgramCacheKey() + 'seen';
       c.alphaToCoverage = false;
@@ -138,7 +138,7 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
     }
     for (const o of other) o.layers.set(9);
     const back = scene.background, stale = r.shadowMap.needsUpdate, auto = r.shadowMap.autoUpdate, before = r.getRenderTarget(), clear = r.getClearColor(scene.fog.color.clone()), alpha = r.getClearAlpha();
-    const w = r.domElement.width * 2, h = r.domElement.height * 2, target = new Target(w, h), pixels = new Uint8Array(w * h * 4);
+    const w = 1400, h = 1400, target = new Target(w, h), pixels = new Uint8Array(w * h * 4);
     scene.background = null; r.shadowMap.needsUpdate = false; r.shadowMap.autoUpdate = false;
     // A shader the phone refuses is named in the results, and its objects count as seen.
     const refused = new Map();
@@ -147,22 +147,35 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
       const line = +/ERROR: \d+:(\d+)/.exec(log)?.[1], bad = gl.getShaderParameter(vs, gl.COMPILE_STATUS) ? fs : vs;
       refused.set(program, log.slice(0, 300) + (line ? ' >> ' + gl.getShaderSource(bad).split(String.fromCharCode(10)).slice(line - 2, line + 1).join(' ') : ''));
     };
-    r.setClearColor(0, 0); r.setRenderTarget(target); r.clear(); r.render(scene, p.eye);
+    r.setClearColor(0, 0); r.setRenderTarget(target);
+    // The exact view first, then every direction from nine points up to 4 m around it.
+    const seen = new Uint8Array(next), around = new Uint8Array(next);
+    const look = (camera, into) => {
+      r.clear(); r.render(scene, camera); r.readRenderTargetPixels(target, 0, 0, w, h, pixels);
+      for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3]) into[pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16] = 1;
+    };
+    look(p.eye, seen);
+    const probe = p.eye.clone(), base = p.eye.getWorldPosition(p.eye.position.clone());
+    probe.fov = 90; probe.aspect = 1; probe.updateProjectionMatrix();
+    if (nearby) for (const [x, z] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [2.8, 2.8], [2.8, -2.8], [-2.8, 2.8], [-2.8, -2.8]]) for (let turn = 0; turn < 6; turn++) {
+      probe.position.set(base.x + x, base.y, base.z + z);
+      probe.rotation.set(turn < 4 ? 0 : turn === 4 ? Math.PI / 2 : -Math.PI / 2, turn < 4 ? turn * Math.PI / 2 : 0, 0, 'YXZ');
+      probe.updateMatrixWorld(true);
+      look(probe, around);
+    }
     r.debug.onShaderError = null;
     const failed = solid.map((o) => [].concat(o.material).some((m) => refused.has(r.properties.get(m).currentProgram?.program)));
-    r.readRenderTargetPixels(target, 0, 0, w, h, pixels);
     r.setRenderTarget(before); r.setClearColor(clear, alpha);
     scene.background = back; r.shadowMap.needsUpdate = stale; r.shadowMap.autoUpdate = auto;
     solid.forEach((o, i) => { [].concat(o.material).forEach((m) => m.dispose()); o.material = materials[i]; });
     other.forEach((o, i) => { o.layers.mask = masks[i]; });
     target.dispose();
-    const seen = new Uint8Array(next);
-    for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3]) seen[pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16] = 1;
-    p.shown = solid.map((o, i) => [o, Array.from({ length: o.isInstancedMesh ? o.count : 1 }, (_, n) => n).filter((n) => failed[i] || seen[ids[i] + n])]);
-    p.seen = { objects: solid.length, left: p.shown.filter(([, l]) => l.length).length, copies: next - 1, copiesLeft: p.shown.reduce((n, [, l]) => n + l.length, 0), always: other.length, refused: [...new Set(refused.values())], unsure: solid.flatMap((o, i) => failed[i] ? [o.name + ':' + [].concat(o.material)[0].type + ':' + [].concat(o.material)[0].name] : []).slice(0, 20) };
+    const lists = (marks) => solid.map((o, i) => [o, Array.from({ length: o.isInstancedMesh ? o.count : 1 }, (_, n) => n).filter((n) => failed[i] || marks[ids[i] + n])]);
+    p.shown = lists(seen); p.near = lists(seen.map((v, i) => v | around[i]));
+    p.seen = { objects: solid.length, left: p.shown.filter(([, l]) => l.length).length, copies: next - 1, copiesLeft: p.shown.reduce((n, [, l]) => n + l.length, 0), nearObjects: p.near.filter(([, l]) => l.length).length, nearCopies: p.near.reduce((n, [, l]) => n + l.length, 0), always: other.length, refused: [...new Set(refused.values())], unsure: solid.flatMap((o, i) => failed[i] ? [o.name + ':' + [].concat(o.material)[0].type + ':' + [].concat(o.material)[0].name] : []).slice(0, 20) };
   };
-  const onlySeen = () => {
-    for (const [o, list] of p.shown) {
+  const onlySeen = (shown = p.shown) => {
+    for (const [o, list] of shown) {
       if (!list.length) { away(o); continue; }
       // Bodies with paint of their own for each copy stay whole.
       if (!o.isInstancedMesh || list.length === o.count || Object.values(o.geometry.attributes).some((t) => t.isInstancedBufferAttribute)) continue;
@@ -176,6 +189,8 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
     normal: () => {},
     'only what shows': () => onlySeen(),
     'only what shows, lean leaves': () => { onlySeen(); swap(leaner({ half: true })); },
+    'what shows from anywhere within 4 m': () => onlySeen(p.near),
+    'what shows from anywhere within 4 m, lean leaves': () => { onlySeen(p.near); swap(leaner({ half: true })); },
     'only what shows, quarter pixels': () => { onlySeen(); p.ratio(p.full / 2); },
     'no leaves': () => each((k) => k === 'leaves', away),
   };
@@ -219,7 +234,7 @@ const PLACES = {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function measure(request, { name, browserName, tiers, ...device }, { wait = pause, log = console.log, env = process.env } = {}) {
+export async function measure(request, { name, browserName, tiers, ...device }, { places = PLACES, wait = pause, log = console.log, env = process.env } = {}) {
   const { sessionId } = await request('POST', '/session', { capabilities: { alwaysMatch: { browserName, 'bstack:options': {
     ...device, local: true, localIdentifier: env.TUNNEL_ID, idleTimeout: 90,
     projectName: 'Saveetha Campus Tour', buildName: env.GITHUB_SHA, sessionName: `Speed on ${name}`, video: false, debug: false,
@@ -231,7 +246,7 @@ export async function measure(request, { name, browserName, tiers, ...device }, 
     throw new Error('Timed out: ' + script.slice(0, 80));
   };
   try {
-    for (const [place, query] of Object.entries(PLACES)) {
+    for (const [place, query] of Object.entries(places)) {
       await request('POST', path + '/url', { url: `http://bs-local.com:8000/?intro=0&q=mid&${query}` });
       await until("const c = window.__campus; if (c?.errors[0]) throw new Error(c.errors[0]); return c?.ready && (document.body.dataset.sharp === '1' || (document.querySelector('script[src^=surface-photos]') && c.photos));", 150);
       log(`${name}, ${place}: ${JSON.stringify(await run("__probe.lock(); return { saved: document.body.dataset.sharp === '1', size: [__probe.renderer.domElement.width, __probe.renderer.domElement.height], screen: devicePixelRatio, mode: __campus.mode, kinds: __probe.census() };"))}`);
@@ -269,8 +284,8 @@ async function pictures() {
         await wait(() => __probe.eye);
         const from = __campus.frames; await wait(() => __campus.frames > from + 2);
         __probe.renderer.setAnimationLoop(null);
-        __probe.see();
-        const names = __probe.names.filter((n) => !/quarter|no leaves/.test(n));
+        __probe.see(false);
+        const names = __probe.names.filter((n) => !/quarter|no leaves|within/.test(n));
         for (const [i, name] of [...names, 'normal'].entries()) await fetch('/save/' + i, { method: 'POST', body: await __probe.picture(name) });
         return { names, seen: __probe.seen };` });
       console.log(view, JSON.stringify(info.seen));
@@ -294,9 +309,11 @@ if (import.meta.main) {
   checkExpiry(env.BROWSERSTACK_STUDENT_UNTIL);
   checkPlan(await api('https://api.browserstack.com/automate/plan.json', 'GET'));
   let failed = false;
-  for (const name of ['Moto G71 5G']) {
+  // The phone's page crashes on a second visit, so each place gets a fresh one.
+  for (const place of Object.entries(PLACES)) {
+    const name = 'Moto G71 5G';
     try {
-      await measure(async (method, path, body) => (await api('https://hub-cloud.browserstack.com/wd/hub' + path, method, body, path === '/session' ? 300_000 : 75_000))?.value, DEVICES.find((d) => d.name === name));
+      await measure(async (method, path, body) => (await api('https://hub-cloud.browserstack.com/wd/hub' + path, method, body, path === '/session' ? 300_000 : 75_000))?.value, DEVICES.find((d) => d.name === name), { places: Object.fromEntries([place]) });
     } catch (error) { failed = true; console.error(`${name} stopped: ${error.message}`); }
   }
   if (failed) process.exit(1);
