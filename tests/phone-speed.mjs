@@ -226,6 +226,7 @@ export async function measure(request, { name, browserName, tiers, ...device }, 
       await request('POST', path + '/url', { url: `http://bs-local.com:8000/?intro=0&q=mid&${query}` });
       await until("const c = window.__campus; if (c?.errors[0]) throw new Error(c.errors[0]); return c?.ready && (document.body.dataset.sharp === '1' || (document.querySelector('script[src^=surface-photos]') && c.photos));", 150);
       log(`${name}, ${place}: ${JSON.stringify(await run("__probe.lock(); return { saved: document.body.dataset.sharp === '1', size: [__probe.renderer.domElement.width, __probe.renderer.domElement.height], screen: devicePixelRatio, mode: __campus.mode, kinds: __probe.census() };"))}`);
+      await until('return !!__probe.eye;', 30);
       await run('setTimeout(() => { try { __probe.see(); } catch (e) { __probe.seen = String(e.stack || e); } }, 50);');
       await wait(20000);
       log(`  seen ${JSON.stringify(await until('return __probe.seen;', 120))}`);
