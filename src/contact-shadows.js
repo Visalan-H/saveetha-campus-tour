@@ -69,7 +69,7 @@ function contactPass(depth, projection, resolution) {
     `,
   }));
   return {
-    target,
+    target, material: quad.material,
     render(renderer, size) {
       target.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
       renderer.setRenderTarget(target);
@@ -96,12 +96,45 @@ const SOFT_CONTACT = `
 // Reuse the colour pass depth. A second campus render is too costly for a
 // laptop, and the low and mobile presets keep the direct rendering path.
 export function campusRenderer(renderer, scene, camera, enabled) {
-  if (!enabled) {
-    const direct = () => renderOnGround(renderer, scene, camera);
-    direct.setLook = direct.setContact = () => {};
-    return direct;
-  }
+  let on = false, shaded = null, look = [null], close = true;
+  const render = () => (on ? shaded() : renderOnGround(renderer, scene, camera));
+  render.setLook = (...next) => {
+    look = next;
+    shaded?.setLook(...next);
+  };
+  render.setContact = (next) => {
+    close = next;
+    shaded?.setContact(next);
+  };
+  render.passes = () => shaded?.passes() ?? [];
+  // Gets the shaded path ready and lists one mesh for each of its steps, to compile ahead.
+  render.prepare = () => {
+    shaded ??= shadedRenderer(renderer, scene, camera);
+    shaded.setLook(...look);
+    shaded.setContact(close);
+    return shaded.steps();
+  };
+  // Draws with contact shading from now on.
+  render.shade = () => {
+    render.prepare();
+    on = true;
+    // The steps of one picture count together.
+    renderer.info.autoReset = false;
+  };
+  if (enabled) render.shade();
+  return render;
+}
 
+// three.js counts the attributes of a shape towards its shader. A full screen quad has these two.
+let sheet = null;
+const stepMeshes = (materials) => materials.map((material, i) => {
+  const mesh = new THREE.Mesh(sheet ??= new THREE.PlaneGeometry().deleteAttribute('normal'), material);
+  // The last step draws to the screen.
+  mesh.userData.pass = i === materials.length - 1 ? 'screen' : 'target';
+  return mesh;
+});
+
+function shadedRenderer(renderer, scene, camera) {
   const size = new THREE.Vector2();
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
@@ -164,7 +197,6 @@ export function campusRenderer(renderer, scene, camera, enabled) {
       }
     `,
   }));
-  renderer.info.autoReset = false;
   let photo = null, graded = false, close = true;
   const render = () => {
     renderer.info.reset();
@@ -193,6 +225,9 @@ export function campusRenderer(renderer, scene, camera, enabled) {
     close = uniforms.shaded.value = on;
     photo?.setContact(on);
   };
+  render.steps = () => [...stepMeshes([contact.material, composite.material]), ...(graded ? render.passes() : [])];
+  // One mesh for each step that only golden hour and night draw, to compile ahead.
+  render.passes = () => (photo ??= photographic(renderer, scene, camera)).passes();
   return render;
 }
 
@@ -347,5 +382,6 @@ function photographic(renderer, scene, camera) {
     graded.vignette.value = look.vignette;
     graded.grain.value = look.grain;
   };
-  return { render, setLook, setContact: (on) => { uniforms.shaded.value = on; } };
+  const passes = () => stepMeshes([contact.material, composite.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial, grade.material]);
+  return { render, setLook, passes, setContact: (on) => { uniforms.shaded.value = on; } };
 }

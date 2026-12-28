@@ -156,6 +156,18 @@ export function prism(builder, corners, y0, y1, { su = 3, sv = 3, skip = [] } = 
   return builder;
 }
 
+// Drops the hidden faces of a box, named in the order +x, -x, +y, -y, +z, -z.
+export function openBox(g, ...faces) {
+  return g.setIndex([...g.index.array].filter((_, i) => !faces.includes(Math.floor(i / 6))));
+}
+
+// A round bar from `a` to `b`, open at both ends, thinning to `r1`.
+export function rod(a, b, r0, sides = 5, r1 = r0) {
+  const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from), length = way.length();
+  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize());
+  return new THREE.CylinderGeometry(r1, r0, length, sides, 1, true).translate(0, length / 2, 0).applyQuaternion(turn).translate(...a);
+}
+
 export function cap(builder, corners, y, { su = 3, down = false } = {}) {
   const nrm = new THREE.Vector3(0, down ? -1 : 1, 0);
   const pts = corners.map((c) => new THREE.Vector3(c[0], y, c[1]));

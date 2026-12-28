@@ -9,14 +9,22 @@ export class Specks {
     this.seen = new THREE.Vector3(1e9, 0, 0);
     this.scale = this.pixels = 0;
     this.items = [];
+    const meshes = [];
     root.updateMatrixWorld(true);
-    root.traverse((o) => {
-      if (!o.isMesh || o.isSky || o.isSkinnedMesh || !o.frustumCulled || o.userData.levels) return;
+    root.traverse((o) => { if (o.isMesh && o.layers.mask) meshes.push(o); });
+    this.add(meshes);
+  }
+
+  // A mesh without layers is still on its way and has no shape, so it joins once it is here.
+  add(meshes) {
+    for (const o of meshes) {
+      if (o.isSky || o.isSkinnedMesh || !o.frustumCulled || o.userData.levels) continue;
       if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); }
       else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       const { center, radius } = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld);
       if (radius > 0) this.items.push({ mesh: o, center, radius, hidden: false });
-    });
+    }
+    this.seen.set(1e9, 0, 0);
   }
 
   // `scale` is the height in pixels of something one metre tall, one metre away.

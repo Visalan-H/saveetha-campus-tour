@@ -143,12 +143,15 @@ export function applySurfacePhotos(photos, tex, scene) {
 
 // The photograph covers the sky above the horizon. Stored values are
 // (radiance / 4) ^ (1 / 2.2), so bright cloud edges keep their range.
+// A saved campus gives its own texture, which is complete already.
 export function photoSky(image) {
-  const map = new THREE.Texture(image);
-  map.wrapS = THREE.RepeatWrapping;
-  map.generateMipmaps = false;
-  map.minFilter = THREE.LinearFilter;
-  map.needsUpdate = true;
+  const map = image.isTexture ? image : new THREE.Texture(image);
+  if (!image.isTexture) {
+    map.wrapS = THREE.RepeatWrapping;
+    map.generateMipmaps = false;
+    map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+  }
   const dome = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,

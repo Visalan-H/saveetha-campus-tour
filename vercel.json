@@ -7,6 +7,6 @@
       "main": true
     }
   },
-  "buildCommand": "npm run build && node build.mjs --check && npm test && mkdir -p dist && cp index.html canteen-audio.js surface-photos.js surface-photos-lite.js dist/",
+  "buildCommand": "npm run build && node build.mjs --check && npm test && mkdir -p dist && cp index.html canteen-audio.js surface-photos.js surface-photos-lite.js dist/ && node tools/live-files.mjs wait",
   "outputDirectory": "dist"
 }

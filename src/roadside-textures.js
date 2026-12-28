@@ -275,3 +275,35 @@ export function stainedWall() {
     for (let x = 0; x < w; x += w / 4) c.fillRect(x, 0, 3, h);
   }, 311);
 }
+
+// Trodden sandy soil under trees, pale where feet pass and darker where damp stays.
+export const SAND_TILE = 7;
+export function sandySoil() {
+  return canvasMap(1024, 1024, (c, r, w, h) => {
+    speckle('#a89d90', ['#b9ae9f', '#978b7d', '#a1968a', '#c4b9a9', '#8b7f71'], 60000, 1.8)(c, r, w, h);
+    blot(c, r, w, h, 90, ['#bcb1a2', '#8f8375', '#c3b8a8', '#998c7c'], 40, 150, .16);
+    blot(c, r, w, h, 500, ['#7d7264', '#c8beae'], 2, 9, .22);
+    // Short scuffs, twigs and grit.
+    for (let i = 0; i < 260; i++) {
+      const x = r() * w, y = r() * h, a = r() * 6.283, d = 6 + r() * 20;
+      c.strokeStyle = r() < .7 ? 'rgba(112,100,86,.25)' : 'rgba(78,58,42,.6)';
+      c.lineWidth = .8 + r() * 1.6;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+      c.stroke();
+    }
+  }, 1584);
+}
+
+// Painted planks. Brush lines and faint grain run along the board. The bench colour tints it.
+export function paintedPlank() {
+  return canvasMap(256, 256, (c, r, w, h) => {
+    c.fillStyle = '#f0ebe8';
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) {
+      c.fillStyle = r() < .6 ? `rgba(120,90,84,${.03 + r() * .07})` : `rgba(255,250,246,${.05 + r() * .1})`;
+      c.fillRect(r() * w - 40, r() * h, 40 + r() * 200, .6 + r() * 1.6);
+    }
+  }, 1585);
+}

@@ -35,19 +35,28 @@ export function pickQuality({ mobile = false, dpr = 1, cores = 4, memory = 4, gp
   return { tier, ...TIERS[tier], pixelRatio: Math.min(dpr, TIERS[tier].pixelRatio) };
 }
 
-const WINDOW = 1000, GAP = 250, RATES = [60, 75, 90, 120], MIN_RATIO = 0.7;
+const WINDOW = 1000, GAP = 250, RATES = [60, 75, 90, 120], RECENT = 5, MIN_RATIO = 0.7;
+// Below this share of the wanted rate a second counts as slow. SAME is how much a frame rate
+// may move and still be the same, and no device limits itself to fewer than LEAST_CAP.
+const SLOW = 0.8, SAME = 1.1, LEAST_CAP = 28;
 
 // Watches the frame rate and picks the graphics level and resolution. Two slow seconds step
-// down, a longer smooth stretch steps up. A step up that fails makes the next one wait twice
-// as long, so the picture never flickers between two levels.
+// down, a longer smooth stretch steps up. A step up that costs too much is taken back and
+// makes the next one wait twice as long, so the picture never flickers between two levels.
 export class GraphicsGovernor {
   constructor({ level, auto = true, dpr = 1 }) {
     this.auto = auto;
     this.dpr = dpr;
     this.rate = RATES[0];
+    this.recent = [];
     this.fps = 0;
     this.patience = 8;
     this.sinceUp = Infinity;
+    // The frame rate before the last step up, the state before a run of steps down, and the
+    // frame rate that the device holds the tour to, as battery savers do.
+    this.before = 0;
+    this.fall = null;
+    this.cap = 0;
     this.last = null;
     this.setLevel(level);
     this.rest(3);
@@ -59,6 +68,7 @@ export class GraphicsGovernor {
   setLevel(level) {
     this.level = level;
     this.ratio = this.most;
+    this.fall = null;
   }
 
   // Ignores the next `windows` seconds, after anything that upsets the frame rate once.
@@ -78,37 +88,57 @@ export class GraphicsGovernor {
     this.gaps.push(gap);
     this.total += gap;
     if (this.total < WINDOW) return null;
-    const gaps = this.gaps.sort((a, b) => a - b);
+    const gaps = this.gaps.sort((a, b) => a - b), at = (part) => gaps[Math.floor(gaps.length * part)];
     this.gaps = [];
     this.total = 0;
     // One or two long frames are a hitch, not a slow picture.
     const steady = gaps.length > 6 ? gaps.slice(0, -2) : gaps;
     this.fps = 1000 * steady.length / steady.reduce((a, b) => a + b, 0);
-    // Frames wait for the screen, so the shortest gaps show how fast it refreshes.
-    const shown = 1000 / gaps[Math.floor(gaps.length * 0.1)];
-    this.rate = Math.max(this.rate, RATES.filter((r) => shown > r * 0.96).pop() ?? RATES[0]);
+    // Frames wait for the screen, so the shortest gaps show how fast it refreshes. Phones
+    // change that while the tour runs, so only the last seconds count.
+    const shown = 1000 / at(0.1);
+    this.recent = [...this.recent, shown].slice(-RECENT);
+    this.rate = RATES.filter((r) => Math.max(...this.recent) > r * 0.96).pop() ?? RATES[0];
+    if (shown > this.cap * 1.2) this.cap = 0;
     this.sinceUp++;
     if (this.skip > 0) { this.skip--; return null; }
-    this.slow = this.fps < this.rate * 0.8 ? this.slow + 1 : 0;
-    this.smooth = this.fps > this.rate * 0.95 ? this.smooth + 1 : 0;
-    if (this.slow >= 2) return this.stepDown();
+    // Sixty is enough to keep a level, also on a faster screen. A step up must not cost more
+    // than a little of what was there before it.
+    const wanted = this.cap || Math.max(RATES[0], this.sinceUp < 20 ? this.before : 0);
+    this.slow = this.fps < wanted * SLOW ? this.slow + 1 : 0;
+    // Under a cap nobody can tell how much room is left, so the level stays.
+    this.smooth = !this.cap && this.fps > this.rate * 0.95 ? this.smooth + 1 : 0;
+    if (!this.slow) this.fall = null;
+    if (this.slow >= 2) return this.stepDown(at(0.9) < at(0.1) * 1.25);
     if (this.smooth >= this.patience) return this.stepUp();
     return null;
   }
 
-  stepDown() {
+  // `even` tells that all frames took the same time.
+  stepDown(even) {
     if (this.sinceUp < 20) this.patience = Math.min(240, this.patience * 2);
     this.sinceUp = Infinity;
-    const lighter = this.auto && LEVELS[LEVELS.indexOf(this.level) - 1];
+    this.fall ??= { level: this.level, ratio: this.ratio, fps: this.fps };
+    const { fall } = this, lighter = this.auto && LEVELS[LEVELS.indexOf(this.level) - 1];
     // A lighter level costs less of the picture than a blurred one, so that comes first.
-    if (lighter) this.setLevel(lighter);
-    else if (this.ratio > this.least + 0.01) this.ratio = Math.max(this.least, this.ratio - 0.15);
-    else { this.slow = 0; return null; }
+    if (lighter) {
+      this.setLevel(lighter);
+      this.fall = fall;
+    } else if (this.ratio > this.least + 0.01) this.ratio = Math.max(this.least, this.ratio - 0.15);
+    else {
+      this.slow = 0;
+      // Nothing helped and the frames are even, so the device sets the pace and not the picture.
+      if (!even || this.fps < LEAST_CAP || this.fps > fall.fps * SAME) return null;
+      this.cap = this.fps;
+      this.setLevel(fall.level);
+      this.ratio = fall.ratio;
+    }
     return this.changed();
   }
 
   stepUp() {
     const heavier = this.auto && LEVELS[LEVELS.indexOf(this.level) + 1];
+    this.before = this.fps;
     if (this.ratio < this.most - 0.01) this.ratio = Math.min(this.most, this.ratio + 0.15);
     else if (heavier) this.setLevel(heavier);
     else { this.smooth = 0; return null; }

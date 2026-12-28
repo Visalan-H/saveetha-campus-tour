@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bikeBumpLift, bikeBumpPitch, bikeBumpRoll } from './bicycle.js';
+import { bikeBumpLift, bikeBumpPitch, bikeBumpRoll, carBrakeJerkPitch, carCrashPitch, carCrashRoll } from './bicycle.js';
 import { gripArm } from './hands.js';
 import { Parts, fittingsMaterial } from './loft.js';
 import { bikePieces, BIKE_PIVOTS } from './bikes.js';
@@ -15,7 +15,7 @@ const TWO_WHEELER = {
   box: { hu: 0.36, hv: 1, maxY: 1.1 }, stand: -0.11, motor: { idle: 34, top: 150, gears: [4, 7.5, 12, 20], volume: 0.16 },
 };
 const CAR = {
-  name: 'car', cabin: true, cruise: 11, sprint: 18, push: 3.8, fade: 0.6, brake: 8, coast: 1.2, back: 3.5,
+  name: 'car', cabin: true, cruise: 11, sprint: 18, push: 3.8, fade: 0.6, brake: 8, coast: 6.8, drag: 1.2, back: 3.5,
   // Tighter than a real car at walking pace, so every one can leave its bay.
   grip: 6, wheelbase: SEC_CAR_WHEELS.halfWheelbase * 2, lock: 1, turn: 4.5, lean: -0.1, wheel: 0.312,
   radius: 0.85, reach: 1.2, kerb: 1.4, bounce: 0.4, side: 1.4, look: -0.09, follow: { distance: 6.4, height: 2.6 },
@@ -40,7 +40,7 @@ export const VEHICLES = {
 };
 
 const HAND_REACH = 1.25;
-const parked = [];
+export const parked = [];
 
 // The collision box of a vehicle that stands at height `y` with its nose along
 // `heading`, where 0 is -Z.
@@ -117,7 +117,7 @@ function bikeRig(kind) {
 }
 
 function carRig(kind) {
-  const spec = VEHICLES[kind], { hull, wheels, cabin, arms, drive } = carPieces(kind), group = new THREE.Group();
+  const spec = VEHICLES[kind], { hull, wheels, wingMirrors, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, drive } = carPieces(kind), group = new THREE.Group();
   const chassis = new THREE.Group(), body = new THREE.Group();
   chassis.rotation.y = Math.PI;
   group.add(chassis);
@@ -129,17 +129,248 @@ function carRig(kind) {
   }));
   add(body, hull);
   body.add(...cabin);
+  if (wingMirrors) body.add(wingMirrors.L.pivot, wingMirrors.R.pivot);
+  const mirrorFlight = { L: { broken: false, t: 0 }, R: { broken: false, t: 0 } };
+
+  // Active tail lights: bright red brake lamps and white reverse lamps flush with the rear bumper.
+  const tailZ = kind === 'saloon' ? -1.965 : -1.87;
+  const brakeGroup = new THREE.Group();
+  const reverseGroup = new THREE.Group();
+  const brakeMat = new THREE.MeshBasicMaterial({ color: 0xff1f1f });
+  const brakeGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.42, depthWrite: false });
+  const revMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const lensGeo = new THREE.BoxGeometry(0.24, 0.085, 0.03);
+  const glowGeo = new THREE.PlaneGeometry(0.42, 0.2);
+  const revGeo = new THREE.BoxGeometry(0.11, 0.075, 0.03);
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(lensGeo, brakeMat);
+    lens.position.set(side * 0.62, 0.77, tailZ);
+    const glow = new THREE.Mesh(glowGeo, brakeGlowMat);
+    glow.position.set(side * 0.62, 0.77, tailZ - 0.025);
+    glow.rotation.y = Math.PI;
+    brakeGroup.add(lens, glow);
+    const rev = new THREE.Mesh(revGeo, revMat);
+    rev.position.set(side * 0.44, 0.76, tailZ);
+    reverseGroup.add(rev);
+  }
+  brakeGroup.visible = reverseGroup.visible = false;
+  body.add(brakeGroup, reverseGroup);
+
+  // Clone the painted shell geometry so dents only deform the driven car, never parked cars of the same model.
+  hull[0].geometry = hull[0].geometry.clone();
+  const shellPos = hull[0].geometry.attributes.position;
+  const basePos = new Float32Array(shellPos.array);
+  let appliedFront = 0, appliedRear = 0;
+  function applyDents(frontDamage, rearDamage) {
+    if (Math.abs(frontDamage - appliedFront) < 0.004 && Math.abs(rearDamage - appliedRear) < 0.004) return;
+    appliedFront = frontDamage;
+    appliedRear = rearDamage;
+    const total = Math.min(1, frontDamage + rearDamage);
+    const arr = shellPos.array;
+    if (total <= 0.004) {
+      arr.set(basePos);
+      shellPos.needsUpdate = true;
+      return;
+    }
+    for (let i = 0; i < arr.length; i += 3) {
+      const bx = basePos[i], by = basePos[i + 1], bz = basePos[i + 2];
+      let x = bx, y = by, z = bz;
+      // Front bumper, nose and fenders crumple inward only from front impacts.
+      if (frontDamage > 0.004 && bz > 1.05 && by < 0.94) {
+        const frontW = THREE.MathUtils.smoothstep(bz, 1.05, 1.84);
+        const ripple = Math.sin(bx * 11.5 + by * 7.2) * 0.55 + Math.cos(bx * 19.3 - bz * 9.4) * 0.45;
+        z -= frontW * frontDamage * (0.14 + 0.06 * Math.abs(ripple));
+        y += frontW * frontDamage * ripple * 0.032;
+        x += frontW * frontDamage * ripple * 0.025 * Math.sign(bx || 1);
+      }
+      // Rear bumper and tail crumple inward from rear impacts.
+      if (rearDamage > 0.004 && bz < -1.15 && by < 0.96) {
+        const rearW = THREE.MathUtils.smoothstep(-bz, 1.15, 1.88);
+        const ripple = Math.sin(bx * 10.8 + by * 7.8) * 0.55 + Math.cos(bx * 18.1 + bz * 8.6) * 0.45;
+        z += rearW * rearDamage * (0.14 + 0.06 * Math.abs(ripple));
+        y += rearW * rearDamage * ripple * 0.03;
+        x += rearW * rearDamage * ripple * 0.024 * Math.sign(bx || 1);
+      }
+      // At heavier total damage, add side-panel dents along the flanks.
+      if (total > 0.42 && Math.abs(bx) > 0.72 && by > 0.25 && by < 0.9 && bz > -1.35 && bz < 1.35) {
+        const sideD = (total - 0.42) / 0.58;
+        const dent = Math.max(0, Math.sin(bz * 5.2 + by * 6.4) * Math.cos(bz * 2.9));
+        x -= Math.sign(bx) * sideD * dent * 0.055;
+      }
+      arr[i] = x;
+      arr[i + 1] = y;
+      arr[i + 2] = z;
+    }
+    shellPos.needsUpdate = true;
+  }
+
+  // Articulated front hood and rear boot lid; front hits pop the hood, rear hits pop the boot.
+  const hoodMat = new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0.22 });
+  const bayMat = new THREE.MeshStandardMaterial({ color: 0x1a1d20, roughness: 0.9, metalness: 0.15 });
+  const hoodPivot = new THREE.Group();
+  hoodPivot.position.set(0, 0.9, 1.04);
+  hoodPivot.visible = false;
+  const hoodPanel = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.026, 0.72), hoodMat);
+  hoodPanel.position.set(0, 0.005, 0.36);
+  hoodPanel.rotation.x = 0.095;
+  hoodPivot.add(hoodPanel);
+  const engineBay = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.05, 0.66), bayMat);
+  engineBay.position.set(0, 0.85, 1.4);
+  engineBay.visible = false;
+  const bootPivot = new THREE.Group();
+  bootPivot.position.set(0, 0.9, kind === 'saloon' ? -1.36 : -1.48);
+  bootPivot.visible = false;
+  const bootLen = kind === 'saloon' ? 0.54 : 0.36;
+  const bootPanel = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.026, bootLen), hoodMat);
+  bootPanel.position.set(0, 0.005, -bootLen * 0.5);
+  bootPanel.rotation.x = -0.1;
+  bootPivot.add(bootPanel);
+  const bootBay = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.05, bootLen * 0.9), bayMat);
+  bootBay.position.set(0, 0.84, bootPivot.position.z - bootLen * 0.5);
+  bootBay.visible = false;
+  const sootMat = new THREE.MeshBasicMaterial({ color: 0x0b0c0e, transparent: true, opacity: 0.72, depthWrite: false });
+  const sootPatch = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.56), sootMat);
+  sootPatch.rotation.x = -Math.PI / 2;
+  sootPatch.position.set(0, 0.885, 1.46);
+  sootPatch.visible = false;
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0, depthWrite: false });
+  const fireGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.42), glowMat);
+  fireGlow.rotation.x = -Math.PI / 2;
+  fireGlow.position.set(0, 0.892, 1.46);
+  fireGlow.visible = false;
+  body.add(hoodPivot, engineBay, bootPivot, bootBay, sootPatch, fireGlow);
+
+  // Pooled engine smoke puffs and fiery sparks rising from under the front hood.
+  const smokeGroup = new THREE.Group();
+  smokeGroup.position.set(0, 0.88, 1.52);
+  smokeGroup.visible = false;
+  const smokeGeo = new THREE.IcosahedronGeometry(0.16, 1);
+  const smokeMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.45, depthWrite: false });
+  const puffs = Array.from({ length: 14 }, (_, i) => {
+    const m = new THREE.Mesh(smokeGeo, smokeMat);
+    m.userData = { phase: i / 14, driftX: Math.sin(i * 2.3) * 0.24, driftZ: Math.cos(i * 1.9) * 0.18 };
+    smokeGroup.add(m);
+    return m;
+  });
+  const emberGroup = new THREE.Group();
+  emberGroup.position.set(0, 0.9, 1.48);
+  emberGroup.visible = false;
+  const emberGeo = new THREE.OctahedronGeometry(0.05, 0);
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff7b1c, transparent: true, opacity: 0.9, depthWrite: false });
+  const embers = Array.from({ length: 10 }, (_, i) => {
+    const m = new THREE.Mesh(emberGeo, emberMat);
+    m.userData = { phase: i / 10, driftX: Math.sin(i * 3.1) * 0.34, driftZ: Math.cos(i * 2.7) * 0.26 };
+    emberGroup.add(m);
+    return m;
+  });
+  body.add(smokeGroup, emberGroup);
+  let smokeClock = 0;
+
   return {
     group,
-    painted: [hull[0]],
-    update(ride) {
-      group.rotation.set(ride.tilt + bikeBumpPitch(ride), ride.heading, 0, 'YXZ');
-      // The body leans out of a bend and dips under braking. The wheels do not.
-      body.rotation.set(-THREE.MathUtils.clamp(ride.surge * 0.0055, -0.045, 0.03), 0, -ride.lean, 'YXZ');
+    painted: [hull[0], ...(wingMirrors ? [wingMirrors.L.cap, wingMirrors.R.cap] : [])],
+    hoodMat,
+    update(ride, dt = 1 / 60) {
+      group.rotation.set(ride.tilt + bikeBumpPitch(ride) + carCrashPitch(ride), ride.heading, carCrashRoll(ride), 'YXZ');
+      // The body leans out of a bend, dips harder under braking, and settles with a halt jerk.
+      const diveScale = ride.braking ? 0.0085 : 0.0055;
+      const bodyPitch = -THREE.MathUtils.clamp(ride.surge * diveScale, -0.068, 0.032) + carBrakeJerkPitch(ride);
+      body.rotation.set(bodyPitch, 0, -ride.lean, 'YXZ');
+      brakeGroup.visible = Boolean(ride.braking);
+      reverseGroup.visible = Boolean(ride.reversing);
       for (const { mesh, steers } of wheels) mesh.rotation.set(ride.roll, steers ? THREE.MathUtils.clamp(ride.steer, -0.62, 0.62) : 0, 0);
-      drive(ride.steer, ride.speed);
+      drive(ride.steer, ride.speed, ride);
+
+      applyDents(ride.frontDamage || 0, ride.rearDamage || 0);
+      const flare = ride.stallFlare || 0;
+      const popped = (ride.hoodAngle || 0) > 0.015;
+      hoodPivot.visible = engineBay.visible = popped;
+      const bootPopped = (ride.bootAngle || 0) > 0.015;
+      bootPivot.visible = bootBay.visible = bootPopped;
+      sootPatch.visible = Boolean(ride.stalled) && popped;
+      if (sootPatch.visible) sootMat.opacity = 0.84 + flare * 0.14;
+      if (popped) {
+        const rattle = ride.stalled ? Math.sin(smokeClock * (18 + flare * 20)) * (0.012 + flare * 0.025) : 0;
+        hoodPivot.rotation.x = -(ride.hoodAngle + rattle);
+      }
+      if (bootPopped) {
+        const rattle = ride.stalled ? Math.sin(smokeClock * (15 + flare * 16)) * (0.01 + flare * 0.02) : 0;
+        bootPivot.rotation.x = ride.bootAngle + rattle;
+      }
+
+      const smoke = ride.smokeLevel || 0;
+      smokeGroup.visible = smoke > 0.02;
+      if (smokeGroup.visible) {
+        smokeClock += Math.max(0, dt) * (0.65 + smoke * 0.85 + flare * 0.9);
+        // Once stalled, keep thick soot-black smoke permanently; cranking adds fiery embers on top.
+        const stalled = Boolean(ride.stalled);
+        const shade = stalled ? 0.055 : THREE.MathUtils.lerp(0.84, 0.2, Math.min(1, ride.damage * 1.05)) * (1 - flare * 0.68);
+        smokeMat.color.setRGB(shade + flare * 0.09, shade + flare * 0.02, shade + (stalled ? 0 : 0.03 * (1 - ride.damage) * (1 - flare)));
+        smokeMat.opacity = stalled ? Math.min(0.92, 0.82 + flare * 0.1) : Math.min(0.86, smoke * 0.62 + flare * 0.24);
+        const speedBack = THREE.MathUtils.clamp(ride.speed * 0.08, -0.5, 1.1);
+        for (const p of puffs) {
+          const { phase, driftX, driftZ } = p.userData;
+          const u = (smokeClock + phase) % 1;
+          p.position.set(driftX * u * (1.4 + flare * 0.4), u * (0.9 + smoke * 0.9 + flare * 0.55), driftZ * u - speedBack * u);
+          p.scale.setScalar((0.45 + u * 1.55) * (0.6 + smoke * 0.6 + flare * 0.38));
+        }
+      }
+
+      // Bend articulated wing mirrors on side scrapes; tumble and detach when broken (damage >= 1).
+      if (wingMirrors) {
+        for (const [key, dmg, jolt] of [['L', ride.mirrorL || 0, ride.mirrorJoltL || 0], ['R', ride.mirrorR || 0, ride.mirrorJoltR || 0]]) {
+          const m = wingMirrors[key], fl = mirrorFlight[key], s = m.sign;
+          if (dmg < 1) {
+            fl.broken = false;
+            fl.t = 0;
+            m.pivot.visible = true;
+            m.pivot.position.fromArray(m.home);
+            const wobble = jolt > 0 ? Math.sin((1 - jolt / 0.38) * Math.PI * 3) * (jolt / 0.38) * 0.28 : 0;
+            m.pivot.rotation.set(dmg * 0.24, s * (dmg * 1.18 + wobble), -s * dmg * 0.34);
+          } else {
+            if (!fl.broken) {
+              fl.broken = true;
+              fl.t = jolt > 0 ? 0.001 : 1;
+            }
+            if (fl.t < 0.85) {
+              fl.t += Math.max(0, dt);
+              const t = fl.t;
+              m.pivot.visible = true;
+              m.pivot.position.set(m.home[0] + s * (0.28 * t), m.home[1] + 0.55 * t - 2.4 * t * t, m.home[2] - 1.8 * t);
+              m.pivot.rotation.set(t * 7, s * (1.2 + t * 9), -s * t * 6);
+            } else {
+              m.pivot.visible = false;
+            }
+          }
+        }
+      }
+
+      // Trying to drive a stalled car sputters fiery embers and orange glow from the engine bay.
+      const fiery = Boolean(ride.stalled) && flare > 0.04;
+      fireGlow.visible = emberGroup.visible = fiery;
+      if (fiery) {
+        const pulse = 0.72 + 0.28 * Math.sin(smokeClock * 26);
+        glowMat.opacity = flare * 0.75 * pulse;
+        emberMat.opacity = Math.min(0.95, flare * 0.95);
+        for (const e of embers) {
+          const { phase, driftX, driftZ } = e.userData;
+          const u = (smokeClock * 1.7 + phase) % 1;
+          e.position.set(driftX * u * 1.3, u * (0.55 + flare * 0.75), driftZ * u);
+          e.scale.setScalar(Math.max(0.15, (1 - u * 0.75) * (0.7 + flare * 0.85)));
+        }
+      }
     },
-    inside(on) { arms.visible = on; },
+    inside(on) {
+      arms.visible = on;
+      if (driverBody) driverBody.visible = on;
+      if (mirrors) mirrors.visible = on;
+      if (wingMirrors) {
+        wingMirrors.L.live.visible = on;
+        wingMirrors.R.live.visible = on;
+      }
+    },
+    setDriverGender,
+    mirrorMat,
     spec,
   };
 }
@@ -155,27 +386,47 @@ export function standMatrix(kind, { x, y, z, heading }, lean = VEHICLES[kind].st
 // Hands out vehicles. One moving copy of each kind is built on first use.
 export function createGarage(parent, { onChange } = {}) {
   const rigs = {};
+  const rigOf = (kind) => {
+    if (rigs[kind]) return rigs[kind];
+    const rig = rigs[kind] = (VEHICLES[kind].cabin ? carRig : bikeRig)(kind);
+    rig.group.visible = false;
+    parent.add(rig.group);
+    return rig;
+  };
+  const paint = ({ painted, hoodMat }, color) => {
+    for (const mesh of painted) {
+      mesh.setColorAt(0, color);
+      mesh.instanceColor.needsUpdate = true;
+    }
+    hoodMat?.color.copy(color);
+  };
   return {
+    // Builds the moving copies before anyone asks for one, out of sight.
+    async prepare(pause) {
+      for (const kind of new Set(parked.map((v) => v.kind))) {
+        await pause();
+        if (!rigs[kind]) paint(rigOf(kind), parked.find((v) => v.kind === kind).color);
+      }
+      return Object.values(rigs);
+    },
     near: vehicleNear,
     clear: clearOfVehicles,
     take(v) {
       v.taken = true;
       v.set.take(v.index);
       v.box.maxY = -Infinity;
-      const rig = rigs[v.kind] ??= (v.spec.cabin ? carRig : bikeRig)(v.kind);
-      if (!rig.group.parent) parent.add(rig.group);
-      for (const mesh of rig.painted) {
-        mesh.setColorAt(0, v.color);
-        mesh.instanceColor.needsUpdate = true;
-      }
+      const rig = rigOf(v.kind);
+      paint(rig, v.color);
       onChange?.();
       return {
         group: rig.group,
         inside: rig.inside,
-        update(x, y, z, ride) {
+        setDriverGender: rig.setDriverGender,
+        mirrorMat: rig.mirrorMat,
+        update(x, y, z, ride, dt) {
           rig.group.visible = true;
           rig.group.position.set(x, y + bikeBumpLift(ride), z);
-          rig.update(ride);
+          rig.update(ride, dt);
         },
         park() { rig.group.visible = false; },
       };

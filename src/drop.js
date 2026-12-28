@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { canStand } from './stand.js';
 import { hitOnGround } from './terrain.js';
+import { viewSize } from './phone-view.js';
 
 export function createDropWalker({ canvas, camera, scene, world, badge, onDrop, onKeyboard, orbit, hint, onStart }) {
   const ray = new THREE.Raycaster();
@@ -31,12 +32,12 @@ export function createDropWalker({ canvas, camera, scene, world, badge, onDrop, 
   }
 
   function pick(x, y) {
-    const rect = canvas.getBoundingClientRect();
-    if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) {
+    const { width, height } = viewSize();
+    if (x < 0 || x >= width || y < 0 || y >= height) {
       ring.visible = false;
       return false;
     }
-    pointer.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
+    pointer.set(x / width * 2 - 1, 1 - y / height * 2);
     ray.setFromCamera(pointer, camera);
     const shown = (object) => {
       for (let o = object; o; o = o.parent) if (!o.visible) return false;

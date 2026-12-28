@@ -1,24 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshBuilder, box, cap } from './geometry.js';
-import { concreteMaterial, mesh } from './materials.js';
+import { concreteMaterial, glowAtNight, mesh } from './materials.js';
 import { canvasMap, wornConcrete, CONCRETE_TILE } from './roadside-textures.js';
 import { paneWindows } from './window-depth.js';
 import { rng } from './rng.js';
 import { CONTEXT, PORCH_RAMP, PORCH_STEPS, lowRoadZ } from './site.js';
 import { face, smallWindow, brickwork, cleanPaint, boxes, tanks } from './south-hostel.js';
 import { corrugated, scatter } from './slope-foot.js';
+import { buildShiftFront, rod, pot } from './shift-front.js';
 
 // The brick block at the foot of the hostel road, with the Porunai name board at its east
 // corner. A May 2026 walk and a March 2023 front photo show the front and the east end.
-// Bays, floor heights and the porch are estimated from them and a March 2026 satellite
-// photo. No photo shows the west end or the back, so those are plain.
+// Bays, floor heights and the porch are estimated from them, night photos of December 2026
+// and a March 2026 satellite photo. No photo shows the west end or the back, so those are plain.
 const PLOT = CONTEXT.find((b) => b.id === '5k');
 const B = { west: PLOT.x - PLOT.w / 2, east: PLOT.x + PLOT.w / 2, north: PLOT.z - PLOT.d / 2, south: PLOT.z + PLOT.d / 2, h: PLOT.h };
 const FLOOR = 3.4, BAYS = 17, BAY = (B.east - B.west) / BAYS;
 const pier = (i) => B.west + i * BAY;
 // Three bays in the middle make the entrance.
 const DOOR = { from: pier(7), to: pier(10) }, PORCH = { south: B.south + 8.8, soffit: 6.45, top: 7.15 };
+// West of the porch the December 2026 photos show three three-light windows, then two wider
+// ones. Metres east of the west corner, estimated from the same photos.
+export const WEST_WINDOWS = [[1.05, 4.1], [5.85, 8.9], [10.65, 13.7], [15.45, 19.6], [21.35, 25.5]].map(([a, b]) => ({ from: B.west + a, to: B.west + b }));
+// The white columns under that half.
+const WEST_COLUMNS = [92.22, 96.9, 106, 109.8, 113.4, 117.6];
 
 const FRAME = '#e3e1d9', OLIVE = '#737e76', GREY = '#8b8f91', DARK = '#23272a';
 const GLASS = ['#47555f', '#3f4d58', '#525f66', '#36424b', '#5a6366'];
@@ -28,26 +34,40 @@ const cube = (parts, x, y, z, w, h, d, color) => parts.bits.push({ at: [x, y, z]
 
 function upperFront(parts, detail) {
   const { bit, pane, solid } = face('south', B, parts.bits, parts.panes), random = rng(5301);
+  // `split` gives each light's share of the opening.
+  const window = (from, to, y, split) => {
+    const u = (from + to) / 2, w = to - from, clear = w - .08 * (split.length + 1);
+    bit(u, y + .5, -.2, w, 1, .1, OLIVE);
+    bit(u, y + 2.02, -.25, w, 2.06, .08, FRAME);
+    let x = from + .08;
+    for (const share of split) {
+      pane(x + share * clear / 2, y + 2.02, -.2, share * clear, 1.94, .02, GLASS[Math.floor(random() * GLASS.length)]);
+      x += share * clear + .08;
+    }
+    bit(u, y + .99, -.13, w + .06, .08, .18, FRAME);
+    if (detail) bit(u, y + 2.5, -.18, w - .1, .05, .02, FRAME);
+  };
   for (let f = 1; f < 4; f++) {
     const y = f * FLOOR;
     solid(parts.white, B.west, B.east, y + FLOOR - .35, y + FLOOR, -.3, .06);
-    for (let i = 0; i < BAYS; i++) {
-      if (f === 1 && i >= 7 && i < 10) continue;
-      const u = pier(i) + BAY / 2, w = BAY - .9, leaf = (w - .28) / 3;
-      bit(u, y + .5, -.2, w, 1, .1, OLIVE);
-      bit(u, y + 2.02, -.25, w, 2.06, .08, FRAME);
-      for (let k = -1; k <= 1; k++) pane(u + k * (leaf + .08), y + 2.02, -.2, leaf, 1.94, .02, GLASS[Math.floor(random() * GLASS.length)]);
-      bit(u, y + .99, -.13, w + .06, .08, .18, FRAME);
-      if (detail) bit(u, y + 2.5, -.18, w - .1, .05, .02, FRAME);
+    for (const { from, to } of WEST_WINDOWS) {
+      const wide = to - from > 3.5;
+      window(from, to, y, wide ? [.2, .6, .2] : [.27, .46, .27]);
+      // Folds of the drawn curtains behind the middle light.
+      if (detail) for (let k = -2; k <= 2; k++) bit((from + to) / 2 + k * .24, y + 2.02, -.188, .07, 1.9, .004, k % 2 ? '#343a3e' : '#2b3034');
     }
+    for (let i = 7; i < BAYS; i++) if (f > 1 || i >= 10) window(pier(i) + .45, pier(i) + BAY - .45, y, [1 / 3, 1 / 3, 1 / 3]);
   }
-  for (let i = 0; i <= BAYS; i++) {
-    const inside = i === 8 || i === 9;
-    solid(parts.brick, Math.max(B.west, pier(i) - .45), Math.min(B.east, pier(i) + .45), inside ? PORCH.soffit : FLOOR, B.h - .35, -.3, 0);
-  }
+  const brick = (from, to, low = FLOOR) => solid(parts.brick, from, to, low, B.h - .35, -.3, 0);
+  WEST_WINDOWS.forEach((w, i) => brick(i ? WEST_WINDOWS[i - 1].to : B.west, w.from));
+  brick(WEST_WINDOWS.at(-1).to, DOOR.from);
+  for (let i = 7; i <= BAYS; i++) brick(Math.max(DOOR.from, pier(i) - .45), Math.min(B.east, pier(i) + .45), i === 8 || i === 9 ? PORCH.soffit : FLOOR);
+  // A railing runs along the roof edge.
+  for (let x = B.west + .2; x < B.east; x += 2.05) bit(x, B.h + .95, -.1, .05, .8, .05, GREY);
+  for (const y of [1, 1.35]) bit(PLOT.x, B.h + y, -.1, PLOT.w - .4, .05, .05, GREY);
 }
 
-// An open walk behind square columns, with shutters and windows on the wall 2 m back.
+// A walk behind square white columns, with shutters and windows on the wall 2 m back.
 function groundFront(parts, detail) {
   const { bit, pane, solid } = face('south', B, parts.bits, parts.panes);
   solid(parts.dark, B.west, DOOR.from, 0, 2.85, -2.1, -2);
@@ -55,24 +75,27 @@ function groundFront(parts, detail) {
   // The deep white slab over the walk.
   solid(parts.white, B.west, DOOR.from, 2.85, FLOOR, -2.1, .5);
   solid(parts.white, DOOR.to, B.east, 2.85, FLOOR, -2.1, .5);
-  for (let i = 0; i <= BAYS; i++) if (i !== 8 && i !== 9) solid(parts.grey, Math.max(B.west, pier(i) - .22), Math.min(B.east, pier(i) + .22), 0, 2.85, -.44, 0);
-  for (let i = 0; i < BAYS; i++) {
-    if (i >= 7 && i < 10) continue;
-    const u = pier(i) + BAY / 2, window = i % 4 === 1, w = window ? 1.9 : 2.7, low = window ? .9 : .1, high = 2.45;
-    if (window) pane(u, (low + high) / 2, -1.97, w, high - low, .02, DARK);
-    else {
-      bit(u, (low + high) / 2, -1.98, w, high - low, .04, i % 3 ? '#6e7172' : '#7c7a73');
-      if (detail) for (let k = 0; k < 8; k++) bit(u, low + .2 + k * .28, -1.95, w - .08, .045, .03, '#5a5d5e');
-    }
-    for (const side of [-1, 1]) bit(u + side * (w / 2 + .04), (low + high) / 2, -1.94, .06, high - low + .14, .06, '#bdb9ae');
-    for (const at of [low - .04, high + .04]) bit(u, at, -1.94, w + .14, .06, .06, '#bdb9ae');
-    if (window) bit(u, (low + high) / 2, -1.94, .05, high - low, .04, '#bdb9ae');
+  const column = (x) => solid(parts.white, Math.max(B.west, x - .22), Math.min(B.east, x + .22), 0, 2.85, -.44, 0);
+  const shutter = (u) => {
+    bit(u, 1.72, -1.99, 2.16, 1.66, .02, '#a4a8a3');
+    bit(u, 1.72, -1.97, 2.04, 1.54, .02, '#6c716d');
+    if (detail) for (let k = 0; k < 6; k++) bit(u, 1.1 + k * .25, -1.958, 2.02, .02, .004, '#5c615d');
+  };
+  const slot = (u) => pane(u, 1.7, -1.97, .6, 1.75, .02, DARK);
+  WEST_COLUMNS.forEach(column);
+  for (const u of [94.6, 98, 103.2, 108, 115.5]) shutter(u);
+  for (const u of [93.05, 96.1, 102, 104.8, 109.4, 113.95, 117]) slot(u);
+  for (let i = 10; i <= BAYS; i++) column(pier(i));
+  for (let i = 10; i < BAYS; i++) {
+    shutter(pier(i) + 1.55);
+    slot(pier(i) + 3.2);
   }
 }
 
-// Dark glazing two floors high between two brick pilasters.
-function doorway(parts) {
-  const { bit, pane, solid } = face('south', B, parts.bits, parts.panes), top = PORCH_STEPS.top;
+// Glass two floors high between two brick piers, with the lit hall behind it.
+function doorway(parts, detail) {
+  const { bit, solid } = face('south', B, parts.bits, parts.panes), top = PORCH_STEPS.top;
+  const { pane } = face('south', B, parts.bits, parts.hall);
   for (let i = 7; i < 10; i++) {
     const u = pier(i) + BAY / 2, w = (BAY - .8) / 3;
     for (let k = -1; k <= 1; k++) {
@@ -81,6 +104,17 @@ function doorway(parts) {
     }
     for (let k = 0; k <= 3; k++) bit(u + (k - 1.5) * w, (top + PORCH.soffit) / 2, -.26, .08, PORCH.soffit - top, .08, GREY);
     bit(u, top + 2.3, -.26, BAY - .8, .08, .08, GREY);
+    // Frosted stripes across the lower glass, and downlights seen in the hall.
+    if (detail) for (let k = 0; k < 4; k++) bit(u, top + .75 + k * .2, -.265, BAY - .9, .07, .004, '#aab4b6');
+    for (const [dx, y] of [[-.9, 5.6], [.35, 5.9], [1.05, 5.5], [-.3, 2.75], [.8, 2.75]]) parts.lamps.push(new THREE.BoxGeometry(.08, .08, .02).translate(u + dx, y, B.south - .262));
+  }
+  // Dark crossed beams show through the upper middle bay.
+  const z = B.south - .25, mid = PLOT.x;
+  rod(parts.iron, [mid - 1.6, 4.5, z], [mid + 1.6, 6.1, z], .07);
+  rod(parts.iron, [mid - 1.6, 6.1, z], [mid + 1.6, 4.9, z], .07);
+  // Wooden diamonds hang along both ends of the hall.
+  for (const u of [DOOR.from + 1, DOOR.to - 1]) for (const y of [1.55, 2.45, 4.35, 5.25]) {
+    parts.wood.push(new THREE.BoxGeometry(.52, .52, .02).rotateZ(Math.PI / 4).scale(.85, 1.2, 1).translate(u, y, B.south - .25));
   }
   solid(parts.white, DOOR.from, DOOR.to, 3.2, 3.5, -.35, -.1);
   for (const i of [8, 9]) solid(parts.brick, pier(i) - .4, pier(i) + .4, top, PORCH.soffit, -.35, 0);
@@ -133,22 +167,42 @@ function roof(parts) {
   }
 }
 
-// The porch slab on two tall round columns, with a coffered ceiling.
+// The porch slab on two tall round columns. Its ceiling is a grid of deep white beams, and
+// each coffer steps up through terracotta to a dark square with crossed ribs.
 function porch(parts, obbs) {
   const { white } = parts, { from: west, to: east } = DOOR, { soffit, top, south } = PORCH;
   box(white, west, east, soffit, top, B.south, south);
   box(white, west, east, top, top + .25, south - .18, south);
-  const across = 4, deep = 3, w = east - west - .6, d = south - B.south - .6, x0 = west + .3, z0 = B.south + .3;
-  cube(parts, (west + east) / 2, soffit - .02, z0 + d / 2, w, .04, d, '#c4905f');
-  for (let i = 0; i <= across; i++) cube(parts, x0 + i * w / across, soffit - .11, z0 + d / 2, .22, .18, d, FRAME);
-  for (let j = 0; j <= deep; j++) cube(parts, (west + east) / 2, soffit - .1, z0 + j * d / deep, w, .16, .22, FRAME);
-  for (let i = 0; i < across; i++) for (let j = 0; j < deep; j++) cube(parts, x0 + (i + .5) * w / across, soffit - .05, z0 + (j + .5) * d / deep, .7, .04, .7, '#5d4033');
+  const mid = (west + east) / 2, deepMid = (B.south + south) / 2;
+  // The brown band round the slab.
+  cube(parts, mid, soffit + .42, south + .01, east - west - .4, .4, .03, '#8d5c49');
+  for (const x of [west - .01, east + .01]) cube(parts, x, soffit + .42, deepMid, .03, .4, south - B.south - .4, '#8d5c49');
+  const across = 3, deep = 3, w = east - west - .6, d = south - B.south - .6, x0 = west + .3, z0 = B.south + .3;
+  cube(parts, mid, soffit - .02, z0 + d / 2, w, .04, d, '#c4905f');
+  for (let i = 0; i <= across; i++) cube(parts, x0 + i * w / across, soffit - .22, z0 + d / 2, .24, .44, d + .24, FRAME);
+  for (let j = 0; j <= deep; j++) cube(parts, mid, soffit - .215, z0 + j * d / deep, w + .24, .43, .24, FRAME);
+  const ring = (x, z, wide, long, band, y, h, color) => {
+    for (const side of [-1, 1]) {
+      cube(parts, x, y, z + side * (long - band) / 2, wide, h, band, color);
+      cube(parts, x + side * (wide - band) / 2, y, z, band, h, long - 2 * band, color);
+    }
+  };
+  const cw = w / across - .24, cd = d / deep - .24, dark = [cw - 1.3, cd - 1.3];
+  for (let i = 0; i < across; i++) for (let j = 0; j < deep; j++) {
+    const x = x0 + (i + .5) * w / across, z = z0 + (j + .5) * d / deep;
+    ring(x, z, cw, cd, .42, soffit - .14, .2, '#b57c5a');
+    ring(x, z, cw - .84, cd - .84, .23, soffit - .07, .1, '#d9c3ad');
+    cube(parts, x, soffit - .05, z, dark[0], .03, dark[1], '#4a2b23');
+    for (const turn of [-1, 1]) parts.bits.push({ at: [x, soffit - .08, z], size: [Math.hypot(...dark), .03, .07], yaw: turn * Math.atan2(dark[1], dark[0]), color: '#cdbfb0' });
+  }
   for (const x of [west + 1, east - 1]) {
     const z = south - .8;
     parts.shafts.push(new THREE.CylinderGeometry(.4, .4, soffit, 28).translate(x, soffit / 2, z));
     for (const y of [.25, 2.3, 4.4, soffit - .1]) parts.shafts.push(new THREE.CylinderGeometry(.44, .44, .07, 28).translate(x, y, z));
     obbs.push({ x, z, hu: .4, hv: .4, ux: 1, uz: 0 });
   }
+  // Flood lamps on the beams.
+  for (const [i, j] of [[1, 1], [2, 2]]) parts.lamps.push(new THREE.BoxGeometry(.5, .1, .24).translate(x0 + i * w / across, soffit - .49, z0 + j * d / deep));
 }
 
 // Granite steps, a ramp on their west side and steel rails.
@@ -165,30 +219,24 @@ function approach(parts, obbs) {
   const length = PORCH_RAMP.east - PORCH_RAMP.west;
   const wedge = new THREE.Shape([new THREE.Vector2(PORCH_RAMP.west, 0), new THREE.Vector2(PORCH_RAMP.east, 0), new THREE.Vector2(PORCH_RAMP.east, PORCH_STEPS.top)]);
   parts.ramp.push(new THREE.ExtrudeGeometry(wedge, { depth: PORCH_RAMP.front - PORCH_RAMP.back, bevelEnabled: false }).translate(0, 0, PORCH_RAMP.back));
-  const rod = (a, b, r = .025) => {
-    const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from), g = new THREE.CylinderGeometry(r, r, way.length(), 8);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
-    steel.push(g.translate(...from.addScaledVector(way, .5).toArray()));
-  };
   for (const z of [PORCH_RAMP.back + .08, PORCH_RAMP.front - .06]) {
     for (let k = 0; k <= 4; k++) {
       const x = PORCH_RAMP.west + .1 + k * (length - .2) / 4, y = PORCH_STEPS.top * (x - PORCH_RAMP.west) / length;
-      rod([x, y, z], [x, y + .95, z]);
+      rod(steel, [x, y, z], [x, y + .95, z]);
     }
-    for (const up of [.5, .95]) rod([PORCH_RAMP.west + .1, up, z], [PORCH_RAMP.east - .1, PORCH_STEPS.top + up, z], .03);
+    for (const up of [.5, .95]) rod(steel, [PORCH_RAMP.west + .1, up, z], [PORCH_RAMP.east - .1, PORCH_STEPS.top + up, z], .03);
   }
   zone(PORCH_RAMP.west + .1, PORCH_RAMP.east, PORCH_RAMP.front - .1, PORCH_RAMP.front - .02, { maxY: 1.9 });
   const foot = front, head = front - (count - 1) * tread;
   for (const x of [west + .12, (west + east) / 2, east - .12]) {
-    rod([x, rise, foot - .15], [x, rise + .9, foot - .15]);
-    rod([x, PORCH_STEPS.top, head - .15], [x, PORCH_STEPS.top + .9, head - .15]);
-    rod([x, rise + .9, foot - .15], [x, PORCH_STEPS.top + .9, head - .15], .03);
+    rod(steel, [x, rise, foot - .15], [x, rise + .9, foot - .15]);
+    rod(steel, [x, PORCH_STEPS.top, head - .15], [x, PORCH_STEPS.top + .9, head - .15]);
+    rod(steel, [x, rise + .9, foot - .15], [x, PORCH_STEPS.top + .9, head - .15], .03);
   }
   // Potted plants stand beside the doors and at the foot of the steps.
   const random = rng(5311);
   for (const [x, z, y] of [[west - .45, front - .3, 0], [east + .45, front - .3, 0], [west + 1.3, B.south + .5, PORCH_STEPS.top], [east - 1.3, B.south + .5, PORCH_STEPS.top]]) {
-    parts.pots.push(new THREE.CylinderGeometry(.26, .19, .42, 14).translate(x, y + .21, z));
-    for (let k = 0; k < 7; k++) parts.shrubs.push(new THREE.IcosahedronGeometry(.13 + random() * .1, 1).translate(x + (random() - .5) * .3, y + .55 + random() * .35, z + (random() - .5) * .3));
+    pot(parts, random, x, y, z);
     zone(x - .27, x + .27, z - .27, z + .27, {});
   }
 }
@@ -268,7 +316,8 @@ function tunnel(scene, parts, obbs) {
 function forecourt(scene) {
   // Its south edge tucks just under the road.
   const edge = (x) => lowRoadZ(x) - 3.95;
-  const corners = [[B.west, B.south], [B.east, B.south], [178, -139], [178, edge(178)], [B.west, edge(B.west)]];
+  // It runs back under the slab to the wall.
+  const corners = [[B.west, B.south - 2], [B.east, B.south - 2], [178, -139], [178, edge(178)], [B.west, edge(B.west)]];
   const g = new THREE.ShapeGeometry(new THREE.Shape(corners.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .026, 0);
   const at = g.attributes.position, uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, at.getX(i) / CONCRETE_TILE, at.getZ(i) / CONCRETE_TILE);
@@ -277,45 +326,51 @@ function forecourt(scene) {
   scene.add(mesh(g, material, { name: 'brick-hostel-forecourt', cast: false }));
 }
 
-// A clipped hedge and a kerb in front of the columns.
+// Bushes east of the SHIFT door, a clipped hedge before the ramp and another at the east
+// corner, each with a kerb. Metres.
+const BEDS = [
+  { from: 103.7, to: 108.2, z: B.south + .7, high: .9, rough: .06 },
+  { from: 113.5, to: 118.6, z: B.south + 1.95, high: .8, rough: .05 },
+  { from: 146, to: 154.2, z: B.south + .55, high: .56, rough: .045 },
+];
 function hedge(scene, q, obbs, kerbs) {
-  const random = rng(5323), z = B.south + .55, runs = [[B.west + .3, PORCH_RAMP.west - .3], [DOOR.to + .4, 154.2]];
+  const random = rng(5323);
   const greens = ['#33491f', '#3c5424', '#2c4019', '#47602b', '#54672e'].map((c) => new THREE.Color(c));
-  const bodies = runs.map(([x0, x1]) => {
-    const g = new THREE.BoxGeometry(x1 - x0, .56, .6, Math.round((x1 - x0) * 4), 3, 3).translate((x0 + x1) / 2, .3, z), at = g.attributes.position;
+  const bodies = BEDS.map(({ from, to, z, high, rough }) => {
+    const g = new THREE.BoxGeometry(to - from, high, .6, Math.round((to - from) * 4), 3, 3).translate((from + to) / 2, high / 2 + .02, z), at = g.attributes.position;
     const colour = new Float32Array(at.count * 3);
     for (let i = 0; i < at.count; i++) {
       // Corners of two sides share a spot, so the noise comes from the spot.
-      const n = (k) => Math.sin(at.getX(i) * 91.3 + at.getY(i) * 47.7 * k + at.getZ(i) * 133.1) * .045;
+      const n = (k) => Math.sin(at.getX(i) * 91.3 + at.getY(i) * 47.7 * k + at.getZ(i) * 133.1) * rough;
       greens[Math.abs(Math.floor(n(2) * 997)) % greens.length].toArray(colour, i * 3);
-      at.setXYZ(i, at.getX(i) + n(1), at.getY(i) + n(3), at.getZ(i) + n(5));
+      at.setXYZ(i, at.getX(i) + n(1), at.getY(i) * (1 + (at.getY(i) > .3 ? rough * 2.5 * Math.sin(at.getX(i) * 5.3) : 0)) + n(3), at.getZ(i) + n(5));
     }
     g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
     g.computeVertexNormals();
-    obbs.push({ x: (x0 + x1) / 2, z, hu: (x1 - x0) / 2, hv: .32, ux: 1, uz: 0, maxY: .62 });
-    kerbs.push({ x: (x0 + x1) / 2, z: z + .5, hu: (x1 - x0) / 2, hv: .1, ux: 1, uz: 0, maxY: .18 });
+    obbs.push({ x: (from + to) / 2, z, hu: (to - from) / 2, hv: .32, ux: 1, uz: 0, maxY: high + .06 });
+    kerbs.push({ x: (from + to) / 2, z: z + .5, hu: (to - from) / 2, hv: .1, ux: 1, uz: 0, maxY: .18 });
     return g;
   });
   scene.add(mesh(mergeGeometries(bodies), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), { name: 'brick-hostel-hedge' }));
   const leaf = new THREE.PlaneGeometry(.1, .065).rotateX(-Math.PI / 2);
   const count = { low: 0, mid: 900, high: 1800 }[q.tier];
   if (count) scatter(scene, 'brick-hostel-hedge-leaves', leaf, new THREE.MeshStandardMaterial({ roughness: .8, side: THREE.DoubleSide }), count, (i) => {
-    const [x0, x1] = runs[i % 2], top = random() < .6;
-    return { x: x0 + random() * (x1 - x0), y: top ? .58 + random() * .06 : .12 + random() * .46, z: top ? z + (random() - .5) * .6 : z + .31 + random() * .04, tilt: (random() - .5) * (top ? .9 : 2.6), color: greens[Math.floor(random() * greens.length)] };
+    const { from, to, z, high } = BEDS[i % BEDS.length], top = random() < .6;
+    return { x: from + random() * (to - from), y: top ? high + .02 + random() * .09 : .12 + random() * (high - .1), z: top ? z + (random() - .5) * .6 : z + .31 + random() * .06, tilt: (random() - .5) * (top ? .9 : 2.6), color: greens[Math.floor(random() * greens.length)] };
   });
-  return runs.map(([x0, x1]) => box(new MeshBuilder(), x0, x1, 0, .18, z + .4, z + .6).build());
+  return BEDS.map(({ from, to, z }) => box(new MeshBuilder(), from, to, 0, .18, z + .4, z + .6).build());
 }
 
-// Ten cars stand nose in, a few of them a little crooked. One is orange.
+// Six cars stand nose in east of the porch, a few of them a little crooked. One is orange.
+// The ground before the SHIFT door is open.
 export const BRICK_CARS = [
-  [95.3, '#f2f2ef'], [99.7, '#c7c9cb'], [104.7, '#3a3d42'], [109.6, '#f2f2ef'], [133.4, '#a8acb0'],
-  [137.5, '#d2691e'], [142.3, '#f2f2ef'], [145.9, '#2c2f33'], [150.4, '#d9dadb'], [153.6, '#f2f2ef'],
+  [133.4, '#a8acb0'], [137.5, '#d2691e'], [142.3, '#f2f2ef'], [145.9, '#2c2f33'], [150.4, '#d9dadb'], [153.6, '#f2f2ef'],
 ].map(([x, colour], i) => ({ x, z: B.south + 3.7 + .35 * Math.sin(i * 2.3), facing: -1, turn: .05 * Math.sin(i * 3.1), colour }));
 
 export function buildBrickHostel(scene, tex, q, obbs, kerbs) {
   const detail = q.tier !== 'low';
-  const parts = { bits: [], panes: [], shafts: [], steel: [], ramp: [], pots: [], shrubs: [] };
-  for (const name of ['white', 'brick', 'grey', 'dark', 'taupe', 'top', 'granite']) parts[name] = new MeshBuilder();
+  const parts = { bits: [], panes: [], hall: [], shafts: [], steel: [], iron: [], wood: [], lamps: [], ramp: [], pots: [], shrubs: [] };
+  for (const name of ['white', 'brick', 'dark', 'taupe', 'top', 'granite', 'stone']) parts[name] = new MeshBuilder();
   // The body, set back behind the walk below and the window wall above.
   box(parts.white, B.west, B.east, 0, FLOOR, B.north, B.south - 2.1, { su: 7 });
   box(parts.white, DOOR.from, DOOR.to, 0, FLOOR, B.south - 2.1, B.south - .35);
@@ -323,21 +378,28 @@ export function buildBrickHostel(scene, tex, q, obbs, kerbs) {
   for (const x of [B.west, B.east - .2]) box(parts.white, x, x + .2, 0, FLOOR, B.south - 2.1, B.south);
   upperFront(parts, detail);
   groundFront(parts, detail);
-  doorway(parts);
+  doorway(parts, detail);
   eastEnd(parts);
   plainSides(parts);
   roof(parts);
   porch(parts, obbs);
   approach(parts, obbs);
   tunnel(scene, parts, obbs);
+  buildShiftFront(scene, parts, obbs, B.south);
   forecourt(scene);
   const kerb = hedge(scene, q, obbs, kerbs);
   const add = (geometry, material, name, options) => scene.add(mesh(geometry, material, { name: `brick-hostel-${name}`, ...options }));
   add(parts.white.build(), cleanPaint(tex), 'walls');
   add(parts.brick.build(), brickwork(), 'brick');
-  add(mergeGeometries(parts.shafts), concreteMaterial(tex, '#a7a29a', { paint: true }), 'columns');
-  add(parts.grey.build(), concreteMaterial(tex, '#aca89f', { paint: true }), 'piers');
-  add(parts.dark.build(), concreteMaterial(tex, '#54544f', { paint: true }), 'back-wall');
+  add(mergeGeometries(parts.shafts), concreteMaterial(tex, '#85878a', { paint: true }), 'columns');
+  add(parts.dark.build(), concreteMaterial(tex, '#515a53', { paint: true }), 'back-wall');
+  add(parts.stone.build(), concreteMaterial(tex, '#c9c2b4', { roughness: .55 }), 'door-stone');
+  add(mergeGeometries(parts.iron), new THREE.MeshStandardMaterial({ color: '#1d2022', roughness: .5, metalness: .5 }), 'iron');
+  add(mergeGeometries(parts.wood), new THREE.MeshStandardMaterial({ color: '#7a5436', roughness: .6 }), 'diamonds', { cast: false });
+  add(mergeGeometries(parts.lamps), glowAtNight(new THREE.MeshStandardMaterial({ color: '#efece0', emissive: '#fff0d2' }), 6, .15), 'lamps', { cast: false });
+  // Dark glass by day, a warm lit hall after dark.
+  const warm = new THREE.MeshStandardMaterial({ roughness: .12, metalness: .35, emissive: '#e9ab62' });
+  scene.add(boxes(parts.hall, glowAtNight(warm, .85), 'brick-hostel-hall'));
   add(parts.taupe.build(), concreteMaterial(tex, '#a18e77', { paint: true, bumpScale: .1 }), 'panels');
   add(parts.top.build(), concreteMaterial(tex, new THREE.Color('#efebe2').multiplyScalar(1.7), { paint: true }), 'roof', { cast: false });
   add(parts.granite.build(), concreteMaterial(tex, '#b18e83', { roughness: .45 }), 'steps');
@@ -353,4 +415,6 @@ export function buildBrickHostel(scene, tex, q, obbs, kerbs) {
   const frames = new THREE.MeshStandardMaterial({ roughness: .8 });
   frames.userData.weathered = true;
   scene.add(boxes(parts.bits, frames, 'brick-hostel-frames'));
+  // Lamp spots for the night light pool.
+  return [{ x: PLOT.x, y: 5.6, z: B.south + 4.5, kind: 'porch' }, { x: 100.4, y: 2.45, z: B.south + 1, kind: 'porch' }];
 }

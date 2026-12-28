@@ -187,7 +187,7 @@ function carWheel(parts, x, z, density) {
   put(turned([[0.056, 0.03], [0.054, 0.07], [0.034, 0.078], [0.03, 0.074], [0, 0.074]], 20), '#b3b7ba', ALLOY);
 }
 
-function fittings(shape, density, cutUp, { wheels, seats }) {
+function fittings(shape, density, cutUp, { wheels, seats, mirrors = true }) {
   const parts = new Parts(), near = density === NEAR, { black, frontLamp, tailLamp, mesh, glass, lower } = cutUp;
   const box = (w, h, d, x, y, z, colour, o = PLASTIC) => parts.add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour, o);
   const add = (soup, colour, finish) => soup.length && parts.add(whole(soup), colour, finish);
@@ -232,9 +232,12 @@ function fittings(shape, density, cutUp, { wheels, seats }) {
     parts.add(pipe([[0.72, 0.726], [0.78, 0.744], [0.8, 0.757]].map(([x, y]) => [s * x, y, nose(x, y) - 0.012]), 0.006, 6, 8), '#f1f4f5', GLOSS);
     const fog = nose(0.615, 0.395);
     parts.add(turned([[0.031, -0.01], [0.034, 0.004], [0.028, 0.006], [0.02, -0.004], [0, -0.008]], 18).rotateY(-Math.PI / 2).translate(s * 0.615, 0.395, fog - 0.008), '#cfd6da', CHROME);
-    // Door mirror: a black foot, a body-coloured shell and glass for the driver.
-    parts.add(pipe([[s * 0.77, 0.985, 0.69], [s * 0.84, 0.995, 0.68], [s * 0.89, 1.02, 0.665]], 0.019, 8), TRIM, PLASTIC);
-    parts.add(new THREE.CircleGeometry(1, 28).scale(0.068, 0.042, 1).rotateY(Math.PI).rotateY(s * 0.06).translate(s * 0.922, 1.047, 0.613), '#b9c6cd', { rough: [0.03, 1] });
+    // Door mirror: black mounting foot stays on the door; outer stalk and glass detach when articulated.
+    parts.add(pipe([[s * 0.77, 0.985, 0.69], [s * 0.84, 0.995, 0.68]], 0.019, 8), TRIM, PLASTIC);
+    if (mirrors) {
+      parts.add(pipe([[s * 0.84, 0.995, 0.68], [s * 0.89, 1.02, 0.665]], 0.019, 8), TRIM, PLASTIC);
+      parts.add(new THREE.CircleGeometry(1, 28).scale(0.068, 0.042, 1).rotateY(Math.PI).rotateY(s * 0.06).translate(s * 0.922, 1.047, 0.613), '#b9c6cd', { rough: [0.03, 1] });
+    }
     for (const z of shape.handles) {
       const x = flank(z, 0.822);
       parts.add(new THREE.SphereGeometry(1, 16, 8).scale(0.004, 0.02, 0.062).translate(s * (x + 0.001), 0.822, z), BLACK, PLASTIC);
@@ -262,12 +265,12 @@ function fittings(shape, density, cutUp, { wheels, seats }) {
 }
 
 // Everything that takes the colour of the car.
-function painted(shape, density, { lower, upper, shell }) {
+function painted(shape, density, { lower, upper, shell }, { mirrors = true } = {}) {
   const parts = new Parts(), add = (g) => parts.add(g, '#ffffff');
   add(whole([...lower, ...upper]));
   if (density === NEAR) {
     for (const s of [-1, 1]) {
-      add(loft([[0.985, 0.665, 0.004, 0.004, 2.4, FLAT], [0.99, 0.665, 0.05, 0.03, 3.4, FLAT], [1.01, 0.668, 0.088, 0.045, 4.4, FLAT], [1.05, 0.668, 0.094, 0.047, 4.6, FLAT], [1.09, 0.66, 0.078, 0.036, 3.6, FLAT], [1.104, 0.655, 0.03, 0.012, 2.2, FLAT], [1.106, 0.655, 0.002, 0.002, 2.2, FLAT]], { sides: 18, steps: 3, x: s * 0.925 }));
+      if (mirrors) add(loft([[0.985, 0.665, 0.004, 0.004, 2.4, FLAT], [0.99, 0.665, 0.05, 0.03, 3.4, FLAT], [1.01, 0.668, 0.088, 0.045, 4.4, FLAT], [1.05, 0.668, 0.094, 0.047, 4.6, FLAT], [1.09, 0.66, 0.078, 0.036, 3.6, FLAT], [1.104, 0.655, 0.03, 0.012, 2.2, FLAT], [1.106, 0.655, 0.002, 0.002, 2.2, FLAT]], { sides: 18, steps: 3, x: s * 0.925 }));
       for (const z of shape.handles) {
         const x = hitAlong(shell, 'x', z, 0.822, 1);
         add(pipe([[s * (x - 0.004), 0.826, z - 0.085], [s * (x + 0.024), 0.828, z - 0.06], [s * (x + 0.026), 0.828, z + 0.05], [s * (x - 0.004), 0.826, z + 0.08]], 0.0105, 8, 12));
@@ -309,16 +312,48 @@ export function carMeshes(count, hatch, { far = false } = {}) {
 // The same car in separate pieces, for driving. The wheels turn on their own
 // axles and the cabin fills the shell for a driver looking out.
 export function carPieces(kind) {
-  const { shape, cutUp, paint } = build(kind, NEAR), { paint: coat, trim, glass } = materials(), one = (g, material = trim) => new THREE.InstancedMesh(g, material, 1);
+  const { shape, cutUp } = build(kind, NEAR), { paint: coat, trim, glass } = materials(), one = (g, material = trim) => new THREE.InstancedMesh(g, material, 1);
+  const paintBody = painted(shape, NEAR, cutUp, { mirrors: false });
   const wheels = [-1, 1].flatMap((side) => {
     const parts = new Parts();
     carWheel(parts, side * TRACK, 0, NEAR);
     const g = parts.build().translate(-side * TRACK, -WHEEL, 0);
     return [AXLE, -AXLE].map((z) => ({ mesh: one(g), at: [side * TRACK, WHEEL, z], steers: z > 0 }));
   });
+  const cabinData = cockpit(shape, cutUp, one);
+  const mapUv = (g, u0, u1, v0, v1) => {
+    const { uv } = g.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+    return g;
+  };
+  // Articulated left (+X) and right (-X) door mirrors hinged at the mounting foot so scrapes bend and break them.
+  const wingMirrors = {};
+  for (const [key, s, u0, u1] of [['L', 1, 0.98, 0.48], ['R', -1, 0.52, 0.02]]) {
+    const hx = s * 0.84, hy = 0.995, hz = 0.68;
+    const pivot = new THREE.Group();
+    pivot.position.set(hx, hy, hz);
+    const capParts = new Parts();
+    capParts.add(loft([[0.985, 0.665, 0.004, 0.004, 2.4, FLAT], [0.99, 0.665, 0.05, 0.03, 3.4, FLAT], [1.01, 0.668, 0.088, 0.045, 4.4, FLAT], [1.05, 0.668, 0.094, 0.047, 4.6, FLAT], [1.09, 0.66, 0.078, 0.036, 3.6, FLAT], [1.104, 0.655, 0.03, 0.012, 2.2, FLAT], [1.106, 0.655, 0.002, 0.002, 2.2, FLAT]], { sides: 18, steps: 3, x: s * 0.925 }), '#ffffff');
+    const capGeo = capParts.build().translate(-hx, -hy, -hz);
+    capGeo.deleteAttribute('color');
+    capGeo.deleteAttribute('finish');
+    const cap = one(capGeo, coat);
+    const stalkParts = new Parts();
+    stalkParts.add(pipe([[s * 0.84, 0.995, 0.68], [s * 0.89, 1.02, 0.665]], 0.019, 8), TRIM, PLASTIC);
+    stalkParts.add(new THREE.CircleGeometry(1, 28).scale(0.068, 0.042, 1).rotateY(Math.PI).rotateY(s * 0.06).translate(s * 0.922, 1.047, 0.613), '#b9c6cd', { rough: [0.03, 1] });
+    const stalk = one(stalkParts.build().translate(-hx, -hy, -hz));
+    const live = new THREE.Mesh(
+      mapUv(new THREE.CircleGeometry(1, 24).scale(0.066, 0.04, 1).rotateY(Math.PI).rotateY(s * 0.06).translate(s * 0.922 - hx, 1.047 - hy, 0.611 - hz), u0, u1, 0.18, 0.82),
+      cabinData.mirrorMat,
+    );
+    live.visible = false;
+    pivot.add(cap, stalk, live);
+    wingMirrors[key] = { pivot, cap, live, home: [hx, hy, hz], sign: s };
+  }
   return {
     wheels,
-    hull: [one(paint, coat), one(fittings(shape, NEAR, cutUp, { wheels: false, seats: false })), one(panes(cutUp), glass)],
-    ...cockpit(shape, cutUp, one),
+    hull: [one(paintBody, coat), one(fittings(shape, NEAR, cutUp, { wheels: false, seats: false, mirrors: false })), one(panes(cutUp), glass)],
+    wingMirrors,
+    ...cabinData,
   };
 }

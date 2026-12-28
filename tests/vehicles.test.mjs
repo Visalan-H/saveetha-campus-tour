@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Color, Scene } from 'three';
-import { newRide, stepRide } from '../src/bicycle.js';
+import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, triggerMirrorHit, carCrashPitch, carCrashShake } from '../src/bicycle.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
-import { BOUND, bikeSlots, LOT, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
+import { BOUND, bikeSlots, LOT, lotPoint, PARKING, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
+import { carSurfaceAt, createDriftEffects } from '../src/car-drift.js';
 import { createGarage, parkVehicle, vehicleBox, VEHICLES } from '../src/vehicles.js';
+import { carPieces } from '../src/cars.js';
 
 const EXIT_DISTANCE = 15;
 const MAX_REVERSALS = 2;
@@ -179,4 +182,259 @@ test('parked vehicle collision boxes start without overlaps', () => {
       assert.ok(!boxesOverlap(a.box, b.box), `${a.spot.label} overlaps ${b.spot.label}`);
     }
   }
+});
+
+test('the cockpit card has every element the dash code looks up, and cars report their pedal input', () => {
+  const page = readFileSync('src/index.html', 'utf8'), code = readFileSync('src/dash-card.js', 'utf8');
+  const ids = [...code.matchAll(/\$\('([\w-]+)'\)/g)].map(([, id]) => id);
+  assert.ok(ids.length >= 6, 'expected the dash code to look up its parts');
+  for (const id of new Set(ids)) assert.ok(page.includes(`id="${id}"`), `missing #${id} in src/index.html`);
+  const car = newRide(0, VEHICLES.saloon);
+  stepRide(car, { throttle: 1, steer: 0, sprint: true }, 1 / 60);
+  assert.equal(car.throttle, 1);
+  assert.equal(car.boosting, true);
+});
+
+test('hard braking a car lights brake lamps, triggers a stopping jerk on halt, and reports speed/gear telemetry', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  car.speed = 10;
+  const cruise = carTelemetry(car);
+  assert.equal(cruise.kmh, 36);
+  assert.equal(cruise.gear, '3');
+  assert.ok(cruise.rpm > 0.2 && cruise.rpm <= 1);
+
+  // Brake hard from 10 m/s to a full stop.
+  let sawBraking = false;
+  let maxJerkPitch = 0;
+  for (let i = 0; i < 120; i++) {
+    stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+    if (car.braking) sawBraking = true;
+    maxJerkPitch = Math.max(maxJerkPitch, Math.abs(carBrakeJerkPitch(car)));
+    if (car.speed <= 0 && car.brakeJerk > 0) {
+      // Step a few frames into the jerk rebound.
+      for (let j = 0; j < 10; j++) {
+        stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+        maxJerkPitch = Math.max(maxJerkPitch, Math.abs(carBrakeJerkPitch(car)));
+      }
+      break;
+    }
+  }
+  assert.equal(sawBraking, true, 'car.braking should activate while braking');
+  assert.ok(maxJerkPitch > 0.02, `hard braking to a halt should trigger a noticeable stopping jerk, got ${maxJerkPitch.toFixed(4)}`);
+
+  // Reversing activates car.reversing and reports gear R.
+  car.speed = 0;
+  for (let i = 0; i < 20; i++) stepRide(car, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(car.reversing, true, 'car.reversing should activate in reverse');
+  assert.equal(carTelemetry(car).gear, 'R');
+});
+
+test('car impacts scale by obstacle size and speed, accumulate damage/hood lift/smoke, and stall at breakdown', () => {
+  const spec = VEHICLES.saloon;
+  // moveLongAndDetect classifies circle obstacles (trees) as small and box/obb obstacles (buildings) as large.
+  const treeWorld = { circles: [{ x: 0, z: -2.2, r: 0.4, maxY: 5 }], boxes: [], obbs: [], arcs: [], polygons: [], foliage: [] };
+  const wallWorld = { circles: [], boxes: [{ minX: -4, maxX: 4, minZ: -3.2, maxZ: -2.0, maxY: 6 }], obbs: [], arcs: [], polygons: [], foliage: [] };
+  const treeHit = moveLongAndDetect({ x: 0, z: 0 }, 0, -1.5, { ux: 0, uz: -1, reach: spec.reach, radius: spec.radius }, treeWorld);
+  const wallHit = moveLongAndDetect({ x: 0, z: 0 }, 0, -1.5, { ux: 0, uz: -1, reach: spec.reach, radius: spec.radius }, wallWorld);
+  assert.equal(treeHit.hit, true);
+  assert.equal(treeHit.hitKind, 'small');
+  assert.equal(wallHit.hit, true);
+  assert.equal(wallHit.hitKind, 'large');
+
+  // Same speed into a building causes more damage and stronger bounce than a small tree bump.
+  const treeCar = newRide(0, spec);
+  treeCar.speed = 6;
+  assert.equal(triggerCarCrash(treeCar, 6, 'small', 1), true);
+  const wallCar = newRide(0, spec);
+  wallCar.speed = 6;
+  assert.equal(triggerCarCrash(wallCar, 6, 'large', 1), true);
+  assert.ok(wallCar.damage > treeCar.damage, `building impact (${wallCar.damage}) should exceed tree impact (${treeCar.damage})`);
+  assert.ok(treeCar.speed < 0 && wallCar.speed < treeCar.speed, 'impact should bounce car back proportionally');
+  assert.ok(treeCar.smokeLevel > 0.25 && wallCar.smokeLevel > treeCar.smokeLevel);
+
+  // Step frames to verify hood lifts, shake/pitch activate, and repeated crashes accumulate to full stall.
+  stepRide(treeCar, { throttle: 0, steer: 0, sprint: false }, 0.08);
+  assert.ok(Math.abs(carCrashPitch(treeCar)) > 0 || Math.abs(carCrashShake(treeCar)) > 0);
+  assert.ok(treeCar.hoodAngle > 0.02, `hood should lift slightly on bump, got ${treeCar.hoodAngle}`);
+
+  // Repeated heavy hits push cumulative damage to 1, pop the hood wide open, and stall the engine.
+  for (let hit = 0; hit < 4; hit++) {
+    wallCar.crashCooldown = 0;
+    wallCar.speed = 14;
+    triggerCarCrash(wallCar, 14, 'large', 1);
+  }
+  assert.equal(wallCar.damage, 1);
+  assert.equal(wallCar.stalled, true);
+
+  // Rear-only bumps damage the rear and pop the boot lid without lifting the front hood.
+  const rearCar = newRide(0, spec);
+  rearCar.speed = -4;
+  assert.equal(triggerCarCrash(rearCar, 4, 'large', -1), true);
+  for (let i = 0; i < 30; i++) stepRide(rearCar, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(rearCar.frontDamage, 0, 'rear hit should not add front damage');
+  assert.ok(rearCar.rearDamage > 0.1, 'rear hit should record rear damage');
+  assert.equal(rearCar.hoodAngle, 0, 'rear-only bump should not open the front hood');
+  assert.ok(rearCar.bootAngle > 0.05, `rear bump should pop the rear boot lid, got ${rearCar.bootAngle}`);
+  for (let i = 0; i < 40; i++) stepRide(wallCar, { throttle: 1, steer: 0, sprint: true }, 1 / 60);
+  assert.equal(wallCar.speed, 0, 'stalled car should no longer drive under throttle');
+  assert.ok(wallCar.stallFlare > 0.7, `trying to drive a stalled car should flare fiery smoke/soot, got ${wallCar.stallFlare}`);
+  for (let i = 0; i < 90; i++) stepRide(wallCar, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(wallCar.stallFlare, 0, 'stall flare should settle once throttle is released');
+  assert.ok(wallCar.hoodAngle > 0.65, `stalled car hood should be fully popped open, got ${wallCar.hoodAngle}`);
+  assert.equal(wallCar.smokeLevel, 1);
+
+  // Denting a driven saloon must not mutate the shared geometry used by parked saloons.
+  const parkedSnapshot = new Float32Array(carPieces('saloon').hull[0].geometry.attributes.position.array);
+  const garage = createGarage(new Scene());
+  const set = { places: [{ color: new Color(0xcccccc) }], take() {}, put() {} };
+  const spot = { ...cars[0], y: 0 };
+  const box = vehicleBox('saloon', spot);
+  parkVehicle('saloon', set, 0, { ...spot, box });
+  const vehicle = garage.near(spot);
+  const mount = garage.take(vehicle);
+  mount.update(spot.x, 0, spot.z, wallCar, 1 / 60);
+  const afterParked = carPieces('saloon').hull[0].geometry.attributes.position.array;
+  assert.deepEqual(Array.from(afterParked), Array.from(parkedSnapshot), 'parked car geometry should stay untouched');
+
+  // Near a tree beside a wall corner, moveLongAndDetect keeps using multi-pass resolveHit so the car does not sink in.
+  const cornerWorld = {
+    circles: [{ x: 0.9, z: -2.2, r: 0.45, maxY: 5 }],
+    boxes: [{ minX: -4, maxX: 0.3, minZ: -3.5, maxZ: -2.0, maxY: 6 }],
+    obbs: [], arcs: [], polygons: [], foliage: [],
+  };
+  const pos = { x: 0.2, z: -0.5 };
+  moveLongAndDetect(pos, 0, -2.0, { ux: 0, uz: -1, reach: spec.reach, radius: spec.radius }, cornerWorld);
+  const noseZ = pos.z - spec.reach;
+  assert.ok(noseZ >= -2.0 + spec.radius - 0.05, `car nose sank into wall corner (noseZ=${noseZ.toFixed(2)})`);
+});
+
+test('releasing throttle brings cars to a smooth stop while bicycles keep coasting with momentum', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  const bike = newRide(0, BICYCLE);
+  car.speed = VEHICLES.saloon.cruise;
+  bike.speed = BICYCLE.cruise;
+
+  // Release throttle for 2 seconds.
+  for (let i = 0; i < 120; i++) {
+    stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+    stepRide(bike, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  }
+  assert.equal(car.speed, 0, `car should come to a stop within 2 s of releasing throttle, got ${car.speed.toFixed(2)}`);
+  assert.ok(bike.speed > 5, `bicycle should keep coasting with momentum, got ${bike.speed.toFixed(2)}`);
+
+  // Adding steering (W + A) while cruising does not brake the car sharply.
+  const turning = newRide(0, VEHICLES.saloon);
+  turning.speed = VEHICLES.saloon.cruise;
+  const diag = Math.SQRT1_2;
+  for (let i = 0; i < 15; i++) stepRide(turning, { throttle: diag, steer: -diag, sprint: false }, 1 / 60);
+  assert.ok(turning.speed > 10.2, `W + A should ease gently rather than brake hard, got ${turning.speed.toFixed(2)}`);
+
+  // Pressing W while reversing stops faster than letting go of S.
+  const revBrake = newRide(0, VEHICLES.saloon);
+  const revCoast = newRide(0, VEHICLES.saloon);
+  revBrake.speed = revCoast.speed = -VEHICLES.saloon.back;
+  for (let i = 0; i < 15; i++) {
+    stepRide(revBrake, { throttle: 1, steer: 0, sprint: false }, 1 / 60);
+    stepRide(revCoast, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  }
+  assert.ok(Math.abs(revBrake.speed) < Math.abs(revCoast.speed), 'pressing W in reverse should brake faster than coasting');
+});
+
+test('handbrake drifting builds slip angle, varies by surface grip, recovers smoothly, and stamps drift effects', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  car.speed = 11;
+  for (let i = 0; i < 30; i++) {
+    stepRide(car, { throttle: 1, steer: 1, sprint: false, handbrake: true, surface: 'asphalt' }, 1 / 60);
+  }
+  assert.ok(Math.abs(car.driftAngle) > 0.25, `handbrake + steer should build drift slip angle, got ${car.driftAngle.toFixed(3)}`);
+  assert.ok(car.driftIntensity > 0.5, `drifting should report high driftIntensity, got ${car.driftIntensity.toFixed(3)}`);
+
+  // Release handbrake and straighten out: slip recovers smoothly to zero.
+  for (let i = 0; i < 90; i++) {
+    stepRide(car, { throttle: 1, steer: 0, sprint: false, handbrake: false, surface: 'asphalt' }, 1 / 60);
+  }
+  assert.ok(Math.abs(car.driftAngle) < 0.02, `driftAngle should recover after releasing handbrake, got ${car.driftAngle.toFixed(3)}`);
+
+  // Loose sand slides more readily than asphalt during a high-speed corner without handbrake.
+  const onSand = newRide(0, VEHICLES.saloon);
+  const onRoadCar = newRide(0, VEHICLES.saloon);
+  onSand.speed = onRoadCar.speed = 7.5;
+  for (let i = 0; i < 30; i++) {
+    stepRide(onSand, { throttle: 1, steer: 1, sprint: false, handbrake: false, surface: 'sand' }, 1 / 60);
+    stepRide(onRoadCar, { throttle: 1, steer: 1, sprint: false, handbrake: false, surface: 'asphalt' }, 1 / 60);
+  }
+  assert.ok(Math.abs(onSand.driftAngle) > Math.abs(onRoadCar.driftAngle) + 0.1, 'sand should break into a drift earlier than asphalt');
+
+  // Surface classification distinguishes sand (bus lot & dry perimeter), asphalt (parking), and grass (watered lawn).
+  const sandSpot = lotPoint(100, 0);
+  assert.equal(carSurfaceAt(sandSpot.x, sandSpot.z), 'sand');
+  assert.equal(carSurfaceAt((PARKING.x0 + PARKING.x1) / 2, (PARKING.z0 + PARKING.z1) / 2), 'asphalt');
+  assert.equal(carSurfaceAt(370, -240), 'grass');
+
+  // Crashing mid-drift cancels active slip; reversing never triggers a forward drift.
+  const crashCar = newRide(0, VEHICLES.saloon);
+  crashCar.speed = 11;
+  crashCar.driftAngle = 0.45;
+  crashCar.driftIntensity = 0.9;
+  triggerCarCrash(crashCar, 11, 'large');
+  assert.equal(crashCar.driftAngle, 0);
+  assert.equal(crashCar.driftIntensity, 0);
+
+  const revCar = newRide(0, VEHICLES.saloon);
+  revCar.speed = -3.2;
+  for (let i = 0; i < 20; i++) stepRide(revCar, { throttle: -1, steer: 1, sprint: false, handbrake: true, surface: 'sand' }, 1 / 60);
+  assert.equal(revCar.driftIntensity, 0, 'reversing should not trigger forward drift effects');
+
+  // Drift effects stamp tire marks across all surfaces and only emit grass blades on grass (never on sand).
+  const scene = new Scene();
+  const effects = createDriftEffects(scene, { groundAt: () => 0 });
+  const driftCar = newRide(0, VEHICLES.saloon);
+  driftCar.speed = 10;
+  driftCar.driftAngle = 0.42;
+  driftCar.driftIntensity = 0.85;
+  for (let i = 0; i < 6; i++) effects.update(1 / 60, driftCar, { x: sandSpot.x + i * 0.3, y: 0, z: sandSpot.z });
+  const bladeMesh = scene.getObjectByName('car-drift-blades');
+  // Every blade matrix stays zero-scaled on sand.
+  let nonZeroOnSand = 0;
+  for (let i = 0; i < bladeMesh.count; i++) if (bladeMesh.instanceMatrix.array[i * 16] !== 0) nonZeroOnSand++;
+  assert.equal(nonZeroOnSand, 0, 'sand drifts must never spawn grass blades');
+
+  effects.update(1 / 60, driftCar, { x: (PARKING.x0 + PARKING.x1) / 2, y: 0, z: (PARKING.z0 + PARKING.z1) / 2 });
+  for (let i = 0; i < 6; i++) effects.update(1 / 60, driftCar, { x: 370 + i * 0.3, y: 0, z: -240 });
+  let nonZeroOnGrass = 0;
+  for (let i = 0; i < bladeMesh.count; i++) if (bladeMesh.instanceMatrix.array[i * 16] !== 0) nonZeroOnGrass++;
+  assert.ok(nonZeroOnGrass > 0, 'grass drifts should spawn grass blade tufts');
+  const markMesh = scene.getObjectByName('car-drift-marks');
+  const puffMesh = scene.getObjectByName('car-drift-particles');
+  assert.ok(markMesh && markMesh.count >= 12, `expected drift tire marks stamped, got ${markMesh?.count}`);
+  assert.equal(markMesh.material.type, 'MeshLambertMaterial', 'marks should use MeshLambertMaterial for scene lighting');
+  assert.equal(bladeMesh.material.type, 'MeshLambertMaterial', 'grass blades should use MeshLambertMaterial for scene lighting');
+  assert.equal(puffMesh.material.type, 'MeshBasicMaterial', 'dust puffs should keep flat MeshBasicMaterial');
+  effects.update(1 / 60, null, null, 'night');
+  assert.ok(puffMesh.material.color.r < 0.3 && puffMesh.material.color.g < 0.3, 'dust puffs should darken at night');
+});
+
+test('side scrapes bend left and right car mirrors independently and break them off cumulatively', () => {
+  const car = newRide(0, VEHICLES.saloon);
+  assert.equal(triggerMirrorHit(car, 'R', 0.5), false, 'very slow contact should not bend the mirror');
+  assert.equal(triggerMirrorHit(car, 'R', 5), true, 'moderate right scrape should bend the right mirror');
+  assert.ok(car.mirrorR > 0.25 && car.mirrorR < 1, `expected partial right mirror bend, got ${car.mirrorR}`);
+  assert.equal(car.mirrorL, 0, 'right mirror scrape must leave the left mirror untouched');
+  assert.equal(triggerMirrorHit(car, 'R', 5), false, 'cooldown should prevent instant multi-hit on the same frame');
+
+  // Step past cooldown and hit again until the right mirror breaks off (>= 1).
+  let hits = 0;
+  while (car.mirrorR < 1 && hits < 5) {
+    for (let i = 0; i < 40; i++) stepRide(car, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+    triggerMirrorHit(car, 'R', 7);
+    hits++;
+  }
+  assert.equal(car.mirrorR, 1, 'cumulative scrapes should break the right mirror off completely');
+  assert.equal(triggerMirrorHit(car, 'R', 8), false, 'already-broken mirror should ignore further hits');
+
+  // Driven car pieces expose articulated wing mirror pivots with painted caps and live 1st-person glass.
+  const pieces = carPieces('saloon');
+  assert.ok(pieces.wingMirrors?.L?.pivot && pieces.wingMirrors?.R?.pivot, 'expected articulated left and right wing mirrors');
+  assert.ok(pieces.wingMirrors.L.cap && pieces.wingMirrors.R.cap, 'expected painted mirror caps');
+  assert.ok(pieces.wingMirrors.L.live && pieces.wingMirrors.R.live, 'expected live 1st-person mirror glass');
 });

@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Saveetha &middot; Campus tour</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Saveetha">
 <meta name="description" content="Walk down Palm Avenue, step inside Saveetha Engineering College and explore the campus in 3D.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://campus.visalan.me/">
@@ -15,6 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="3D view of the SEC letters and fountain in front of the curved Engineering College">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://visalan-h.github.io" crossorigin>
 <style>
   :root {
     --ink: #123a2b;
@@ -61,48 +66,96 @@
   #hint.show { opacity: 1; }
 
   #stick {
-    position: fixed; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%;
-    border: 2px solid rgba(251, 250, 246, 0.75); background: rgba(18, 58, 43, 0.22);
+    position: fixed; left: 0; top: 0; width: 104px; height: 104px; border-radius: 50%;
+    border: 1px solid #ffffff40; background: #1c212340;
     pointer-events: none; opacity: 0; transition: opacity 150ms ease;
   }
   #stick.on { opacity: 1; }
   #knob {
-    position: absolute; left: 36px; top: 36px; width: 48px; height: 48px; border-radius: 50%;
-    background: rgba(251, 250, 246, 0.92); box-shadow: 0 3px 10px rgba(8, 28, 20, 0.35);
+    position: absolute; left: 28px; top: 28px; width: 46px; height: 46px; border-radius: 50%;
+    background: #eceeee8c;
   }
 
   #loader {
-    position: fixed; inset: 0; display: grid; align-content: end; color: white;
-    padding: 0 max(6vw, env(safe-area-inset-right)) max(7vh, env(safe-area-inset-bottom)) max(6vw, env(safe-area-inset-left));
-    background: linear-gradient(0deg, rgba(4,13,15,.94), rgba(4,13,15,.53) 17%, transparent 42%),
-      var(--campus-cover, none) center / cover, linear-gradient(#345668, #123a2b);
-    transition: opacity 700ms ease, visibility 0s linear 700ms;
+    --u: min(calc(86vw / 576), calc(48vh / 160), 1.75px);
+    position: fixed; inset: 0; display: grid; align-content: center; justify-items: center;
+    padding: 16px; text-align: center; color: #f3efe6; background: #101a24;
+    transition: opacity 500ms ease 350ms, visibility 0s linear 850ms;
   }
-  #loader footer {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    border-top: 1px solid #ffffff70; padding-top: max(14px, 2.2vmin);
-  }
-  #loader strong { font-size: clamp(19px, 3.65vw, 42px); line-height: 1.1; letter-spacing: -.045em; font-weight: 600; }
-  #loader p { margin: 0; font-size: clamp(12px, 1.95vw, 22px); max-width: 42ch; line-height: 1.5; }
-  #loader .trail { height: 2px; margin-bottom: -1px; background: white; transform: translateX(-60%); position: relative; }
-  #loader .track { overflow: hidden; padding-top: clamp(48px, 7vw, 88px); }
-  #loader svg { position: absolute; bottom: 0; right: 0; width: clamp(22px, 4vw, 48px); transform: translateX(50%); }
+  #loader .word { display: flex; gap: calc(27 * var(--u)); }
+  #loader .word div { position: relative; width: calc(333 * var(--u)); height: calc(97 * var(--u)); }
+  #loader .word .sec { width: calc(216 * var(--u)); color: #ff4a3d; }
+  #loader svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; fill: currentColor; opacity: .14; filter: drop-shadow(0 0 12px #ffffff4d); }
+  #loader .ta { z-index: 1; }
+  #loader .ra { color: #ff4a3d; }
+  #loader .ra, #loader .sec svg { filter: drop-shadow(0 0 12px #ff4a3d80); }
+  /* The stone under the letters. Its top edge is the loading bar. */
+  #loader .stone { position: relative; width: calc(576 * var(--u)); height: calc(54 * var(--u)); background: linear-gradient(#2b3741, #1c262f); }
+  #loader .bar { position: relative; height: 4px; background: #46535d; clip-path: inset(-24px 0); }
+  #loader .bar i { position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, #ff4a3d, #ffb27a 70%, #fff6e2); box-shadow: 0 0 14px 1px #ff7a5acc; }
+  #loader footer { margin-top: clamp(24px, 6vh, 56px); min-height: 104px; }
+  #loader strong { display: block; font-size: clamp(20px, 2.6vw, 34px); line-height: 1.1; letter-spacing: -.03em; font-weight: 600; }
+  #loader p { margin: 10px auto 0; max-width: 42ch; font-size: 15px; line-height: 1.5; color: #b9c3c9; }
+  #loader button { min-height: 48px; margin-top: 18px; padding: 14px 30px; font-size: 17px; color: #101a24; background: #f3efe6; box-shadow: none; }
   @media (max-aspect-ratio: 1/1) {
-    #loader { background-position: center, 36% center, center; }
+    #loader { --u: min(calc(84vw / 333), calc(30vh / 220), 2.2px); }
+    #loader .word { flex-direction: column; align-items: center; gap: calc(40 * var(--u)); }
+    #loader .word .sec { width: calc(302 * var(--u)); height: calc(122 * var(--u)); }
+    #loader .stone { width: calc(333 * var(--u)); }
   }
+  /* The photo version of the sign. One file holds nine frames: no light, one more letter in each of the next seven, then the bar alone. A small copy of the first frame shows until that file arrives. */
+  #loader .scene { display: none; position: absolute; overflow: hidden; background: var(--dark) 0 0 / 100% 100%; }
+  #loader.lit .scene { display: block; }
+  #loader.lit .word, #loader.lit .stone { display: none; }
+  #loader.wide .scene { --w: max(100vw, calc(100vh * 16 / 9)); width: var(--w); height: calc(var(--w) * 9 / 16); left: calc((100vw - var(--w)) * .35); top: calc((100% - var(--w) * 9 / 16) / 2); }
+  #loader.tall .scene { --w: max(100vw, 50vh); width: var(--w); height: calc(var(--w) * 2); left: calc((100vw - var(--w)) / 2); top: calc((100% - var(--w) * 2) / 2); }
+  #loader .scene i { position: absolute; inset: 0; background: var(--sign) 0 calc(var(--k) * 12.5%) / 100% 900%; clip-path: inset(1px 0); }
+  #loader .scene > i + i { opacity: 0; }
+  #loader .glow { position: absolute; inset: 0; overflow: hidden; mix-blend-mode: screen; transform: translateX(-100%); -webkit-mask-image: linear-gradient(90deg, #000 89%, transparent); mask-image: linear-gradient(90deg, #000 89%, transparent); }
+  #loader .glow i { transform: translateX(100%); }
+  #loader.lit footer { position: absolute; inset: 0; margin: 0; padding: max(8vh, env(safe-area-inset-top)) 16px 0; text-shadow: 0 1px 12px #000a; }
+  #loader.lit p { color: #f3efe6; }
+  #loader.lit button { position: absolute; left: 50%; bottom: max(8vh, env(safe-area-inset-bottom)); transform: translateX(-50%); white-space: nowrap; text-shadow: none; }
   @media (prefers-reduced-motion: no-preference) {
-    #loader .trail { animation: crossCampus 15s linear -5s infinite; }
-    #loader .leg, #loader .arm { animation: stride .92s ease-in-out infinite; transform-origin: 13px 23px; }
-    #loader .arm { transform-origin: 14px 12px; }
-    #loader .shin { animation: bendKnee .92s ease-in-out infinite; transform-origin: 13px 32px; }
-    #loader .back, #loader .back .shin { animation-delay: -.46s; }
-    #loader .torso { animation: walkBob .46s ease-in-out infinite; }
-    #loader.done * { animation-play-state: paused; }
+    #loader .scene > i + i { animation: pictureOn 450ms ease var(--at) both; }
+    #loader .glow { animation: glowEdge 60s linear both; }
+    #loader .glow i { animation: glowHold 60s linear both; }
+    #loader svg { animation: letterOn 450ms ease var(--at) both; }
+    #loader .bar i { animation: barFill 60s linear both; }
   }
-  @keyframes crossCampus { from { transform: translateX(-97%); } to { transform: translateX(-3%); } }
-  @keyframes stride { 0%, 100% { transform: rotate(-28deg); } 50% { transform: rotate(28deg); } }
-  @keyframes bendKnee { 0%, 45%, 100% { transform: rotate(0); } 75% { transform: rotate(42deg); } }
-  @keyframes walkBob { 50% { transform: translateY(-1.2px); } }
+  /* The start-up work reports no progress, so every letter is lit after ten seconds. The bar then creeps and finishes when the tour is ready. */
+  @keyframes barFill {
+    3.33% { transform: translateX(-75%); }
+    8% { transform: translateX(-50%); }
+    12.5% { transform: translateX(-25%); }
+    15.33% { transform: translateX(-12%); }
+    16% { transform: translateX(-8%); }
+    100% { transform: translateX(-4%); }
+  }
+  @keyframes glowEdge {
+    3.33% { transform: translateX(-67%); }
+    8% { transform: translateX(-47%); }
+    12.5% { transform: translateX(-27%); }
+    15.33% { transform: translateX(-17%); }
+    16% { transform: translateX(-13.5%); }
+    100% { transform: translateX(-10%); }
+  }
+  /* The opposite of glowEdge, so the picture stands still while its edge moves. */
+  @keyframes glowHold {
+    3.33% { transform: translateX(67%); }
+    8% { transform: translateX(47%); }
+    12.5% { transform: translateX(27%); }
+    15.33% { transform: translateX(17%); }
+    16% { transform: translateX(13.5%); }
+    100% { transform: translateX(10%); }
+  }
+  @keyframes pictureOn { from { opacity: 0; } 30% { opacity: .7; } 45% { opacity: .25; } to { opacity: 1; } }
+  @keyframes letterOn { from { opacity: .14; } 30% { opacity: .75; } 45% { opacity: .35; } to { opacity: 1; } }
+  #loader.ready .scene > i + i { animation: none; opacity: 1; transition: opacity 250ms ease; }
+  #loader.ready .glow, #loader.ready .glow i { animation: none; transform: none; transition: transform 300ms ease-out; }
+  #loader.ready svg { animation: none; opacity: 1; transition: opacity 250ms ease; }
+  #loader.ready .bar i { animation: none; transform: none; transition: transform 300ms ease-out; }
+  #loader.failed .word, #loader.failed .stone { display: none; }
   #loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
 
   .tour {
@@ -166,7 +219,6 @@
   .camera button[aria-pressed="false"]:hover { opacity: .82; }
   .camera button[aria-pressed="true"] { opacity: 1; background: #ffffff24; }
   .camera button:hover kbd, .action:hover kbd { background: white; color: #122422; text-shadow: none; }
-  .touch-help { display: none; }
   #explorer {
     position: fixed; inset: max(70px, calc(env(safe-area-inset-top) + 50px)) max(16px, 2vw) auto auto;
     margin: 0; width: min(298px, 100vw - 32px); max-height: calc(100% - 92px);
@@ -203,14 +255,6 @@
     #hint { bottom: 170px; }
     .tour { --edge: 14px; background: linear-gradient(#06131ba6, transparent 90px), linear-gradient(to top, #041517e6, transparent 215px); }
   }
-  @media (pointer: coarse) {
-    .keyboard, .action kbd, #explorer kbd, #switch-camera, #switch-avatar { display: none; }
-    #walk-actions { justify-content: flex-end; gap: 16px; pointer-events: none; }
-    #walk-actions .action { pointer-events: auto; flex-direction: column; min-width: 48px; gap: 3px; }
-    .touch-help { margin-right: auto; display: block; font-size: 12px; line-height: 1.5; }
-    .action span:last-child:not(.keys) { position: static; opacity: 1; background: none; padding: 0; }
-    .tour .camera button { min-width: 36px; }
-  }
   @media (max-width: 640px) {
     .long, #switch-camera, #switch-avatar { display: none; }
     .navigation { gap: 4px; }
@@ -219,12 +263,6 @@
     .tag p { display: none; }
     .action.keyboard { margin-right: 0; }
     .tour .action { padding: 0 2px; gap: 3px; }
-  }
-  /* Nine walking buttons can show at once, so they share a phone's width. */
-  @media (pointer: coarse) and (max-width: 640px) {
-    #walk-actions { gap: 0; }
-    #walk-actions .action { flex: 0 1 64px; min-width: 0; }
-    #walk-actions:has(:is(#order, #turn-seat, #greet, #wash):not([hidden])) .touch-help { display: none; }
   }
   @media (max-width: 380px) {
     .tour { --edge: 8px; }
@@ -236,7 +274,7 @@
     .keys { gap: 1px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    #loader, #hint, #stick, .tour .camera button { transition: none; }
+    #loader, #loader *, #hint, #stick, .tour .camera button { transition: none; }
     #tour { transition-duration: 0s; }
     #canteen-scene::before, #canteen-scene::after { animation: none; }
   }
@@ -291,7 +329,7 @@
   #student-bubble.show { opacity: 1; }
   #student-bubble p { margin: 2px 0 0; font: 13px/1.4 var(--font); }
   #student-bubble p[lang="ta"] { margin: 0; font: 600 17px/1.45 'Nirmala UI', 'Noto Sans Tamil', 'Tamil Sangam MN', var(--font); }
-  body.filming :is(.tour, #map-near, #hint, #ride-keys, #stick, #student-bubble) { visibility: hidden; }
+  body.filming :is(.tour, #map-near, #hint, #ride-keys, #dash-card, #stick, #student-bubble) { visibility: hidden; }
   .menu-find { display: flex; gap: 8px; }
   .menu-find input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #b9c6bf; border-radius: 8px; background: white; color: inherit; font: 16px var(--font); }
   .menu-find button { padding: 0 14px; border: 1px solid #b9c6bf; border-radius: 8px; background: transparent; color: inherit; font: 500 14px var(--font); cursor: pointer; }
@@ -310,7 +348,15 @@
     padding: 12px 14px; border: 1px solid #ffffff36; border-radius: 12px; background: #102022e0;
     color: white; font: 13px/1 var(--font); pointer-events: none;
   }
-  #ride-keys[hidden] { display: none; }
+  #ride-keys[hidden], #dash-card[hidden] { display: none; }
+  #dash-card {
+    position: fixed; z-index: 2; left: max(18px, 2.2vw); top: calc(max(16px, env(safe-area-inset-top)) + 58px);
+    width: min(252px, calc(100vw - 36px)); padding: 8px; border-radius: 9px; color: #e5e7eb;
+    background: #111315f0; border: 1px solid #2e3238; box-shadow: 0 10px 24px #00000073; backdrop-filter: blur(8px);
+    pointer-events: none;
+  }
+  #dash-card svg { display: block; width: 100%; height: auto; }
+  @media (max-height: 520px) { #dash-card { width: 212px; padding: 6px; } }
   #ride-keys h2 { margin: 0 0 10px; font: 600 13px/1 var(--font); }
   #ride-keys dl { display: grid; gap: 6px; margin: 0; }
   #ride-keys dl div { display: flex; align-items: center; gap: 10px; }
@@ -454,6 +500,105 @@
     .report-footer { flex-direction: column-reverse; gap: 3px; padding-top: 0; border: 0; }
     .report-submit { width: 100%; }
   }
+
+  :root:not(.touch) .for-touch, .touch .for-mouse { display: none !important; }
+  /* Touch screens, laid out like a driving game. The left thumb walks or steers, the right thumb has the rest. */
+  .touch {
+    --inset-x: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --inset-top: max(14px, env(safe-area-inset-top));
+    --inset-bottom: max(20px, env(safe-area-inset-bottom));
+    --near-map: 80px;
+  }
+  .touch :is(.keyboard, :is(.action, #explorer, #moves-menu) kbd) { display: none; }
+  .touch .tour { --edge: var(--inset-x); --top: var(--inset-top); --bottom: var(--inset-bottom); }
+  .touch :is(#walk-actions, #steer, .navigation, #stick, #map-near) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .touch :is(.navigation button, #walk-actions .action, #steer button) {
+    flex: none; flex-direction: column; justify-content: center; align-items: center; gap: 2px; width: 52px; height: 52px; min-height: 0; padding: 0;
+    border: 1px solid #ffffff40; border-radius: 50%; background: #1c212359; color: #eceeee; font: 600 11px/1 var(--font); text-shadow: 0 0 3px #000b;
+  }
+  .touch :is(.navigation, #walk-actions, #steer) svg { display: block; width: 24px; height: 24px; filter: drop-shadow(0 0 1.5px #0009); }
+  .touch .tour :is(.navigation, #walk-actions) span { position: static; padding: 0; background: none; font-size: 11px; opacity: 1; white-space: nowrap; }
+  .touch .dot { fill: #2b3133; }
+  .touch .down .dot { fill: #eceeee; }
+  .touch .tour .navigation button { width: 48px; height: 48px; }
+  .touch :is(#explore, #switch-camera, #steer button) { display: flex; }
+  .touch #explore { order: 1; }
+  .touch .navigation { gap: 8px; }
+  .touch #perspective { padding: 0; }
+  .touch #perspective::before, .touch :is(#cam-1st, #cam-3rd, #perspective > span) { display: none; }
+  /* Rows fill from the bottom right corner. The two empty items start new rows. */
+  .touch #walk-actions { left: auto; flex-flow: row-reverse wrap-reverse; justify-content: flex-start; align-items: flex-start; gap: 5px 16px; width: 300px; pointer-events: none; }
+  .touch #walk-actions::before, .touch #walk-actions::after { content: ''; order: 4; flex: 0 0 100%; height: 0; }
+  .touch #walk-actions::after { order: 8; }
+  .touch #walk-actions .action { order: 6; touch-action: none; pointer-events: auto; }
+  .touch :is(#walk-actions :is(#run, #go, #brake), #steer button) { width: 70px; height: 70px; }
+  .touch :is(#go, #brake, #left, #right) svg { width: 36px; height: 36px; }
+  .touch #walk-actions :is(#run, #go) { order: 1; }
+  .touch #walk-actions #run svg { width: 30px; height: 30px; }
+  .touch #walk-actions :is(#jump, #brake) { order: 2; }
+  .touch #walk-actions #jump { width: 56px; height: 56px; }
+  .touch #walk-actions #moves { order: 5; margin-right: 9px; }
+  .touch #walk-actions #ride { order: 9; width: 56px; height: 56px; margin-right: 7px; }
+  .touch body[data-riding] #walk-actions #ride { order: 5; width: 52px; height: 52px; margin-right: 9px; }
+  .touch body[data-riding] #walk-actions #ride[data-kind="car"] { order: 9; }
+  .touch #walk-actions #drift { order: 5; margin-right: 9px; }
+  .touch body[data-riding] #walk-actions #horn { margin-right: 18px; }
+  .touch :is(#ride:not([data-kind="car"]) .car, #ride:not([data-kind="bike"]) .bike, #ride:not([data-kind="cycle"]) .cycle) { display: none; }
+  /* White means pressed, or something near that can be used. */
+  .touch #walk-actions :is(.down, #run[aria-pressed="true"], #ride[data-near], #sit, #turn-seat, #greet, #order, #wash), .touch #steer .down { background: #eceeeed9; color: #2b3133; text-shadow: none; }
+  .touch #steer { position: absolute; left: calc(var(--inset-x) + 4px); bottom: var(--inset-bottom); gap: 16px; }
+  .touch #steer:not([hidden]) { display: flex; }
+  .touch #steer button { touch-action: none; }
+  #speed { position: absolute; left: 50%; top: var(--inset-top); transform: translateX(-50%); font: 600 14px/1 var(--font); white-space: nowrap; }
+  #speed b { font-size: 26px; font-variant-numeric: tabular-nums; }
+  .touch #moves-menu { grid-template-columns: 1fr 1fr; right: calc(var(--inset-x) + 70px); bottom: calc(var(--bottom) + 76px); pointer-events: auto; }
+  .touch #moves-menu button { min-width: 116px; }
+  .touch #stick { transform: translate(calc(var(--inset-x) + 8px), calc(var(--h) - var(--inset-bottom) - 104px)); }
+  .touch body[data-mode="walk"]:not([data-riding]) #stick { opacity: 1; }
+  .touch body[data-mode="walk"] #stick.on { transform: translate(var(--x), var(--y)); }
+  .touch #map-near { top: var(--inset-top); right: auto; left: var(--inset-x); width: var(--near-map); height: var(--near-map); opacity: .88; }
+  .touch body[data-mode="walk"] .tag { display: none; }
+  .touch body[data-mode="walk"] .tour { background: none; }
+  /* Only the top buttons fade during a walk. A thumb needs the others. */
+  .touch body[data-mode="walk"] .tour.moving:not(:has(:focus-visible)) { opacity: 1; }
+  .touch body[data-mode="walk"] .navigation { transition: opacity 120ms ease; }
+  .touch body[data-mode="walk"] .tour.moving:not(:has(:focus-visible)) .navigation { opacity: 0; }
+  .touch #hint { top: var(--inset-top); bottom: auto; max-width: max(220px, calc(var(--w) - 2 * var(--inset-x) - 250px)); }
+  .touch body[data-riding] #hint { top: calc(var(--inset-top) + 40px); }
+  .touch #aerial { position: static; padding: 0 12px; }
+  .touch #walk-toggles { padding: 0; }
+  .touch #walk-toggles::before, .touch #walk-toggles > span { display: none; }
+  .touch #walk-toggles button { flex: 1; width: auto; justify-content: center; }
+  .touch #walk-toggles button[aria-pressed="false"] { opacity: .7; }
+  .touch #walk-toggles button span { opacity: 1; }
+  .touch #explorer svg { flex: none; width: 19px; height: 19px; }
+  .touch #explorer { inset: calc(var(--inset-top) + 56px) var(--inset-x) auto auto; max-height: calc(var(--h) - var(--inset-top) - 72px); }
+  .touch #map-dialog { width: min(940px, var(--w) - 28px, (var(--h) - 104px) * 1.323 + 24px); padding: 10px 12px 12px; }
+  .touch #map-dialog p { display: none; }
+  .touch #map-dialog .report-heading { margin-bottom: 8px; }
+  .touch #map-dialog h2 { font-size: 22px; }
+  .touch #tour-panel { width: min(620px, var(--w) - 28px); }
+  #turn-phone {
+    position: fixed; z-index: 5; left: 50%; top: 50%; display: grid; justify-items: center; gap: 10px; padding: 18px 26px;
+    border-radius: 14px; background: var(--paper); color: var(--ink); font: 600 18px/1.2 var(--font); white-space: nowrap; pointer-events: none;
+    transform: translate(-50%, -50%) rotate(-90deg); visibility: hidden; opacity: 0; transition: opacity 300ms ease, visibility 0s linear 300ms;
+  }
+  #turn-phone svg { width: 34px; height: 34px; }
+  .sideways #turn-phone.show { visibility: visible; opacity: 1; transition-delay: 0s; }
+  /* An upright phone. The page is laid out for landscape and drawn a quarter turn clockwise,
+     so its left edge meets the top of the phone. */
+  .sideways {
+    --inset-x: max(20px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+    --inset-top: max(14px, env(safe-area-inset-right));
+    --inset-bottom: max(20px, env(safe-area-inset-left));
+  }
+  .sideways body { position: fixed; left: 0; top: 0; width: var(--w); height: var(--h); transform-origin: 0 0; transform: translateX(var(--h)) rotate(90deg); }
+  .sideways #loader { transition: none; }
+  /* Dialogs and the menu are outside the turned page, so each one turns by itself. */
+  .sideways :is(#map-dialog, #menu-dialog, #tour-info) { inset: auto; left: 50%; top: 50%; margin: 0; max-width: none; max-height: calc(var(--h) - 28px); transform: translate(-50%, -50%) rotate(90deg); }
+  .sideways #menu-dialog { width: min(720px, var(--w) - 28px); }
+  .sideways #tour-info { width: min(390px, var(--w) - 32px); }
+  .sideways #explorer { inset: auto; left: calc(var(--h) - var(--inset-top) - 56px); top: calc(var(--w) - var(--inset-x) - 298px); width: 298px; transform-origin: 0 0; transform: rotate(90deg); }
 </style>
 </head>
 <body data-mode="loading">
@@ -468,10 +613,11 @@
       <button id="next" aria-label="Next place"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></button>
     </header>
     <div class="navigation">
-      <button id="sound" type="button" aria-pressed="true" aria-label="Mute campus sounds"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path class="sound-on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="sound-off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+      <button id="sound" type="button" aria-pressed="true" aria-label="Mute campus sounds"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path class="sound-on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="sound-off" d="m16 9.5 5 5m0-5-5 5"/></svg><span class="for-touch">Sound</span></button>
       <button id="explore" popovertarget="explorer">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/></svg>
-        <span>Explore<span class="long"> grounds</span></span> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 9 7 7 7-7"/></svg>
+        <svg class="for-touch" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" ><path d="M4 6.5h16M4 12h16M4 17.5h16"/></g></svg><span class="for-touch">Menu</span>
+        <svg class="for-mouse" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/></svg>
+        <span class="for-mouse">Explore<span class="long"> grounds</span></span> <svg class="for-mouse" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 9 7 7 7-7"/></svg>
       </button>
       <div id="perspective" class="camera" hidden role="group" aria-label="Camera perspective">
         <button id="cam-1st" type="button" aria-pressed="true" aria-keyshortcuts="V" aria-label="First person" title="First person (V)">
@@ -481,22 +627,21 @@
         <button id="cam-3rd" type="button" aria-pressed="false" aria-keyshortcuts="V" aria-label="Third person" title="Third person (V)">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M4 12l3-4 5 1 3 4h5M12 9l-3 6 6 2 1 5M9 15l-3 5H2"/></svg>
         </button>
-        <button id="switch-camera" type="button" aria-label="Switch camera" title="Switch camera (V)"><kbd>V</kbd></button>
+        <button id="switch-camera" type="button" aria-label="Switch camera" title="Switch camera (V)"><kbd class="for-mouse">V</kbd><svg class="for-touch" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 6h10A1.5 1.5 0 0 1 15 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 2 16.5v-9A1.5 1.5 0 0 1 3.5 6zM16.5 10.5l4.3-2.7a.8.8 0 0 1 1.2.7v7a.8.8 0 0 1-1.2.7l-4.3-2.7z"/></svg><span class="for-touch">View</span></button>
       </div>
       <div id="walk-toggles" class="camera" hidden role="group" aria-label="Character">
         <button id="avatar-male" class="char-opt" type="button" aria-pressed="true" aria-keyshortcuts="P" aria-label="Male character" title="Male character (P)">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4.5c-3.1 0-5.4 2.1-5.4 5.1 0 1.2.3 2.1.7 2.8.4 2.4 2.3 4.3 4.7 4.3s4.3-1.9 4.7-4.3c.4-.7.7-1.6.7-2.8 0-3-2.3-5.1-5.4-5.1zm-4.5 14.2c1.2-1 2.8-1.5 4.5-1.5s3.3.5 4.5 1.5c.8.6 1.2 1.4 1.3 2.3H6.2c.1-.9.5-1.7 1.3-2.3z"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4.5c-3.1 0-5.4 2.1-5.4 5.1 0 1.2.3 2.1.7 2.8.4 2.4 2.3 4.3 4.7 4.3s4.3-1.9 4.7-4.3c.4-.7.7-1.6.7-2.8 0-3-2.3-5.1-5.4-5.1zm-4.5 14.2c1.2-1 2.8-1.5 4.5-1.5s3.3.5 4.5 1.5c.8.6 1.2 1.4 1.3 2.3H6.2c.1-.9.5-1.7 1.3-2.3z"/></svg><span class="for-touch">Male</span>
         </button>
         <span aria-hidden="true">/</span>
         <button id="avatar-female" class="char-opt" type="button" aria-pressed="false" aria-keyshortcuts="P" aria-label="Female character" title="Female character (P)">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16.2 5.4c1.7-.1 3 .9 3.6 2.5.4 1.2.4 2.8-.1 4.1-.5 1.3-1.4 2.1-2.3 2.4.2-1.2.1-2.6-.4-3.7-.3-.7-.8-1.2-1.4-1.5.1 2.7-1.8 5.2-4.6 5.2-2.7 0-4.8-2.2-4.8-5.1 0-3 2.2-5.1 5.1-5.1 1.7 0 3.2.7 4.1 1.9.3-.4.5-.7.8-.7zm-9.7 13.3c1.2-1 2.8-1.5 4.5-1.5s3.3.5 4.5 1.5c.8.6 1.2 1.4 1.3 2.3H5.2c.1-.9.5-1.7 1.3-2.3z"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16.2 5.4c1.7-.1 3 .9 3.6 2.5.4 1.2.4 2.8-.1 4.1-.5 1.3-1.4 2.1-2.3 2.4.2-1.2.1-2.6-.4-3.7-.3-.7-.8-1.2-1.4-1.5.1 2.7-1.8 5.2-4.6 5.2-2.7 0-4.8-2.2-4.8-5.1 0-3 2.2-5.1 5.1-5.1 1.7 0 3.2.7 4.1 1.9.3-.4.5-.7.8-.7zm-9.7 13.3c1.2-1 2.8-1.5 4.5-1.5s3.3.5 4.5 1.5c.8.6 1.2 1.4 1.3 2.3H5.2c.1-.9.5-1.7 1.3-2.3z"/></svg><span class="for-touch">Female</span>
         </button>
-        <button id="switch-avatar" type="button" aria-label="Switch character" title="Switch character (P)"><kbd>P</kbd></button>
+        <button id="switch-avatar" type="button" aria-label="Switch character" title="Switch character (P)" class="for-mouse"><kbd>P</kbd></button>
       </div>
     </div>
     <button id="aerial" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span>Aerial<span class="long"> view</span></span></button>
     <div id="walk-actions" role="group" aria-label="Walking controls" hidden>
-      <span class="touch-help">Left side &middot; Move<br>Right side &middot; Look</span>
       <span class="action keyboard" aria-label="Move with WASD or arrow keys" title="Move with WASD or arrow keys">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg>
         <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span>
@@ -505,12 +650,20 @@
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M4 12l3-4 5 1 3 4h5M12 9l-3 6 6 2 1 5M9 15l-3 5H2"/></svg>
         <kbd>Shift</kbd><span>Run</span>
       </span>
+      <button id="go" class="action for-touch" type="button" aria-label="Go" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 2h7a1.5 1.5 0 0 1 1.5 1.5v17a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 20.5v-17A1.5 1.5 0 0 1 8.5 2z"/><circle cx="10" cy="5.5" r="0.9" class="dot"/><circle cx="10" cy="8.75" r="0.9" class="dot"/><circle cx="10" cy="12" r="0.9" class="dot"/><circle cx="10" cy="15.25" r="0.9" class="dot"/><circle cx="10" cy="18.5" r="0.9" class="dot"/><circle cx="14" cy="5.5" r="0.9" class="dot"/><circle cx="14" cy="8.75" r="0.9" class="dot"/><circle cx="14" cy="12" r="0.9" class="dot"/><circle cx="14" cy="15.25" r="0.9" class="dot"/><circle cx="14" cy="18.5" r="0.9" class="dot"/></svg></button>
+      <button id="brake" class="action for-touch" type="button" aria-label="Brake, then reverse" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5h18a1.5 1.5 0 0 1 1.5 1.8l-1.8 10a1.5 1.5 0 0 1-1.5 1.2H4.8a1.5 1.5 0 0 1-1.5-1.2l-1.8-10A1.5 1.5 0 0 1 3 5.5z"/><circle cx="6" cy="9" r="0.95" class="dot"/><circle cx="6" cy="12" r="0.95" class="dot"/><circle cx="6" cy="15" r="0.95" class="dot"/><circle cx="10" cy="9" r="0.95" class="dot"/><circle cx="10" cy="12" r="0.95" class="dot"/><circle cx="10" cy="15" r="0.95" class="dot"/><circle cx="14" cy="9" r="0.95" class="dot"/><circle cx="14" cy="12" r="0.95" class="dot"/><circle cx="14" cy="15" r="0.95" class="dot"/><circle cx="18" cy="9" r="0.95" class="dot"/><circle cx="18" cy="12" r="0.95" class="dot"/><circle cx="18" cy="15" r="0.95" class="dot"/></svg></button>
+      <button id="drift" class="action for-touch" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M4.5 5a10.5 10.5 0 0 0 0 14M19.5 5a10.5 10.5 0 0 1 0 14M12 8.8v3.7M12 15.2v.1"/></svg><span>Drift</span></button>
+      <button id="horn" class="action for-touch" type="button" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9.5h4L14 5v14l-7-4.5H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 9a4.5 4.5 0 0 1 0 6M20 6.5a8.5 8.5 0 0 1 0 11"/></g></svg><span>Horn</span></button>
+      <button id="run" class="action for-touch" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="15" cy="3.8" r="2.3"/><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ><path d="M13 8.5 10 14l4 2.5L13 21.5M10 14l-2 4.5-4.5.3M13 8.5 8.5 8 6 11M13 8.5l3 3.5 3.5-.5"/></g></svg><span>Run</span></button>
       <button id="ride" class="action" aria-pressed="false" aria-keyshortcuts="KeyB" title="Bicycle (B)" hidden>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 16.5a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 0 1 7.4 0zm13 0a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 0 1 7.4 0zM5.5 16.5 9 9h6.5l3 7.5M9 9l3.2 7.5L15.5 9M7.5 9H10m4.5-3h2"/></svg>
+        <svg class="for-touch cycle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 16.5a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 0 1 7.4 0zm13 0a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 0 1 7.4 0zM5.5 16.5 9 9h6.5l3 7.5M9 9l3.2 7.5L15.5 9M7.5 9H10m4.5-3h2"/></svg>
+        <svg class="for-touch bike" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="16" r="3.3"/><circle cx="19" cy="16" r="3.3"/><path d="M15 6h2.2L19 16"/></g><path d="M5 11.5 9 9.5l3 .8L16.8 8l.9 3.3-3.2 5H9.5l-1.2-3z"/></svg><svg class="for-touch car" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.2 10.2 7 5.9A2 2 0 0 1 8.9 4.6h6.2A2 2 0 0 1 17 5.9l1.8 4.3 1.7.9a1.5 1.5 0 0 1 .8 1.3v5.1a1 1 0 0 1-1 1h-1.8a1 1 0 0 1-1-1V16h-11v1.5a1 1 0 0 1-1 1H3.7a1 1 0 0 1-1-1v-5.1a1.5 1.5 0 0 1 .8-1.3zM7.5 9.7h9l-1.3-3.2H8.8z" fill-rule="evenodd"/></svg>
+        <svg class="for-mouse" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 16.5a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 0 1 7.4 0zm13 0a3.7 3.7 0 1 1-7.4 0 3.7 3.7 0 0 1 7.4 0zM5.5 16.5 9 9h6.5l3 7.5M9 9l3.2 7.5L15.5 9M7.5 9H10m4.5-3h2"/></svg>
         <kbd>B</kbd><span>Ride</span>
       </button>
       <button id="moves" class="action" aria-expanded="false" aria-controls="moves-menu" title="Wave, dance or namaste (Z, X, N)" hidden>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7.5a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6zM12 8v7m0-6L6 5m6 4 6-4m-6 10-3.5 6m3.5-6 3.5 6"/></svg>
+        <svg class="for-touch" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="4" r="2.3"/><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" ><path d="M12 8.5v6l-3.5 7M12 14.5l3.5 7M12 9.5 6 13M12 9.5 18.5 5"/></g></svg>
+        <svg class="for-mouse" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7.5a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6zM12 8v7m0-6L6 5m6 4 6-4m-6 10-3.5 6m3.5-6 3.5 6"/></svg>
         <span class="keys"><kbd>Z</kbd><kbd>X</kbd><kbd>N</kbd></span><span>Moves</span>
       </button>
       <button id="turn-seat" class="action" aria-keyshortcuts="KeyT" title="Turn around (T)" hidden>
@@ -534,22 +687,30 @@
         <kbd>J</kbd><span>Wash</span>
       </button>
       <button id="jump" class="action" aria-keyshortcuts="Space" hidden>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-6 6 6-6 6 6M5 21h14"/></svg>
+        <svg class="for-touch" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="3.8" r="2.3"/><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" ><path d="M12 8v5l-4 1.5.5 3.5M12 13l4 1.5-.5 3.5M12 9 7 5.5M12 9l5-3.5M6 22h12"/></g></svg>
+        <svg class="for-mouse" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-6 6 6-6 6 6M5 21h14"/></svg>
         <kbd>Space</kbd><span>Jump</span>
       </button>
-      <button id="stride" class="action" aria-keyshortcuts="KeyF" title="Long stride over kerbs (F)" hidden>
+      <button id="stride" class="action for-mouse" aria-keyshortcuts="KeyF" title="Long stride over kerbs (F)" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h4l3-6 5-1 4 4"/><path d="M13 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/><path d="M3 21h18"/></svg>
         <kbd>F</kbd><span>Stride</span>
       </button>
-      <button id="roll" class="action" aria-keyshortcuts="Control C" hidden>
+      <button id="roll" class="action for-mouse" aria-keyshortcuts="Control C" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg>
         <kbd>Ctrl</kbd><span>Spin</span>
       </button>
     </div>
+    <div id="steer" class="for-touch" role="group" aria-label="Steering" hidden>
+      <button id="left" type="button" aria-label="Steer left"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 4.5v15a1 1 0 0 1-1.5.8L4.5 12.8a1 1 0 0 1 0-1.6L15.5 3.7a1 1 0 0 1 1.5.8z"/></svg></button>
+      <button id="right" type="button" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.8l11-7.5a1 1 0 0 0 0-1.6l-11-7.5A1 1 0 0 0 7 4.5z"/></svg></button>
+    </div>
+    <p id="speed" class="for-touch" hidden><b>0</b> km/h</p>
     <div id="moves-menu" role="group" aria-label="Avatar moves" hidden>
       <button type="button" data-move="wave" aria-keyshortcuts="KeyZ">Wave<kbd>Z</kbd></button>
       <button type="button" data-move="dance" aria-keyshortcuts="KeyX">Dance<kbd>X</kbd></button>
       <button type="button" data-move="namaste" aria-keyshortcuts="KeyN">Namaste<kbd>N</kbd></button>
+      <button type="button" class="for-touch" data-act="roll">Spin</button>
+      <button type="button" class="for-touch" data-act="stride">Long stride</button>
     </div>
     <div class="tools-row">
       <div class="tools">
@@ -615,6 +776,63 @@
       <div><dt><kbd>B</kbd></dt><dd id="ride-off">Get off</dd></div>
     </dl>
   </section>
+  <aside id="dash-card" aria-label="Car cockpit" hidden>
+    <svg id="dash" viewBox="0 0 244 128" fill="none" aria-hidden="true">
+      <defs>
+        <clipPath id="dc-clip"><rect x="0" y="0" width="244" height="128" rx="6"/></clipPath>
+      </defs>
+      <g clip-path="url(#dc-clip)">
+        <rect x="2" y="2" width="240" height="124" rx="7" fill="#0c0d0f"/>
+        <!-- Left O: Analog RPM dial -->
+        <g id="dc-tacho" transform="translate(68,50) scale(1.04)"></g>
+        <!-- Right O: Digital Speedometer ring -->
+        <g transform="translate(176,50)">
+          <circle r="41" fill="#0a0b0d" stroke="#454a52" stroke-width="1.6"/>
+          <circle r="35.5" fill="none" stroke="#1f2227" stroke-width="2.6"/>
+          <path id="dc-speed-arc" fill="none" stroke="#d1d5db" stroke-width="2.6" stroke-linecap="round"/>
+          <text id="dc-gear" x="0" y="-16" text-anchor="middle" fill="#9ca3af" font-size="10.5" font-family="ui-monospace, 'Cascadia Mono', monospace" font-weight="700">N</text>
+          <text id="dc-kmh" x="0" y="7" text-anchor="middle" fill="#f3f4f6" font-size="25" font-family="ui-monospace, 'Cascadia Mono', monospace" font-weight="700">0</text>
+          <text x="0" y="19" text-anchor="middle" fill="#7c848e" font-size="8" font-family="ui-monospace, monospace">km/h</text>
+        </g>
+        <!-- Center tell-tale icons: Turn arrows, Brake (!), Check Engine, Fuel -->
+        <text id="dc-ind-l" x="114" y="16" text-anchor="middle" fill="#32363b" font-size="10.5">◀</text>
+        <text id="dc-ind-r" x="130" y="16" text-anchor="middle" fill="#32363b" font-size="10.5">▶</text>
+        <g id="dc-led-brk" fill="none" stroke="#2a2d33">
+          <circle cx="122" cy="31" r="4.2" stroke-width="1.2"/>
+          <path d="M122 28.8v2.6m0 1.4v.6" stroke-width="1.2" stroke-linecap="round"/>
+        </g>
+        <g id="dc-led-eng" fill="none" stroke="#2a2d33" stroke-width="1.15" stroke-linejoin="round">
+          <path d="M117.5 44h2v-2h5v2h2l1 1.5v3h-1.5l-1 1h-6l-1-1.5h-1.5z"/>
+          <path d="M120 42h4"/>
+        </g>
+        <g id="dc-led-fuel" fill="none" stroke="#5a4a2a" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="118.5" y="54.5" width="5.2" height="7" rx="1"/>
+          <path d="M123.7 56.5l2 1.2v3a1 1 0 0 1-2 0"/>
+        </g>
+        <!-- Indicator stalk tucked behind the steering wheel rim -->
+        <g transform="translate(86,118)">
+          <g id="dc-stalk" transform="rotate(-12)">
+            <path d="M0 -3 L-56 -5 Q-64 -5 -64 0 Q-64 5 -56 5 L0 3 Z" fill="#23262c" stroke="#4a505a" stroke-width="1"/>
+            <line x1="-48" y1="-4.5" x2="-48" y2="4.5" stroke="#4a505a" stroke-width="1"/>
+            <text x="-56" y="2.4" text-anchor="middle" fill="#9ca3af" font-size="6.5" font-family="sans-serif">⇄</text>
+          </g>
+        </g>
+        <!-- Steering wheel overlapping the lower edge of both meters -->
+        <g id="dc-wheel" transform="translate(122,136)">
+          <circle r="74" stroke="#000000aa" stroke-width="15" fill="none"/>
+          <circle r="74" stroke="#1a1c20" stroke-width="11" fill="none"/>
+          <circle r="79.5" stroke="#3b4048" stroke-width="1" fill="none"/>
+          <circle r="68.5" stroke="#2c3037" stroke-width=".9" fill="none"/>
+          <path d="M-70 -10 L-28 -16 L-28 -2 L-69 4 Z" fill="#181a1e" stroke="#2f333a" stroke-width=".9"/>
+          <path d="M70 -10 L28 -16 L28 -2 L69 4 Z" fill="#181a1e" stroke="#2f333a" stroke-width=".9"/>
+          <rect x="-2" y="-79.5" width="4" height="11" rx="1" fill="#b91c1c"/>
+        </g>
+        <!-- Center steering wheel horn pad -->
+        <path id="dc-horn-bg" d="M88 128 Q89 98 122 98 Q155 98 156 128 Z" fill="#1b1e23" stroke="#424750" stroke-width="1.3"/>
+        <path d="M96 128 Q97 104 122 104 Q147 104 148 128" fill="none" stroke="#2d3138" stroke-width=".9"/>
+      </g>
+    </svg>
+  </aside>
   <div id="explorer" popover aria-label="Explore grounds">
     <nav class="views" aria-label="Choose a landmark">
       <button type="button" data-view="both" aria-pressed="false" title="Overview of both (1)">Campus<kbd>1</kbd></button>
@@ -666,6 +884,7 @@
       <button type="button" data-graphics="mid" aria-pressed="false" title="Balanced">Standard</button>
       <button type="button" data-graphics="high" aria-pressed="false" title="Most detail">Ultra</button>
     </div>
+    <button class="for-touch" id="full-screen" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
     <button class="report" id="tour-start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>Guided tour</button>
     <button class="report" id="report-open" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7m5-1 4 4-10 10-5 1 1-5zM15 5l4 4"/></svg>Help us improve this place</button>
     <button class="note" type="button" popovertarget="tour-info">
@@ -751,37 +970,53 @@
     <p>An independent, non-commercial student project created for educational purposes.</p>
     <p>This virtual reconstruction is approximate and is not officially affiliated with or endorsed by Saveetha Engineering College or SIMATS.</p>
   </section>
+  <p id="turn-phone" role="status"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2"/></svg><span></span></p>
   <div id="stick" aria-hidden="true"><div id="knob"></div></div>
-  <div id="loader" role="status">
-    <div class="track">
-      <div class="trail">
-        <svg aria-hidden="true" viewBox="0 0 28 44" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-          <g class="leg back" stroke="#c4cfce">
-            <path d="M13 23V32"/><path class="shin" d="M13 32V41H16"/>
-          </g>
-          <g class="leg">
-            <path d="M13 23V32"/><path class="shin" d="M13 32V41H16"/>
-          </g>
-          <g class="torso">
-            <path class="arm" stroke="#c4cfce" stroke-width="3" d="M14 12V19L18 24"/>
-            <circle cx="16" cy="5" r="4.1" fill="white" stroke="none"/>
-            <path d="M14.5 13L13 22" stroke-width="7"/><path d="M8 12L6.5 20" stroke-width="5"/>
-            <path class="arm back" stroke-width="3" d="M14 12V19L18 24"/>
-          </g>
-        </svg>
+  <div id="loader">
+    <div class="scene" aria-hidden="true">
+      <i style="--k: 0"></i><i style="--k: 1; --at: 0.4s"></i><i style="--k: 2; --at: 1.7s"></i><i style="--k: 3; --at: 3.4s"></i><i style="--k: 4; --at: 4.9s"></i><i style="--k: 5; --at: 6.6s"></i><i style="--k: 6; --at: 8s"></i><i style="--k: 7; --at: 9.6s"></i>
+      <div class="glow"><i style="--k: 8"></i></div>
+    </div>
+    <!-- The outlines match the sign in src/campus-features.js. Each letter lights as the bar passes under it. -->
+    <div class="word" aria-hidden="true">
+      <div class="ta">
+        <svg viewBox="0 -97 333 97" style="--at: 0.4s"><path transform="scale(1 -1)" d="M50,95.3 C36.7,98.6 25.2,91.3 20.1,82.2 C16.5,75.3 17.4,67.1 21,60.8 L.6,59.1 C.6,46.8 3.6,39.3 2.4,31.8 C0,21.3 -.6,7.2 9.6,2.3 C15.6,1.6 27.6,2.6 33.7,6.7 C39.7,11.4 41.5,17.8 41.5,35.6 L57.3,37.9 L56.7,48.5 L40.6,47.1 L40.3,52.6 L55.8,53.7 L54.9,63.7 L38.2,62.6 C32.5,64.7 29.5,69.2 29.5,72.9 C29.8,79.8 36.7,83.7 47.9,84.1 M12,50 L29.2,51.7 L29.2,45.7 C23.1,43.6 17.1,41.3 13.2,39.2 M31.9,33.9 C23.1,34 15,28.6 11.4,20.9 C10.2,13.7 14.1,11.8 18,11.8 C26.1,12.2 31.9,20.9 31.9,33.9"/></svg>
+        <svg class="ra" viewBox="0 -97 333 97" style="--at: 1.7s"><path transform="scale(1 -1)" d="M95.2,2.3 C77.7,6 60.4,20.5 59.7,40.9 C59.7,58.6 74.7,72.5 96.1,72.8 C111.4,72.5 120.7,66.9 125.6,59.8 C133,66.9 143.9,70 154.7,69.7 C174.4,68.4 184.4,53.4 183.8,34.6 C181.9,8 150.1,-22.6 113.9,-31.9 L109.3,-20.7 C131.5,-14.4 161,3.6 167.8,30 C172.5,47.2 163.2,55.6 151.6,55.4 C140.2,55.1 132.7,48.4 133.3,39.1 L134,13.7 L121,12 L117,38.3 C116.1,52.2 106.8,59.6 93,59.3 C79.9,58.8 73.8,48.7 74.1,38.7 C75.3,26.4 83.8,17.5 96.7,15.2"/></svg>
+        <svg viewBox="0 -97 333 97" style="--at: 3.4s"><path transform="scale(1 -1)" d="M189,58 L202.4,57.6 L202.4,12 L243,12 L243,52 L256.6,52 L256.6,0 L189,0"/><circle cx="221.9" cy="-75.5" r="13.2"/></svg>
+        <svg viewBox="0 -97 333 97" style="--at: 4.9s"><path transform="scale(1 -1)" d="M262,56 L276,55.6 L276,12 L318.4,12 L318.4,50 L331.8,50 L331.8,-24.5 L320.5,-24.5 L318.4,0 L262,0"/></svg>
+      </div>
+      <div class="sec">
+        <svg viewBox="359 -86 216 86.5" style="--at: 6.6s"><path transform="scale(1 -1)" d="M409.2,84.8 L409.2,59.7 L396.6,59.7 C394.7,67.6 387.8,71.6 381.9,70.9 C374.7,69.3 374.7,60.1 382.5,55.2 L400.6,44.5 C409.5,38.5 413.4,31.2 413.4,22.2 C412.8,7.4 401.6,-.7 389.7,-.5 C382.5,0 377.3,3.7 374.7,8 L374.7,0 L360.6,0 L360.6,29.4 L374.7,29.4 C376.6,19.1 382.5,14.1 388.1,14.7 C396.6,16.2 397.6,24.8 388.8,30.8 L372,41.4 C363.5,47.4 360.3,55.3 360.6,64.4 C361.3,77.5 371.1,84.7 381.5,84.7 C387.4,84.7 393,81.5 396.6,76.8 L396.6,84.8"/></svg>
+        <svg viewBox="359 -86 216 86.5" style="--at: 8s"><path transform="scale(1 -1)" d="M420.7,83.2 L489.5,83.2 L489.5,57 L475,57 L475,69.5 L451,69.5 L451,50.5 L470.5,50.5 L470.5,35.4 L451,35.4 L451,13.8 L475,13.8 L475,26.2 L489.5,26.2 L489.5,0 L420.7,0 L420.7,13.8 L430.6,13.8 L430.6,69.5 L420.7,69.5"/></svg>
+        <svg viewBox="359 -86 216 86.5" style="--at: 9.6s"><path transform="scale(1 -1)" d="M571,84.5 L571,57 L559.1,56.4 C554.7,65.6 547.9,70.8 539.4,70.8 C525.8,70.4 521.1,56.5 521.1,42.9 C521.4,26.6 528.5,16 539.4,15.8 C549.6,16.4 557.1,24.5 560.5,36.5 L573.8,30.5 C569.4,12.3 554.7,.6 537.7,.6 C515.7,1.6 499.8,20.1 499.8,43.8 C499.8,66.8 515.7,84.4 537.7,84.4 C546.9,84.4 554.3,81 559.1,76.6 L559.1,84.5"/></svg>
       </div>
     </div>
+    <div class="stone" aria-hidden="true"><div class="bar"><i></i></div></div>
     <footer>
       <strong>Saveetha Campus Tour</strong>
-      <p>Loading&hellip;</p>
+      <p role="status">Loading&hellip;</p>
+      <button id="start-walk" class="pill" type="button" hidden>Start walking</button>
     </footer>
   </div>
   <script>
-    // Local builds can reuse the Palm Avenue smoke capture without shipping an image.
-    if (new URLSearchParams(location.search).get('walk') !== '1') {
-      const cover = location.protocol === 'file:' ? 'tests/out/drive-walk.png' : '/api/cover';
-      document.getElementById('loader').style.setProperty('--campus-cover', 'url(' + cover + ')');
-    }
+    // Only one sign shows. The small unlit picture comes first and the lit frames cover it. The drawn sign is for offline, a slow line and a nearly square window.
+    (() => {
+      const loader = document.getElementById('loader'), shape = innerWidth / innerHeight;
+      const sign = shape <= .8 ? 'tall' : shape > 1.3 ? 'wide' : null;
+      if (!sign || location.protocol === 'file:' || new URLSearchParams(location.search).get('walk') === '1') return;
+      loader.classList.add('lit', sign);
+      const show = (property, name) => {
+        const picture = new Image();
+        picture.fetchPriority = 'high';
+        picture.src = '/api/cover?sign=' + name + '&v=1';
+        return picture.decode().then(() => loader.style.setProperty(property, 'url(' + picture.src + ')'));
+      };
+      const dark = show('--dark', sign + '-dark');
+      dark.catch(() => {});
+      window.signPicture = show('--sign', sign).catch(() => dark).catch(() => loader.classList.remove('lit'));
+      // A phone turns to landscape while the sign fades out, so the photo stays for that.
+      matchMedia('(max-aspect-ratio: 1/1)').addEventListener('change', () => { if (!loader.classList.contains('done')) loader.classList.remove('lit'); });
+    })();
   </script>
   <!--APP-->
   <script>

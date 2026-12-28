@@ -7,7 +7,7 @@ const STEP = 3, GONE = 255, TURN = Math.cos(0.1);
 // Scales every distance while the tour runs, when the graphics level changes. `horizon`,
 // `shrubs` and `parked` are the levels' own limits in metres, for shapes that only matter from afar.
 const range = { reach: 1, vehicles: 1, horizon: 320, shrubs: 900, parked: 200 };
-const sets = [];
+export const sets = [];
 
 // Copies outside the picture are left out of the batches. The picture used here is wider than
 // the real one, so a turn of up to TURN needs no new batches and nothing appears late.
@@ -33,24 +33,26 @@ export class NearbyDetail {
   // `levels` runs from finest to coarsest as { meshes, within }. The last level
   // takes everything further away. Colours go to the first mesh of each level,
   // or to all of them when `tintAll` is set. `scale` names the range that
-  // stretches `within`, and `limit` a range in metres that replaces it.
-  constructor(scene, levels, places, { tintAll = false, name } = {}) {
+  // stretches `within`, and `limit` a range in metres that replaces it. Without a
+  // scene the meshes stay where they are, and `size` is the reach of the largest shape
+  // when the shapes themselves are still on their way.
+  constructor(scene, levels, places, { tintAll = false, name, size } = {}) {
     this.levels = levels;
     this.places = places;
     this.tintAll = tintAll;
     this.at = new Uint8Array(places.length);
     this.bounds = new THREE.Sphere().setFromPoints(places.map((p) => new THREE.Vector3().setFromMatrixPosition(p.matrix)));
     this.seen = new THREE.Vector3(1e9, 0, 0);
-    const size = Math.max(0, ...levels.flatMap(({ meshes }) => meshes.map(({ geometry: g }) => {
+    this.size = size ?? Math.max(0, ...levels.flatMap(({ meshes }) => meshes.map(({ geometry: g }) => {
       if (!g.boundingSphere) g.computeBoundingSphere();
       return g.boundingSphere.center.length() + g.boundingSphere.radius;
     })));
-    this.sizes = places.map(({ matrix }) => size * matrix.getMaxScaleOnAxis());
+    this.sizes = places.map(({ matrix }) => this.size * matrix.getMaxScaleOnAxis());
     this.bounds.radius += Math.max(0, ...this.sizes);
     for (const { meshes } of levels) for (const m of meshes) {
       if (name) m.name = name;
       m.userData.levels = true;
-      scene.add(m);
+      scene?.add(m);
     }
     this.fill();
     sets.push(this);
@@ -95,6 +97,14 @@ export class NearbyDetail {
     this.fill();
   }
 
+  // The nearest level to `level` that is not still on its way, simpler ones first.
+  arrived(level) {
+    const here = (k) => this.levels[k]?.meshes.every((m) => m.layers.mask), { length } = this.levels;
+    for (let k = level; k < length; k++) if (here(k)) return k;
+    for (let k = level - 1; k >= 0; k--) if (here(k)) return k;
+    return undefined;
+  }
+
   update(eye) {
     if (this.seen.distanceToSquared(eye) < STEP * STEP) return false;
     this.seen.copy(eye);
@@ -107,6 +117,7 @@ export class NearbyDetail {
         const d = Math.hypot(e[12] - eye.x, e[13] - eye.y, e[14] - eye.z);
         level = reach.findIndex((most, k) => k === last || d < most);
       }
+      level = this.arrived(level) ?? this.at[i];
       if (this.at[i] === level) return;
       this.at[i] = level;
       changed = true;
@@ -116,10 +127,15 @@ export class NearbyDetail {
   }
 }
 
+// Looks at every copy again on the next update, for when more levels have arrived.
+export function recheckNearby() {
+  for (const set of sets) set.seen.set(1e9, 0, 0);
+}
+
 // Takes effect at the next update.
 export function setRange({ reach, vehicles, horizon, shrubs, parked }) {
   Object.assign(range, { reach, vehicles, horizon, shrubs, parked });
-  for (const set of sets) set.seen.set(1e9, 0, 0);
+  recheckNearby();
 }
 
 // Returns true when any copy changed level. With a `camera`, copies outside its picture are

@@ -34,8 +34,8 @@ const flags = [
   ...(gl === 'swiftshader' ? ['--disable-gpu-compositing', '--disable-gpu-rasterization'] : []),
 ];
 
-function run(query, size = '1280,720', budget = 40000) {
-  const dom = execFileSync(chrome, [...flags, `--virtual-time-budget=${budget}`, `--window-size=${size}`, '--dump-dom', `${page}?raf=timer&frames=14&${query}`], {
+function run(query, size = '1280,720', budget = 40000, extra = []) {
+  const dom = execFileSync(chrome, [...flags, ...extra, `--virtual-time-budget=${budget}`, `--window-size=${size}`, '--dump-dom', `${page}?raf=timer&frames=14&${query}`], {
     encoding: 'utf8',
     timeout: 300000,
     maxBuffer: 256 * 1024 * 1024,
@@ -47,7 +47,8 @@ function run(query, size = '1280,720', budget = 40000) {
   }
   const tag = dom.match(/<body([^>]*)>/);
   if (!tag) throw new Error('No <body> in dumped DOM');
-  return Object.fromEntries([...tag[1].matchAll(/data-([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  const data = Object.fromEntries([...tag[1].matchAll(/data-([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  return { ...data, page: dom.match(/<html[^>]*>/)[0] };
 }
 
 let failed = 0;
@@ -67,6 +68,9 @@ const parts = {
   },
 
   walk() {
+    const phone = run('tapStart&q=low', '412,915', 40000, ['--user-agent=Mozilla/5.0 (Linux; Android 14) Mobile', '--screen-info={412x915}']);
+    check(phone['start-from'] === 'walk' && phone.mode === 'walk' && phone.errors === '0', 'A phone waits for Start walking, then starts on foot');
+    check(/class="[^"]*sideways/.test(phone.page) && /--w: ?[89]\d\dpx/.test(phone.page), 'An upright phone gets the tour drawn in landscape (' + phone.page + ')');
     const ring = run('mode=walk&focus=ring&q=low&autowalk=20&jumpTest', '800,600');
     check(ring['controls-ok'] === 'true', 'FP and TP switch cameras and W hides the walking controls');
     check(ring.restored === 'true', 'Controls stay hidden through brief pauses and return promptly after movement');

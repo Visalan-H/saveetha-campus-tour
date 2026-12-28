@@ -61,6 +61,20 @@ function dayLight({ renderer, scene, sun, sunDir, sky, fill }) {
   return day;
 }
 
+// A saved campus brings its day light along, so nothing is measured or baked on opening.
+export const savedDay = () => day;
+export function restoreDay(light, ctx) {
+  Object.assign(dayLight(ctx), light);
+}
+
+// Has the shape of a baked reflection and no picture. Shaders depend on the shape alone.
+export function blankReflection() {
+  const blank = new THREE.CubeTexture([]);
+  blank.isPMREMTexture = true;
+  blank.mipmaps = [256, 128, 64, 32, 16, 8].map((width) => ({ width, height: width }));
+  return blank;
+}
+
 // Day light measured from the sky photograph. The sun gives about three times
 // the light of the open sky, and sunlit ground bounces the rest into the shade.
 export function photographDay(key, ctx) {
@@ -78,7 +92,8 @@ export function photographDay(key, ctx) {
   applyLook(key, ctx);
 }
 
-export function applyLook(key, ctx) {
+// `reflections` takes the place of a new sky reflection, which costs a moment to bake.
+export function applyLook(key, ctx, reflections = null) {
   const { renderer, scene, sun, sunDir, sky, dome, nightSky, fill, photo, pool, headlight, anchors } = ctx;
   const look = LOOKS[key], isDay = key === 'day', night = key === 'night';
   const u = sky.material.uniforms;
@@ -100,9 +115,12 @@ export function applyLook(key, ctx) {
     for (const [name, k] of Object.entries(SKY)) if (u[name]) u[name].value = light.sky[k];
     u.sunPosition.value.copy(sunDir);
   }
-  probe?.dispose();
-  probe = isDay ? null : bakeEnvironment(renderer, night ? nightSky : sky, look.ground);
-  scene.environment = isDay ? day.environment : probe.texture;
+  if (reflections) scene.environment = reflections;
+  else {
+    probe?.dispose();
+    probe = isDay ? null : bakeEnvironment(renderer, night ? nightSky : sky, look.ground);
+    scene.environment = isDay ? day.environment : probe.texture;
+  }
   scene.environmentIntensity = light.env;
   scene.fog.color.set(light.fog);
   setNight(look.night);

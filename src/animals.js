@@ -101,8 +101,9 @@ function placeFlocks(world, count) {
   }).filter((flock) => flock.birds.length && flock.patches > 1);
 }
 
-function placeSquirrels(world, trees, count, bark) {
-  const chosen = [];
+// Finds each squirrel a tree and reads its bark, so the trunks must stand already.
+export function placeSquirrels(world, trees, q, bark = []) {
+  const chosen = [], count = q.tier === 'low' ? 4 : 8;
   for (const stop of SQUIRREL_STOPS) {
     if (chosen.length >= count) break;
     const near = trees.filter((t) => !t.hidden && Math.hypot(t.x - stop.x, t.z - stop.z) < 32 && !chosen.some((c) => c.tree === t))
@@ -137,11 +138,11 @@ function barkProfile(bark, tree, out) {
   return profile;
 }
 
-export function buildAnimals(world, trees, q, bark = []) {
+export function buildAnimals(world, q, placed) {
   const low = q.tier === 'low';
   const group = new THREE.Group();
   group.name = 'animals';
-  const flocks = placeFlocks(world, low ? 5 : 9), squirrels = placeSquirrels(world, trees, low ? 4 : 8, bark);
+  const flocks = placeFlocks(world, low ? 5 : 9), squirrels = placed.map((s) => ({ ...s }));
   const birdTotal = flocks.reduce((n, f) => n + f.birds.length, 0);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   const shade = new THREE.MeshBasicMaterial({ color: 0x1d241c, transparent: true, opacity: 0.26, depthWrite: false });

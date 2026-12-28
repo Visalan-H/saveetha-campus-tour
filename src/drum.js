@@ -29,14 +29,18 @@ function lobbyShade(arc, height) {
   const builder = new MeshBuilder();
   ringSolid({ ...arc, rOut: BLOCK.drum.entryR - .07, y0: .45, y1: height, faces: 'o' }, builder);
   const shade = mesh(builder.build(), new THREE.MeshBasicMaterial({ color: '#141a18', transparent: true, depthWrite: false }), { name: 'lobby-shade', cast: false, receive: false });
-  const eye = new THREE.Vector3();
   shade.renderOrder = -1;
+  liftShade(shade);
+  return shade;
+}
+
+export function liftShade(shade) {
+  const eye = new THREE.Vector3(), { u, v, entryR } = BLOCK.drum;
   shade.onBeforeRender = (renderer, scene, camera) => {
     shade.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld));
-    const away = Math.hypot(eye.x - arc.cx, eye.z - arc.cz) - BLOCK.drum.entryR;
+    const away = Math.hypot(eye.x - u, eye.z - v) - entryR;
     shade.material.opacity = .68 * THREE.MathUtils.smoothstep(away, 2, 9) * (1 - NIGHT.value);
   };
-  return shade;
 }
 
 // Column centres along the glass front. The photos show seven.

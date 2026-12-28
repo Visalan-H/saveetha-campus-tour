@@ -3,33 +3,28 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { campusRenderer } from './contact-shadows.js';
 import { setupDaylight, capturePorch } from './daylight.js';
 import { loadSurfacePhotos, applySurfacePhotos, photoSky } from './surface-photos.js';
-import { LOOKS, LOOK_KEYS, applyLook, photographDay } from './looks.js';
+import { LOOKS, LOOK_KEYS, applyLook, blankReflection, photographDay, restoreDay, savedDay } from './looks.js';
 import { buildNightSky, interiorBulbs, createLightPool, createHeadlight } from './night.js';
-import { settleFinishes, findBounceGlow, joinFaces } from './materials.js';
-import * as T from './textures.js';
 import { buildSolai } from './solai.js';
-import { buildRing } from './ring.js';
-import { buildBlock } from './block.js';
-import { buildAhs } from './ahs.js';
 import { captureParking } from './buses.js';
-import { buildLandscape } from './landscape.js';
-import { plantLakeRoad } from './lake-road.js';
 import { diningPoint } from './food-sites.js';
-import { buildFoodCourts } from './food-courts.js';
-import { buildCampusFeatures } from './campus-features.js';
-import { buildTemple, buildEntranceArch } from './temple.js';
-import { buildVegetation, foliageDisturb } from './vegetation.js';
+import { buildCampus } from './campus.js';
+import { EDGE, fetchCampus, liveFiles, openCampus } from './campus-open.js';
+import { captureCampus } from './campus-capture.js';
+import { breathe, compileAhead, compileInLight, idle, likeScreen, uploadAhead } from './warm-up.js';
+import { foliageDisturb } from './vegetation.js';
 import { windTime } from './wind.js';
 import { updateLawn, setBlades } from './lawn.js';
 import { smoothShadows } from './soft-shadow.js';
 import { updateNearby, setRange } from './nearby.js';
 import { windowDepth } from './window-depth.js';
-import { weatherAll } from './weather.js';
 import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
 import { createWalkerAvatar } from './avatar.js';
 import { createDropWalker } from './drop.js';
 import { createBicycle } from './bicycle.js';
+import { createDriftEffects } from './car-drift.js';
+import { createDashCard } from './dash-card.js';
 import { createGarage } from './vehicles.js';
 import { createMovingShadow } from './moving-shadow.js';
 import { buildAnimals } from './animals.js';
@@ -37,16 +32,17 @@ import { createStudents } from './students.js';
 import { createSounds } from './sounds.js';
 import { createCampusMap, nearestStand } from './map.js';
 import { createOrders } from './canteen-orders.js';
-import { buildWashArea, washColliders, createWashing } from './wash-area.js';
+import { createWashing } from './wash-area.js';
 import { TOUR_STOPS, createGuidedTour } from './guided-tour.js';
 import { benchLane } from './bench-works.js';
 import { canStand } from './stand.js';
 import { pickQuality, GraphicsGovernor, LEVELS, LEVEL_NAMES, levelSettings } from './quality.js';
 import { Specks } from './specks.js';
-import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, planSite, blockToWorld, worldToBlock, insideSeenFrom, interiorAt, ROADS, SIDE_ROAD, onRoadsideApproach, WALK, walkPoint, pavingRise, SPRINKLERS } from './site.js';
+import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, blockToWorld, worldToBlock, insideSeenFrom, interiorAt, ROADS, SIDE_ROAD, WALK, walkPoint, pavingRise } from './site.js';
 import { move, resolve } from './collision.js';
-import { bendGround, drapeScene, hitOnGround, projectOnGround } from './terrain.js';
-import { VIEWS, OBSTACLES, clampCamera, keepTargetInside, viewFov } from './views.js';
+import { bendGround, hitOnGround, projectOnGround } from './terrain.js';
+import { createPhoneView, holdButtons, viewBox, viewSize } from './phone-view.js';
+import { VIEWS, startsOnFoot, OBSTACLES, clampCamera, keepTargetInside, viewFov } from './views.js';
 
 const $ = (id) => document.getElementById(id);
 const status = (window.__campus = { ready: false, mode: 'loading', errors: [] });
@@ -85,26 +81,48 @@ const q = pickQuality({
 });
 status.quality = q.tier;
 
+// The build sets both. A page opened from disk builds its own campus.
+const stamp = CAMPUS_STAMPS[q.tier], saving = params.has('save');
+const saved = (SAVE_CAMPUS && saving) || location.protocol === 'file:' || params.get('saved') === '0' || params.get('photos') === '0' ? null : fetchCampus(q.tier, stamp, ['localhost', '127.0.0.1'].includes(location.hostname) ? undefined : liveFiles(q.tier, stamp));
+
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
-function boot() {
+// Starts over without the saved files. The page then builds its own campus.
+let startingOver = false;
+function buildInstead() {
+  if (startingOver) return;
+  startingOver = true;
+  const again = new URL(location.href);
+  again.searchParams.set('saved', '0');
+  location.replace(again);
+}
+
+async function boot() {
+  const pack = await saved;
+  // Building blocks the page, so the picture of the sign has to be on screen first. It gets a second at most.
+  await Promise.race([window.signPicture, new Promise((done) => setTimeout(done, 1000))]);
+  // Neither picture has arrived, so the drawn sign takes over.
+  if (!$('loader').style.length) $('loader').classList.remove('lit');
+  await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
   setRange(q);
   windowDepth.value = q.tier !== 'low';
   const canvas = $('scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
   renderer.setPixelRatio(q.pixelRatio);
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  const shape = viewSize();
+  renderer.setSize(shape.width, shape.height);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   smoothShadows();
   bendGround();
   renderer.shadowMap.enabled = true;
+  status.programs = renderer.info.programs;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = params.get('live') === '1';
   const aniso = Math.min(q.aniso, renderer.capabilities.getMaxAnisotropy());
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.5, 4200);
-  const { sun, sunDir, sky, fill } = setupDaylight(renderer, scene);
+  const camera = new THREE.PerspectiveCamera(55, shape.width / shape.height, 0.5, 4200);
+  const { sun, sunDir, sky, fill } = setupDaylight(renderer, scene, { probe: !pack });
   const nightSky = buildNightSky();
   scene.add(nightSky);
   sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
@@ -123,7 +141,7 @@ function boot() {
     sc.near = 300;
     sc.far = 1000;
     sc.updateProjectionMatrix();
-    const texel = (2 * half) / q.shadowMap;
+    const texel = (2 * half) / sun.shadow.mapSize.x;
     // Bias in world units follows map resolution. A fixed depth offset detached
     // shadows from the shallow steps and from bench legs at walking distance.
     sun.shadow.bias = -0.45 * texel / (sc.far - sc.near);
@@ -138,70 +156,16 @@ function boot() {
     if (half) fitShadow(x, z, half);
   };
 
-  const detail = q.tier === 'high' && !mobile && renderer.extensions.has('EXT_color_buffer_float');
+  // Ultra on computers draws through a target of its own, which contact shading needs.
+  // Reflections of the porch and the parking court belong to the surfaces it opened with.
+  const canShade = !mobile && renderer.extensions.has('EXT_color_buffer_float'), reflects = canShade && q.tier === 'high';
+  let detail = reflects;
   const renderCampus = campusRenderer(renderer, scene, camera, detail);
-  const S = q.texture;
-  const tex = {
-    concrete: T.concrete(S, aniso),
-    paint: T.concrete(S, aniso, 17, { base: [252, 250, 244], dirt: 0.35 }),
-    weathered: T.concrete(S, aniso, 23, { base: [200, 197, 188], dirt: 1.8 }),
-    paving: T.paving(S, aniso),
-    courtPavers: T.canvasTexture(T.interlockingPavers()),
-    grass: T.grass(512, aniso),
-    road: T.road(aniso),
-    glass: T.glass(),
-    frond: T.palmFrond(),
-    leaves: T.leafCluster(71, false),
-    flowers: T.leafCluster(72, true),
-    creeper: T.leafCluster(71, false, true),
-    palmBark: T.palmBark(),
-    royalBark: T.royalBark(),
-    treeBark: T.treeBark(),
-    blob: T.blob(),
-  };
-
-  for (const surface of [tex.grass, tex.paving.map, tex.paving.bump]) {
-    surface.wrapS = surface.wrapT = THREE.RepeatWrapping;
-    surface.anisotropy = aniso;
-  }
-  const campusStart = scene.children.length;
-  const ring = buildRing(tex);
-  scene.add(ring.group);
-  const block = buildBlock(tex, q);
-  scene.add(block.group);
-  scene.add(block.interior);
-  const ahs = buildAhs(scene, tex);
-  const land = buildLandscape(scene, tex, q);
-  const food = buildFoodCourts(scene, tex);
-  scene.add(buildWashArea());
-  const features = buildCampusFeatures(tex, q);
-  scene.add(features.group);
-  const temple = buildTemple(tex), arch = buildEntranceArch(tex);
-  scene.add(temple.group, arch.group);
-  const layout = planSite(q);
-  // Keep the seeded planting lists intact while clearing the new road surface.
-  for (const kind of ['palms', 'trees', 'shrubs', 'flowers', 'grass']) {
-    layout[kind] = layout[kind].map(p => onRoadsideApproach(p.x, p.z) ? { ...p, hidden: true } : p);
-  }
-  layout.trunks = layout.trunks.filter(p => !onRoadsideApproach(p.x, p.z));
-  layout.trees.push(...food.trees);
-  plantLakeRoad(layout);
-  const vegetation = buildVegetation(scene, tex, layout, q);
-  drapeScene(scene);
-  settleFinishes(scene);
-  joinFaces(scene);
-  findBounceGlow(scene);
-  if (q.tier !== 'low') {
-    block.interior.removeFromParent();
-    weatherAll(scene);
-    scene.add(block.interior);
-  }
-  // The indoor food hall has photo references but no verified map position.
-  const campus = new THREE.Group();
-  campus.add(...scene.children.slice(campusStart));
-  scene.add(campus);
+  const opened = pack && openCampus(pack, { scene, renderer, q, aniso });
+  const { group: campus, world, interior, leafBurst, ...built } = opened ?? buildCampus(scene, q, aniso);
   const specks = new Specks(campus);
   const courts = ['court-galleries', 'middle-courts', 'small-courts'].map((name) => campus.getObjectByName(name));
+  // The indoor food hall has photo references but no verified map position.
   let indoorHall;
   let relight = null;
   function selectSpace(key) {
@@ -219,33 +183,31 @@ function boot() {
     renderer.shadowMap.needsUpdate = true;
   }
 
-  const world = {
-    rotors: food.turnstiles,
-    circles: [...ring.colliders.circles, ...block.colliders.circles, ...ahs.circles, ...layout.trunks, ...food.circles, ...features.colliders.circles],
-    boxes: [...land.colliders.boxes, ...food.boxes],
-    obbs: [...ring.colliders.obbs, ...block.colliders.obbs, ...land.colliders.obbs, ...food.obbs, ...washColliders(), ...features.colliders.obbs, ...temple.obbs, ...arch.obbs],
-    arcs: [...ring.colliders.arcs, ...block.colliders.arcs, ...features.colliders.arcs, ...ahs.arcs],
-    polygons: [...(land.colliders.polygons || [])],
-    kerbs: [...(land.colliders.kerbs || [])],
-    foliage: vegetation.foliage,
-    sprinklers: SPRINKLERS,
-    bound: BOUND,
-  };
-  const animals = buildAnimals(world, layout.trees, q, vegetation.meshes.filter((m) => m.material.map === tex.treeBark));
+  // The dog blocks its own spot. A saved campus must leave that spot free for it.
+  const fixedCircles = [...world.circles];
+  const animals = buildAnimals(world, q, built.squirrels);
   const bicycle = createBicycle();
+  const driftEffects = createDriftEffects(campus, { groundAt: (x, z) => floorAt(x, z) + pavingRise(x, z) });
   campus.add(animals.group, bicycle.group);
   const garage = createGarage(campus, { onChange: () => { renderer.shadowMap.needsUpdate = true; } });
   const movingShadow = createMovingShadow(campus, sun, sunDir);
   // Real lights cost every pixel, so phones keep only the glow.
   const pool = createLightPool(scene, q.tier === 'high' ? 12 : q.tier === 'mid' ? 6 : 0);
   const headlight = createHeadlight(campus);
-  const lookCtx = { headlight, renderer, scene, sun, sunDir, sky, nightSky, fill, photo: renderCampus, pool, anchors: [...land.lamps, ...interiorBulbs()] };
+  const lookCtx = { headlight, renderer, scene, sun, sunDir, sky, nightSky, fill, photo: renderCampus, pool, anchors: [...built.lamps, ...interiorBulbs()] };
   let savedLook = null;
   try { savedLook = localStorage.getItem('campus-look'); } catch { /* storage blocked */ }
   let look = LOOKS[params.get('look')] ? params.get('look') : LOOKS[savedLook] ? savedLook : 'day';
-  if (look !== 'day' && params.get('focus') !== 'solai') applyLook(look, lookCtx);
+  if (opened) {
+    lookCtx.dome = photoSky(opened.sky);
+    scene.add(lookCtx.dome);
+    restoreDay(opened.day, lookCtx);
+  }
+  if (params.get('focus') === 'solai') {
+    if (opened) applyLook('day', lookCtx);
+  } else if (opened || look !== 'day') applyLook(look, lookCtx);
   status.colliders = world.circles.length + world.boxes.length + world.obbs.length + world.arcs.length + world.polygons.length;
-  status.beams = ring.beams;
+  status.beams = built.beams;
 
   const orbit = new OrbitControls(camera, canvas);
   // OrbitControls sets an inline cursor that overrides both pan and mouse look.
@@ -311,7 +273,7 @@ function boot() {
     const progress = 1 - timer / STUN_DURATION;
     const fade = progress > 0.72 ? (1 - progress) / 0.28 : 1;
     const spin = progress * Math.PI * 5.5;
-    const rx = Math.min(340, window.innerWidth * 0.44);
+    const rx = Math.min(340, viewSize().width * 0.44);
     dizzyEl.style.opacity = fade.toFixed(2);
     for (let i = 0; i < dizzyStars.length; i++) {
       const a = spin + (i * Math.PI * 2) / dizzyStars.length;
@@ -329,7 +291,9 @@ function boot() {
 
   const sounds = createSounds($('sound'));
   const rideBtn = $('ride');
-  const jumpLabel = $('jump').querySelector('span');
+  const jumpBtnEl = $('jump');
+  const jumpKey = jumpBtnEl.querySelector('kbd');
+  const jumpLabel = jumpBtnEl.querySelector('span');
   const syncSeatUi = ({ near, seated, canTurn, facingTable }) => {
     sitBtn.hidden = !(near || seated);
     sitLabel.textContent = seated ? 'Stand' : 'Sit';
@@ -340,15 +304,22 @@ function boot() {
   };
 
   const rideLabel = rideBtn.querySelector('span');
-  const verb = (vehicle) => (vehicle?.spec.cabin ? 'Drive' : 'Ride');
+  const verb = (vehicle) => (vehicle?.spec.cabin ? 'Drive' : vehicle || !mobile ? 'Ride' : 'Cycle');
   // Naming the first few is enough. After that the button alone says it.
   let introduced = 0;
+  const syncRideBtn = () => {
+    rideBtn.hidden = mode !== 'walk' || view === 'solai';
+    const spec = walk.ride ? walk.ride.spec : walk.nearVehicle?.spec;
+    rideBtn.dataset.kind = spec?.cabin ? 'car' : spec?.motor ? 'bike' : 'cycle';
+    rideBtn.toggleAttribute('data-near', !walk.ride && Boolean(walk.nearVehicle));
+    if (!walk.ride) rideLabel.textContent = verb(walk.nearVehicle);
+  };
   const walk = new WalkControls(camera, canvas, world, {
     bicycle,
     garage,
     onNearVehicle: (vehicle) => {
+      syncRideBtn();
       if (walk.ride) return;
-      rideLabel.textContent = verb(vehicle);
       rideBtn.title = `${vehicle ? `${verb(vehicle)} this ${vehicle.spec.name}` : 'Bicycle'} (B)`;
       if (!vehicle || introduced >= 3) return;
       introduced++;
@@ -356,6 +327,7 @@ function boot() {
     },
     onStep: (running) => sounds.step(running, Boolean(walk.room) || view === 'solai'),
     onHorn: () => {
+      if (walk.ride) walk.ride.hornUntil = performance.now() + 240;
       sounds.horn(walk.ride?.spec.name);
       animals.honk();
     },
@@ -364,19 +336,32 @@ function boot() {
       if (refused) { showHint('The bicycle stays outdoors. Step outside to ride.', 3500); return; }
       rideBtn.setAttribute('aria-pressed', String(riding));
       const spec = riding ? walk.ride.spec : null, engine = Boolean(spec?.motor);
-      rideLabel.textContent = !riding ? 'Ride' : spec.cabin ? 'Get out' : 'Get off';
       if (riding) {
+        rideLabel.textContent = spec.cabin ? 'Get out' : 'Get off';
         rideBtn.title = `${rideLabel.textContent} (B)`;
         $('ride-title').textContent = `${spec.name[0].toUpperCase()}${spec.name.slice(1)} keys`;
         $('ride-go').textContent = engine ? 'Accelerate' : 'Pedal';
         $('ride-stop').textContent = engine ? 'Brake, then reverse' : 'Brake';
         $('ride-off').textContent = rideLabel.textContent;
       }
+      const driving = Boolean(riding && spec?.cabin);
       jumpLabel.textContent = riding ? 'Horn' : 'Jump';
+      jumpKey.textContent = driving ? 'H' : 'Space';
+      jumpBtnEl.setAttribute('aria-keyshortcuts', driving ? 'KeyH' : 'Space');
+      jumpBtnEl.title = driving ? 'Horn (H)' : riding ? 'Horn (Space)' : 'Jump (Space)';
       strideBtn.hidden = rollBtn.hidden = movesBtn.hidden = riding || mode !== 'walk';
+      syncRideBtn();
+      if (mobile) {
+        jumpBtn.hidden = riding || mode !== 'walk';
+        for (const id of ['go', 'brake', 'horn', 'steer', 'speed']) $(id).hidden = !riding;
+        $('drift').hidden = !spec?.cabin;
+        $('run').hidden = riding;
+        setRunning(false);
+        document.body.toggleAttribute('data-riding', riding);
+      }
       closeMoves();
-      $('ride-keys').hidden = !riding || mobile;
-      if (riding && mobile) showHint(`Push up to ${engine ? 'go' : 'pedal'}, sideways to steer, down to brake.`, 5000);
+      $('ride-keys').hidden = !riding || mobile || Boolean(spec?.cabin);
+      if (riding && mobile) showHint('Hold the right pedal to go. Steer with the arrows.', 5000);
       else hint.classList.remove('show');
     },
     stick: $('stick'),
@@ -386,7 +371,7 @@ function boot() {
     onDizzy: updateDizzyOverlay,
     onSeatChange: syncSeatUi,
     onFoliage: (evt) => {
-      if (evt.type === 'burst') vegetation.leafBurst.burst(evt.x, evt.y, evt.z, evt);
+      if (evt.type === 'burst') leafBurst.burst(evt.x, evt.y, evt.z, evt);
       else if (evt.type === 'rustle') foliageDisturb.value.set(evt.x, evt.intensity, evt.z, 0);
     },
   });
@@ -421,10 +406,34 @@ function boot() {
     walk.roll();
   });
   rollBtn.addEventListener('click', (e) => { if (e.detail === 0) walk.roll(); });
-  rideBtn.addEventListener('click', () => {
+  // Browsers send no click for a second finger, and the other thumb may hold the stick or a pedal.
+  if (mobile) rideBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    walk.toggleRide();
+  });
+  rideBtn.addEventListener('click', (e) => {
+    if (mobile && e.detail) return;
     walk.toggleRide();
     canvas.focus({ preventScroll: true });
   });
+  for (const [names, slide] of [[['left', 'right'], true], [['brake', 'go'], false], [['drift'], false]]) {
+    holdButtons(names.map($), { slide, onPress: (index) => names.forEach((name, i) => walk.pedal(name, i === index)) });
+  }
+  const setRunning = (on) => {
+    walk.running = on;
+    $('run').setAttribute('aria-pressed', String(on));
+  };
+  $('run').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    setRunning(!walk.running);
+  });
+  $('run').addEventListener('click', (e) => { if (e.detail === 0) setRunning(!walk.running); });
+  $('horn').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    walk.onHorn();
+  });
+  $('horn').addEventListener('click', (e) => { if (e.detail === 0) walk.onHorn(); });
+  for (const el of [walkActions, $('steer')]) el.addEventListener('contextmenu', (e) => { if (mobile) e.preventDefault(); });
   const movesBtn = $('moves'), movesMenu = $('moves-menu');
   const closeMoves = () => {
     movesMenu.hidden = true;
@@ -438,6 +447,11 @@ function boot() {
   for (const b of movesMenu.querySelectorAll('[data-move]')) b.addEventListener('click', () => {
     closeMoves();
     walk.startGesture(b.dataset.move);
+    canvas.focus({ preventScroll: true });
+  });
+  for (const b of movesMenu.querySelectorAll('[data-act]')) b.addEventListener('click', () => {
+    closeMoves();
+    walk[b.dataset.act]();
     canvas.focus({ preventScroll: true });
   });
   canvas.addEventListener('pointerdown', closeMoves);
@@ -479,7 +493,7 @@ function boot() {
     return {el,point};
   });
   const anchor = new THREE.Vector3();
-  let mode = 'intro';
+  let mode = 'intro', phoneView;
   let lastRoom = null;
   let flight = null;
   let dropped = false;
@@ -510,8 +524,68 @@ function boot() {
     hint.timer = setTimeout(() => hint.classList.remove('show'), ms);
   };
 
+  // Parts of a saved campus can still be on their way. A move to such a place waits
+  // for them. A walker who gets there first stops at the edge. Returns true when it waits.
+  let goal = null, afterwards = null, told = -Infinity;
+  const offline = () => navigator.onLine === false;
+  const tellWaiting = (ms = 60000) => showHint(offline() ? 'No internet. This place loads when you are back online.' : 'Loading this place. One moment.', ms);
+  for (const change of ['online', 'offline']) window.addEventListener(change, () => { if (goal) tellWaiting(); });
+  // Starting over needs a network, so without one the loaded parts stay.
+  const giveUp = (spot, reach) => { if (opened.lost(spot, reach) && !offline()) buildInstead(); };
+  if (opened) world.closed = (to, from) => {
+    if (!opened.closed(to, from)) return false;
+    giveUp(to, EDGE);
+    if (performance.now() - told > 2000) {
+      told = performance.now();
+      tellWaiting(3000);
+    }
+    return true;
+  };
+  function letGo() {
+    if (goal) hint.classList.remove('show');
+    goal = afterwards = null;
+  }
+  function hold(spot, go) {
+    letGo();
+    if (!opened || opened.has(spot, 45)) return false;
+    giveUp(spot, 45);
+    goal = { x: spot.x, z: spot.z };
+    afterwards = go;
+    tellWaiting();
+    return true;
+  }
+  function stillArriving() {
+    if (!opened) return false;
+    if (afterwards && opened.has(goal, 45)) {
+      const go = afterwards;
+      letGo();
+      go();
+    }
+    const afoot = (mode === 'walk' || mode === 'tour') && view !== 'solai';
+    // The edge keeps walkers out, so only one who starts inside such a place waits.
+    const [spot, reach] = mode === 'walk' ? [walk.pos, EDGE - 7] : [camera.position, EDGE];
+    if (!afoot || opened.has(spot, reach)) {
+      if (!afterwards) letGo();
+      else giveUp(goal, 45);
+      return false;
+    }
+    giveUp(spot, reach);
+    if (!goal) tellWaiting();
+    if (!afterwards) goal = { x: spot.x, z: spot.z };
+    return true;
+  }
+
   const dropWalker = createDropWalker({ canvas, camera, scene, world, badge: $('drop-walker'), orbit, hint: showHint, onDrop: dropAt, onKeyboard: dropByKeyboard,
     onStart: () => { glide = null; tap = null; lastTap = null; } });
+
+  function jumpTo(spot) {
+    const { yaw } = walk, eye = floorAt(spot.x, spot.z) + 1.65;
+    walk.disable();
+    dropped = true;
+    placeWalker({ pos: new THREE.Vector3(spot.x, eye, spot.z), look: new THREE.Vector3(spot.x - Math.sin(yaw), eye, spot.z - Math.cos(yaw)) });
+    dropped = false;
+    return true;
+  }
 
   const campusMap = createCampusMap({
     button: $('map-near'),
@@ -519,14 +593,7 @@ function boot() {
     onJump: ({ x, z }) => {
       const spot = nearestStand(x, z, (px, pz) => canStand(px, pz, floorAt(px, pz), world));
       if (!spot || mode !== 'walk') return false;
-      const yaw = walk.yaw;
-      walk.disable();
-      const eye = floorAt(spot.x, spot.z) + 1.65;
-      const pos = new THREE.Vector3(spot.x, eye, spot.z);
-      dropped = true;
-      placeWalker({ pos, look: new THREE.Vector3(spot.x - Math.sin(yaw), eye, spot.z - Math.cos(yaw)) });
-      dropped = false;
-      return true;
+      return hold(spot, () => jumpTo(spot)) || jumpTo(spot);
     },
     onMiss: () => showHint('No open ground near there. Tap a road, path or lawn.', 3500),
   });
@@ -569,6 +636,8 @@ function boot() {
   $('tour-start').addEventListener('click', startTour);
 
   const setMode = (m) => {
+    // Any other move replaces the one that was waiting.
+    letGo();
     mode = m;
     tour.inert = m !== 'aerial' && m !== 'walk';
     if (view==='solai') {
@@ -588,12 +657,12 @@ function boot() {
     walkToggles.hidden = m !== 'walk';
     jumpBtn.hidden = m !== 'walk';
     strideBtn.hidden = rollBtn.hidden = movesBtn.hidden = m !== 'walk';
-    rideBtn.hidden = m !== 'walk' || view === 'solai';
+    syncRideBtn();
     $('map-near').hidden = m !== 'walk' || view === 'solai';
     closeMoves();
     sounds.setActive(m === 'walk' || m === 'tour');
     orbit.enabled = m === 'aerial';
-    block.interior.visible = m === 'walk' || m === 'flying' || m === 'tour';
+    interior.visible = m === 'walk' || m === 'flying' || m === 'tour';
     places.value = ['ring','both','block','free'].includes(view) ? '' : view;
     places.disabled = m!=='aerial' && m!=='walk';
     walkBtn.textContent = ['ring','block'].includes(view) ? 'Walk to entrance' : 'Walk here';
@@ -658,6 +727,7 @@ function boot() {
     if (!VIEWS[key] || mode === 'flying' || mode === 'intro' || mode === 'tour') return;
     if (explorer.matches(':popover-open')) explorer.hidePopover();
     if (mode === 'aerial' && key === view) { resetView(); return; }
+    if (key !== 'free' && key !== 'solai' && hold(VIEWS[key].walkFirst ? spawnFor(key).pos : v3(VIEWS[key].target), () => goToView(key))) return;
     if (mode === 'aerial') lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     if (key === 'free' && mode === 'aerial' && view !== 'solai') {
       // Free roam starts from where the camera already is.
@@ -704,9 +774,10 @@ function boot() {
 
   function enterWalk() {
     if (mode !== 'aerial') return;
+    const s = spawnFor(walkStops[view] ? view : 'block');
+    if (view !== 'solai' && hold(s.pos, enterWalk)) return;
     lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     setMode('flying');
-    const s = spawnFor(walkStops[view] ? view : 'block');
     if (VIEWS[view].walkFirst) {
       placeWalker(s);
       return;
@@ -721,6 +792,37 @@ function boot() {
     });
   }
 
+  function leaveLoader(tapped = false) {
+    $('loader').classList.add('done');
+    phoneView.start(tapped).then(() => greetPhone());
+    // The frames of the sign take memory that a phone needs for the campus.
+    setTimeout(() => document.querySelector('#loader .scene')?.remove(), 1000);
+  }
+
+  function offerStart() {
+    const start = $('start-walk');
+    $('loader').querySelector('p').hidden = true;
+    start.hidden = false;
+    start.addEventListener('click', () => leaveLoader(true), { once: true });
+    if (params.has('tapStart')) {
+      document.body.dataset.startFrom = mode;
+      start.click();
+    }
+  }
+
+  const homeScreenTip = () => showHint('For a full screen, tap Share in Safari, then Add to Home Screen.', 9000);
+  function greetPhone() {
+    if (!mobile || mode !== 'walk') return;
+    showHint('Walk with your left thumb. Drag on the right to look around.', 5000);
+    let told = !phoneView.needsHomeScreen;
+    try { told ||= localStorage.getItem('home-screen-tip') === '1'; } catch { /* storage blocked */ }
+    if (told) return;
+    setTimeout(() => {
+      homeScreenTip();
+      try { localStorage.setItem('home-screen-tip', '1'); } catch { /* storage blocked */ }
+    }, 6000);
+  }
+
   // Views with a spawn keep their old walk start; free roam starts at the orbit centre when open.
   function dropByKeyboard() {
     const { x, z } = orbit.target;
@@ -729,7 +831,7 @@ function boot() {
   }
 
   function dropAt({ x, z }) {
-    if (mode !== 'aerial') return;
+    if (mode !== 'aerial' || hold({ x, z }, () => dropAt({ x, z }))) return;
     lastAerial[view] = { pos: camera.position.clone(), target: orbit.target.clone() };
     const direction = new THREE.Vector3();
     camera.getWorldDirection(direction);
@@ -802,8 +904,8 @@ function boot() {
   let glide = null, tap = null, lastTap = null;
   function centreOn(clientX, clientY) {
     if (mode !== 'aerial' || view !== 'free') return;
-    const r = canvas.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
+    const { width, height } = viewSize();
+    ray.setFromCamera(new THREE.Vector2((clientX / width) * 2 - 1, 1 - (clientY / height) * 2), camera);
     const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
     const seen = hitOnGround(ray, camera, () => ray.intersectObjects(scene.children, true).find((h) => !h.object.isSky && shown(h.object))
       ?? ray.ray.intersectPlane(ground, new THREE.Vector3()));
@@ -854,6 +956,7 @@ function boot() {
 
   const start = new THREE.Vector3(492, 199, -85);
   camera.position.copy(start);
+  const onFoot = startsOnFoot(params, mobile, view);
   const introDone = () => {
     const shot = (params.get('cam') || '').split(',').map(Number);
     if (shot.length === 6 && shot.every(Number.isFinite)) {
@@ -862,7 +965,7 @@ function boot() {
     }
     settleAerial(view);
     orbit.autoRotate = false;
-    if ((params.get('mode') === 'walk' || (!params.has('mode') && VIEWS[view].walkFirst)) && walkStops[view]) {
+    if (onFoot && walkStops[view]) {
       flight = null;
       const s = spawnFor(view);
       // Review captures can stand anywhere: at=x,z,lookX,lookY,lookZ.
@@ -876,7 +979,7 @@ function boot() {
     if (params.get('tour') === '1') { flight = null; if (mode === 'aerial') startTour(); }
   };
   const home = aerialPose(view);
-  if (VIEWS[view].walkFirst || view==='solai' || reduceMotion || params.get('report') === '1' || params.get('intro') === '0' || params.get('mode') === 'walk') {
+  if (VIEWS[view].walkFirst || view==='solai' || opened || reduceMotion || params.get('report') === '1' || params.get('intro') === '0' || onFoot) {
     camera.position.copy(home.pos);
     camera.quaternion.copy(lookQuat(home.pos, home.target));
     introDone();
@@ -889,25 +992,31 @@ function boot() {
 
   // The captures attach reflection maps, so they run before the warm-up below.
   const reflect = () => {
-    if (!detail) return;
+    if (!reflects) return;
     updateNearby(camera.position, camera, true);
     const visible = campus.visible;
     campus.visible = true;
-    capturePorch(renderer, scene, block.group, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
+    capturePorch(renderer, scene, built.porch, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
     captureParking(renderer, scene, campus);
     campus.visible = visible;
     renderer.shadowMap.needsUpdate = true;
   };
-  reflect();
+  // Saved files hold the reflections of the day.
+  if (!opened) reflect();
 
   // Queue every shader before the first draw so the browser compiles them
   // together instead of stalling on each program in turn. The detail path
   // draws into a render target, which needs the linear, untonemapped variants.
-  const warm = detail ? new THREE.WebGLRenderTarget(1, 1) : null;
-  renderer.setRenderTarget(warm);
-  renderer.compile(scene, camera);
-  renderer.setRenderTarget(null);
-  warm?.dispose();
+  if (!opened) {
+    const warm = detail ? new THREE.WebGLRenderTarget(1, 1) : null;
+    renderer.setRenderTarget(warm);
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(null);
+    warm?.dispose();
+  }
+
+  // While parts arrive, reflections of a new light miss them and need another take.
+  let arriving = Boolean(opened), relit = look !== 'day', redraw = 0;
 
   // Day, golden hour and night. A short fade hides the light rebake.
   const fade = $('fade');
@@ -921,7 +1030,10 @@ function boot() {
   relight = (inside) => {
     applyLook(inside ? 'day' : look, lookCtx);
     refreshShadow();
+    // The captures see the glass too. Until it has its new reflections it shows the new sky.
+    if (reflects && !inside) for (const { material } of arrived()) if (material.isMeshStandardMaterial && material.envMap) material.envMap = scene.environment;
     if (!inside) reflect();
+    if (arriving) relit = true;
   };
   const switchLook = (key) => {
     look = key;
@@ -930,8 +1042,46 @@ function boot() {
     showLook();
     try { localStorage.setItem('campus-look', key); } catch { /* storage blocked */ }
   };
-  const setLook = (key) => {
-    if (!LOOKS[key] || key === look || fade.classList.contains('on')) return;
+  // Every light needs its own shaders. Made at the moment of the switch, they would freeze the page.
+  const blank = blankReflection();
+  const arrived = () => {
+    const meshes = [];
+    scene.traverse((o) => { if (o.material && o.layers.mask) meshes.push(o); });
+    return meshes;
+  };
+  const prepareLook = (key) => {
+    const meshes = arrived(), own = new Map();
+    let sky;
+    if (key !== 'day') meshes.push(...renderCampus.passes());
+    return compileInLight(renderer, scene, camera, detail, meshes, (on) => {
+      if (on) {
+        sky = scene.environment;
+        for (const { material } of meshes) if (material.isMeshStandardMaterial && material.envMap) own.set(material, material.envMap);
+      }
+      applyLook(on ? key : view === 'solai' ? 'day' : look, lookCtx, !on ? sky : key === 'day' ? savedDay().environment : blank);
+      for (const [material, map] of own) material.envMap = on ? blank : map;
+      if (!on) own.clear();
+    });
+  };
+  let wanted = look;
+  const setLook = async (key) => {
+    if (!LOOKS[key] || key === wanted || fade.classList.contains('on')) return;
+    wanted = key;
+    if (key === look) return hint.classList.remove('show');
+    let told = false;
+    const slow = setTimeout(() => {
+      told = true;
+      showHint(`Getting ${LOOKS[key].label.toLowerCase()} ready. One moment.`, 60000);
+    }, 400);
+    try {
+      await prepareLook(key);
+    } catch (error) {
+      console.warn('The light could not be prepared', error);
+    }
+    clearTimeout(slow);
+    if (told && wanted === key) hint.classList.remove('show');
+    // Another choice may have come in the meantime.
+    if (wanted !== key || key === look) return;
     if (reduceMotion) return switchLook(key);
     fade.classList.add('on');
     setTimeout(() => {
@@ -942,14 +1092,14 @@ function boot() {
   for (const b of lookButtons) b.addEventListener('click', () => setLook(b.dataset.look));
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyL' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
-    setLook(LOOK_KEYS[(LOOK_KEYS.indexOf(look) + 1) % LOOK_KEYS.length]);
+    setLook(LOOK_KEYS[(LOOK_KEYS.indexOf(wanted) + 1) % LOOK_KEYS.length]);
   });
   showLook();
   // Graphics level. Textures and planting are fixed when the tour opens. Everything else
   // here changes at once, so a visitor never waits for a reload.
   const governor = new GraphicsGovernor({ level: q.tier, auto: !chosenGraphics, dpr: window.devicePixelRatio || 1 });
   const graphicsButtons = [...document.querySelectorAll('[data-graphics]')], graphicsNow = $('graphics-now');
-  let graphics = q.tier, settled = 0, second = 0;
+  let graphics = q.tier, steady = 0, second = 0;
   const showGraphics = () => {
     status.graphics = document.body.dataset.graphics = graphics;
     const pressed = governor.auto ? 'auto' : graphics;
@@ -957,10 +1107,12 @@ function boot() {
     graphicsNow.textContent = `Graphics: ${governor.auto ? 'Auto, ' : ''}${LEVEL_NAMES[graphics]}${governor.fps ? `, ${Math.round(governor.fps)} fps` : ''}`;
   };
   const applyGraphics = ({ level, ratio }) => {
+    // Resizing the canvas clears it, so this frame has to draw.
+    redraw = 1;
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
     if (level === graphics) return;
     graphics = level;
-    settled = 0;
+    steady = 0;
     const next = levelSettings(level);
     setRange(next);
     setBlades(next.blades);
@@ -984,14 +1136,38 @@ function boot() {
     if (LEVELS.indexOf(governor.level) > LEVELS.indexOf(q.tier)) showHint('The finest textures and planting load the next time you open the tour.', 5000);
   });
   setBlades(q.blades);
+  status.shaded = detail;
   showGraphics();
+  // A tour that opened on a lighter level gets its contact shading later. The shaders for it
+  // are made in the background, so the change freezes nothing. Auto first has to stay on Ultra.
+  let shading = false;
+  const startShading = async () => {
+    if (detail || !canShade || shading || arriving || graphics !== 'high' || (governor.auto && steady < 10)) return;
+    shading = true;
+    try {
+      await compileInLight(renderer, scene, camera, true, [...arrived(), ...renderCampus.prepare()], () => {});
+      if (graphics !== 'high') return;
+      detail = true;
+      renderCampus.shade();
+      mirrorTarget.dispose();
+      mirrorTarget = makeMirror();
+      redraw = 1;
+      governor.rest(2);
+    } catch (error) {
+      console.warn('Contact shading could not be prepared', error);
+    } finally {
+      shading = false;
+      status.shaded = detail;
+    }
+  };
   // Once a second: the readout, and the level that Auto will start from next time.
   const everySecond = (now) => {
     if (now - second < 1000) return;
     second = now;
     status.fps = Math.round(governor.fps);
-    if (governor.auto && ++settled === 20) store('campus-graphics-learned', graphics);
+    if (++steady === 20 && governor.auto) store('campus-graphics-learned', graphics);
     if (explorer.matches(':popover-open')) showGraphics();
+    startShading();
   };
   const clock = new THREE.Clock();
   const proj = new THREE.Vector3();
@@ -999,22 +1175,23 @@ function boot() {
   let controlBoxes = null;
   function controlEdges() {
     if (controlBoxes) return controlBoxes;
-    const boxes = [...document.querySelectorAll('.tools')].map(el => el.getBoundingClientRect());
+    const boxes = [...document.querySelectorAll('.tools')].map(viewBox);
     if (boxes.every(box => box.width)) controlBoxes = boxes;
     return boxes;
   }
 
   function placeAnchor() {
+    const { width: w, height: h } = viewSize();
     for (const {el,point} of pins) {
       el.hidden = mode !== 'aerial' || view !== 'both';
       if(el.hidden) continue;
       projectOnGround(proj.copy(point), camera);
-      const x=(proj.x+1)*innerWidth/2, y=(1-proj.y)*innerHeight/2;
-      el.hidden=proj.z>1 || y<110 || y>innerHeight-90 || x<15 || x>innerWidth-15;
+      const x=(proj.x+1)*w/2, y=(1-proj.y)*h/2;
+      el.hidden=proj.z>1 || y<110 || y>h-90 || x<15 || x>w-15;
       if(el.hidden) continue;
       // Slide a label left of any control it would cover; the 7 px pointer sits below it.
       const half = el.offsetWidth / 2, top = y - el.offsetHeight - 7, gap = 8;
-      let left = Math.min(innerWidth-83,Math.max(83,x));
+      let left = Math.min(w-83,Math.max(83,x));
       for (const box of controlEdges()) {
         if (top < box.bottom + gap && y > box.top - gap && left - half < box.right + gap && left + half > box.left - gap) {
           left = box.left - gap - half;
@@ -1024,8 +1201,6 @@ function boot() {
     }
     if (mode !== 'aerial' || walkBtn.hidden) return;
     projectOnGround(proj.copy(anchor), camera);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
     let x = (proj.x * 0.5 + 0.5) * w;
     let y = (-proj.y * 0.5 + 0.5) * h;
     if (proj.z > 1) {
@@ -1106,16 +1281,75 @@ function boot() {
     // The first frames show everything, so nothing waits for its shader later.
     const all = levelSettings(graphics).inside || mode === 'aerial' || (status.frames || 0) < 4;
     const seen = all ? { courts: true, rooms: true } : insideSeenFrom(camera.position.x, camera.position.y, camera.position.z);
-    block.interior.visible = seen.rooms && mode !== 'aerial' && mode !== 'intro';
+    interior.visible = seen.rooms && mode !== 'aerial' && mode !== 'intro';
     if (courts[0].visible === seen.courts) return;
     for (const court of courts) court.visible = seen.courts;
     if (seen.courts) renderer.shadowMap.needsUpdate = true;
   }
 
-  const SHADOW_PAUSE = 1500;
+  // Fixed frames are compared without waiting for a clock.
+  const SHADOW_PAUSE = COMPARE_FRAME ? 0 : 1500;
   let shadowDue = Infinity;
+
+  const dashCard = $('dash-card'), dash = createDashCard(dashCard), speed = $('speed').querySelector('b');
+  const updateCarHud = (dt) => {
+    // Phones show the speed alone. The dials would hide the road.
+    if (mobile) {
+      const kmh = walk.ride ? String(Math.round(Math.abs(walk.ride.speed) * 3.6)) : '0';
+      if (speed.textContent !== kmh) speed.textContent = kmh;
+      return;
+    }
+    const ride = mode === 'walk' && walk.ride?.spec.cabin && walk.thirdPerson ? walk.ride : null;
+    dashCard.hidden = !ride;
+    if (ride) dash.update(ride, dt);
+  };
+
+  // Live rear-view mirror pass for 1st-person car driving (center + side mirrors share one light 256x112 target).
+  let mirrorCam = null;
+  // The mirror has to draw with the shaders of the main view. Any other kind of target
+  // makes the whole campus compile again, which froze the page on getting in.
+  const makeMirror = () => {
+    const target = new THREE.WebGLRenderTarget(256, 112, { depthBuffer: true, stencilBuffer: false });
+    return detail ? target : likeScreen(renderer, target);
+  };
+  let mirrorTarget = makeMirror();
+  const hangMirror = (mat) => {
+    if (mat.map === mirrorTarget.texture) return;
+    mat.map = mirrorTarget.texture;
+    mat.toneMapped = detail;
+    mat.onBeforeCompile = detail ? () => {} : (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv));');
+    };
+    mat.needsUpdate = true;
+  };
+  const mirrorRide = () => (mode === 'walk' && walk.ride?.spec.cabin && !walk.thirdPerson ? walk.ride : null);
+  const updateCarMirrors = () => {
+    const ride = mirrorRide();
+    if (ride) walk.mount?.setDriverGender?.(avatar.gender);
+    const mat = ride && walk.mount?.mirrorMat;
+    if (!mat) return;
+    mirrorCam ??= new THREE.PerspectiveCamera(56, 256 / 112, 0.25, 220);
+    hangMirror(mat);
+    const sin = Math.sin(ride.heading), cos = Math.cos(ride.heading);
+    const carGroup = walk.mount.group, pos = carGroup.position;
+    const px = pos.x + sin * 2.05, py = pos.y + 1.28, pz = pos.z + cos * 2.05;
+    mirrorCam.position.set(px, py, pz);
+    mirrorCam.lookAt(px + sin * 30, py - 0.35, pz + cos * 30);
+    const prevVis = carGroup.visible, prevShadow = renderer.shadowMap.needsUpdate, prevTarget = renderer.getRenderTarget();
+    carGroup.visible = false;
+    // Without shadows the shaders would differ too, so the last shadows stay.
+    renderer.shadowMap.needsUpdate = false;
+    renderer.setRenderTarget(mirrorTarget);
+    renderer.render(scene, mirrorCam);
+    renderer.setRenderTarget(prevTarget);
+    renderer.shadowMap.needsUpdate = prevShadow;
+    carGroup.visible = prevVis;
+  };
+
   function frame(now = performance.now()) {
-    const dt = Math.min(clock.getDelta(), 0.1);
+    // Compare the same instant even if a download spans hundreds of animation ticks.
+    if (COMPARE_FRAME && opened && status.frames >= 4 && document.body.dataset.sharp !== '1') return;
+    const dt = COMPARE_FRAME ? 1 / 60 : Math.min(clock.getDelta(), 0.1);
     windTime.value += dt;
     nightSky.material.uniforms.time.value = windTime.value;
     pool.update(mode === 'aerial' ? orbit.target : camera.position);
@@ -1131,9 +1365,10 @@ function boot() {
       // Camera and target move together, so the view needs no further update.
       if (view !== 'solai') keepTargetInside(orbit.target, camera.position, BOUND);
     }
-    guide.update(dt);
+    const waits = stillArriving();
+    if (!waits) guide.update(dt);
     // Nobody drives on behind the open map.
-    if (!$('map-dialog').open) walk.update(dt);
+    if (!waits && !$('map-dialog').open) walk.update(dt);
     orders.update(dt, mode === 'walk' && view !== 'solai');
     washing.update(dt, mode === 'walk' && view !== 'solai');
     if (walk.gesture && walk.gesture.kind !== 'dance') animals.greet();
@@ -1150,11 +1385,13 @@ function boot() {
       }
     }
     sounds.engine(mode === 'walk' ? walk.ride : null);
+    updateCarHud(dt);
     headlight.update(mode === 'walk' ? walk.ride : null, walk.mount?.group);
     castMovingShadow();
-    if (mode === 'walk') for (const turn of food.turnstiles) turn.update(dt, walk.pos);
+    if (mode === 'walk') for (const turn of world.rotors) turn.update(dt, walk.pos);
     updateTourControls();
-    vegetation.leafBurst.update(dt);
+    leafBurst.update(dt);
+    driftEffects.update(dt, mode === 'walk' ? walk.ride : null, walk.mount?.group.position, look);
     if (mode === 'walk' && walk.room !== lastRoom) {
       if (walk.room === 'lobby' && !lastRoom) showHint('Walk around reception to explore the modelled corridor. Room locations are approximate.', 7500);
       if (walk.room === 'corridor' && lastRoom==='lobby') showHint('Computer lab on your right. Classroom farther along on your left.', 5500);
@@ -1162,21 +1399,25 @@ function boot() {
       document.body.dataset.currentRoom = walk.room || '';
       status.room = walk.room;
     }
+    // A new level comes before the copies are chosen, because its shadows need them all.
+    // Frames wait while the campus arrives or shaders are made, which says nothing about the chip.
+    if (arriving || shading) governor.rest(2);
+    const next = COMPARE_FRAME ? null : governor.sample(now);
+    if (next) applyGraphics(next);
+    everySecond(now);
     hideInside();
     updateLawn(camera.position);
-    specks.update(camera.position, window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))), levelSettings(graphics).speck);
+    specks.update(camera.position, viewSize().height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))), levelSettings(graphics).speck);
     // A plant that changes detail keeps nearly the same shadow, so gather several changes
     // into one redraw. Doing it at each one made walking stutter every few steps.
     followShadow();
     if (now >= shadowDue) renderer.shadowMap.needsUpdate = true;
     if (renderer.shadowMap.needsUpdate) shadowDue = Infinity;
-    if (updateNearby(camera.position, camera, renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate)) shadowDue = Math.min(shadowDue, now + SHADOW_PAUSE);
+    // Shadows and the mirrors of a car also need what stands behind the camera.
+    if (updateNearby(camera.position, camera, renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate || Boolean(mirrorRide()))) shadowDue = Math.min(shadowDue, now + SHADOW_PAUSE);
     placeAnchor();
-    // Resizing the canvas clears it, so change the resolution before drawing.
-    // Otherwise the browser shows one blank frame and the page flashes.
-    const next = governor.sample(now);
-    if (next) applyGraphics(next);
-    everySecond(now);
+    if (settled()) return;
+    updateCarMirrors();
     renderCampus();
     captureReportView(canvas);
     status.frames = (status.frames || 0) + 1;
@@ -1187,7 +1428,10 @@ function boot() {
     if (status.frames === 3) {
       status.ready = true;
       document.body.dataset.ready = '1';
-      $('loader').classList.add('done');
+      $('loader').classList.add('ready');
+      // A phone that opens the plain link waits for a tap. Links to a place or a view open at once.
+      if (onFoot && mobile && !params.has('mode') && !params.has('focus')) offerStart();
+      else leaveLoader();
       if (params.has('shot')) $('loader').remove();
       if (autowalk && mode === 'walk') {
         if(params.has('jumpTest')){
@@ -1428,16 +1672,95 @@ function boot() {
       });
       if (status.errors.length) document.body.dataset.firstError = status.errors[0].slice(0, 300);
     }
-    if (status.frames === stopAt) renderer.setAnimationLoop(null);
+    if (status.frames === (COMPARE_FRAME || stopAt)) renderer.setAnimationLoop(null);
   }
   const autowalk = Number(params.get('autowalk')) || 0;
   const walkBack = Number(params.get('back')) || 0;
   const captureAt = params.has('capture') ? Number(params.get('capture')) || 8 : -1;
   const stopAt = Number(params.get('frames')) || (captureAt > 0 ? captureAt : -1);
+  // While the rest arrives, an unchanged picture is left alone. That frees the
+  // graphics card for the work.
+  const drawn = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+  const settled = () => {
+    // A capture wants only the finished picture. Drawing each step in software takes over 20 minutes.
+    if (captureAt > 0 && opened && status.frames > 3 && document.body.dataset.sharp !== '1') return true;
+    if (!arriving || (status.frames || 0) < 4 || mode !== 'aerial' || flight) return false;
+    if (!redraw && !renderer.shadowMap.needsUpdate && !document.querySelector('dialog[open]') && camera.position.distanceToSquared(drawn.at) < 1e-6 && camera.quaternion.angleTo(drawn.turn) < 1e-5) return true;
+    redraw = 0;
+    drawn.at.copy(camera.position);
+    drawn.turn.copy(camera.quaternion);
+    return false;
+  };
+  // A hidden tab draws nothing, and its campus still arrives.
+  const nextDraw = () => new Promise((done) => {
+    redraw = 1;
+    requestAnimationFrame(() => setTimeout(done));
+    setTimeout(done, 500);
+  });
+  async function openingView() {
+    const first = [];
+    scene.traverseVisible((o) => { if (o.material && o.layers.mask) first.push(o); });
+    await Promise.all([opened.painted(), compileAhead(renderer, scene, camera, detail, first)]);
+    status.photos = true;
+    renderer.shadowMap.needsUpdate = true;
+  }
+  async function restOfCampus() {
+    const ahead = new THREE.Vector3();
+    await opened.whole({
+      focus: () => {
+        if (goal) return goal;
+        if (mode === 'aerial' || mode === 'flying') return orbit.target;
+        return camera.getWorldDirection(ahead).multiplyScalar(30).add(camera.position);
+      },
+      ready: async (meshes) => {
+        // Shaders depend on what a mesh carries, so they wait for the shapes.
+        await compileAhead(renderer, scene, camera, detail, meshes);
+        await uploadAhead(renderer, scene, camera, detail, meshes);
+        for (const o of meshes) {
+          o.layers.set(0);
+          // A shadow comes with its mesh, not after it.
+          if (o.castShadow) renderer.shadowMap.needsUpdate = true;
+        }
+        specks.add(meshes);
+        await nextDraw();
+      },
+      pause: breathe,
+      trouble: () => { if (goal && !startingOver && !offline()) showHint('The connection is slow. Still trying to load this place.', 60000); },
+    });
+    if (relit) reflect();
+    arriving = false;
+    if (!opened.has(orbit.target, Infinity)) console.error('Parts of the saved campus could not be loaded');
+    document.body.dataset.whole = '1';
+    // A capture compares fixed frames and must not change meanwhile.
+    if (captureAt < 0) await prepareRides();
+    // Full-size surfaces are the largest download, so phones and saved data go without.
+    if (!mobile && !navigator.connection?.saveData) {
+      // Once they are here, the still picture waits again, so the swap takes a moment only.
+      await opened.sharpen(() => {
+        arriving = true;
+        return idle(renderer);
+      }).catch((error) => console.warn('Full-size surfaces unavailable', error));
+      arriving = false;
+    }
+    document.body.dataset.sharp = '1';
+    if (captureAt < 0) await prepareLooks();
+  }
+  // Gets the things ready that nobody sees at first, so their first use freezes nothing.
+  async function prepareRides() {
+    for (const { mirrorMat } of await garage.prepare(breathe)) if (mirrorMat) hangMirror(mirrorMat);
+    // What the visitor sees has its shaders already.
+    const fresh = arrived().filter((o) => [].concat(o.material).some((m) => !renderer.properties.get(m).currentProgram));
+    await compileAhead(renderer, scene, camera, detail, fresh);
+  }
+  // Phones prepare another light when it is asked for, to spare their memory.
+  async function prepareLooks() {
+    if (!mobile) for (const key of LOOK_KEYS) if (key !== look) await prepareLook(key);
+    document.body.dataset.prepared = '1';
+  }
   // Photographed surfaces arrive after the first view. The generated ones stay if they cannot load.
-  const photographed = params.get('photos') === '0' ? Promise.resolve() : loadSurfacePhotos(q.tier).then((photos) => {
+  const photographed = opened || params.get('photos') === '0' ? Promise.resolve() : loadSurfacePhotos(q.tier).then((photos) => {
     if (!photos) return;
-    applySurfacePhotos(photos, tex, scene);
+    applySurfacePhotos(photos, built.tex, scene);
     lookCtx.dome = photoSky(photos.sky);
     scene.add(lookCtx.dome);
     photographDay(look, lookCtx);
@@ -1445,18 +1768,66 @@ function boot() {
     governor.rest(3);
     status.photos = true;
   }).catch((error) => console.warn('Surface photos unavailable', error));
-  if (captureAt > 0) photographed.then(() => renderer.setAnimationLoop(frame));
-  else renderer.setAnimationLoop(frame);
+  if (opened) {
+    try {
+      await openingView();
+    } catch (error) {
+      // Nothing is on screen yet, so the page starts again and builds its own campus.
+      console.warn('The saved campus did not open', error);
+      buildInstead();
+      return;
+    }
+  }
+  if (captureAt > 0) await photographed;
+  renderer.setAnimationLoop(frame);
+  if (opened) restOfCampus().catch((error) => console.error('The rest of the campus did not load', error));
+  if (SAVE_CAMPUS && saving) window.__saveCampus = async () => {
+    await photographed;
+    if (!status.photos || look !== 'day') throw new Error('Save the campus by day and with its photographs');
+    renderer.setAnimationLoop(null);
+    // The files hold every copy, also those outside this picture or too small for it.
+    updateNearby(camera.position);
+    specks.update(camera.position, 1, 0);
+    return captureCampus({ campus: { group: campus, world: { ...world, circles: fixedCircles }, interior, ...built }, scene, renderer, sky: lookCtx.dome.material.uniforms.map.value, stamp, send: async (name, body) => {
+      const { ok } = await fetch(`/save/${name}`, { method: 'POST', body });
+      if (!ok) throw new Error(`Could not store ${name}`);
+    } });
+  };
 
+  let turnTold = false;
   const fit = () => {
     controlBoxes = null;
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const { width, height } = viewSize();
+    camera.aspect = width / height;
     camera.fov = viewFov(camera.aspect);
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(width, height);
+    redraw = 1;
   };
-  fit();
-  window.addEventListener('resize', fit);
+  phoneView = createPhoneView({ touch: mobile, onChange(sideways) {
+    fit();
+    if (!sideways) return $('turn-phone').classList.remove('show');
+    if (turnTold) return;
+    turnTold = true;
+    $('turn-phone').querySelector('span').textContent = 'Turn your phone';
+    $('turn-phone').classList.add('show');
+    setTimeout(() => $('turn-phone').classList.remove('show'), 4500);
+  } });
+  if (mobile) {
+    explorer.prepend(walkToggles, $('sound'), aerialBtn);
+    const full = $('full-screen');
+    const syncFull = () => { full.hidden = Boolean(document.fullscreenElement) || !(phoneView.canFill || phoneView.needsHomeScreen); };
+    syncFull();
+    document.addEventListener('fullscreenchange', syncFull);
+    full.addEventListener('click', () => {
+      explorer.hidePopover();
+      if (phoneView.canFill) phoneView.fillScreen();
+      else homeScreenTip();
+    });
+    aerialBtn.addEventListener('click', () => { if (explorer.matches(':popover-open')) explorer.hidePopover(); });
+    $('report-open').addEventListener('click', phoneView.allowUpright);
+    $('report-dialog').addEventListener('close', phoneView.keepLandscape);
+  }
   status.blockCentre = [BLOCK.x, BLOCK.z];
   // The file-only companion asks for a single surface hit on demand.
   // No per-frame picking or photo metadata in the hosted tour.
@@ -1485,14 +1856,13 @@ function boot() {
 
 requestAnimationFrame(() =>
   setTimeout(() => {
-    try {
-      boot();
-    } catch (err) {
+    boot().catch((err) => {
       status.errors.push(String(err && err.stack ? err.stack : err));
       document.body.dataset.errors = String(status.errors.length);
       document.body.dataset.firstError = String(err && err.message).slice(0, 300);
+      $('loader').classList.replace('lit', 'failed') || $('loader').classList.add('failed');
       $('loader').querySelector('p').textContent = 'This browser could not start the 3D view. Try a recent Chrome, Edge, Safari or Firefox.';
       throw err;
-    }
+    });
   }, 30),
 );

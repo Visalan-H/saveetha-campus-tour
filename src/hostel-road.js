@@ -40,14 +40,15 @@ export function grained(material, tex, metres, { depth = 1.6, contrast = 2 } = {
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (sh, renderer) => {
     before?.call(material, sh, renderer);
+    sh.uniforms.uGrainContrast = { value: Number(contrast.toFixed(2)) };
     // Two sizes of the same photograph hide its repeat.
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'uniform float uGrainContrast;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       #ifdef PHOTO_GRAIN
         vec3 grain = texture2D(bumpMap, vBumpMapUv).rgb * texture2D(bumpMap, mat2(.31, .06, -.06, .31) * vBumpMapUv + .37).rgb;
-        diffuseColor.rgb *= pow(clamp(grain / vec3(.856, .835, .775), 0., 1.6), vec3(${contrast.toFixed(2)}));
+        diffuseColor.rgb *= pow(clamp(grain / vec3(.856, .835, .775), 0., 1.6), vec3(uGrainContrast));
       #endif`);
   };
-  material.customProgramCacheKey = () => `plaster-grain-${contrast}`;
+  material.customProgramCacheKey = () => 'plaster-grain';
   return material;
 }
 
