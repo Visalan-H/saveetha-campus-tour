@@ -140,7 +140,16 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
     const back = scene.background, stale = r.shadowMap.needsUpdate, auto = r.shadowMap.autoUpdate, before = r.getRenderTarget(), clear = r.getClearColor(scene.fog.color.clone()), alpha = r.getClearAlpha();
     const w = r.domElement.width * 2, h = r.domElement.height * 2, target = new Target(w, h), pixels = new Uint8Array(w * h * 4);
     scene.background = null; r.shadowMap.needsUpdate = false; r.shadowMap.autoUpdate = false;
+    // A shader the phone refuses is named in the results, and its objects count as seen.
+    const refused = new Map();
+    r.debug.onShaderError = (gl, program, vs, fs) => {
+      const log = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].map((t) => (t || '').trim()).join(' | ');
+      const line = +/ERROR: \d+:(\d+)/.exec(log)?.[1], bad = gl.getShaderParameter(vs, gl.COMPILE_STATUS) ? fs : vs;
+      refused.set(program, log.slice(0, 300) + (line ? ' >> ' + gl.getShaderSource(bad).split(String.fromCharCode(10)).slice(line - 2, line + 1).join(' ') : ''));
+    };
     r.setClearColor(0, 0); r.setRenderTarget(target); r.clear(); r.render(scene, p.eye);
+    r.debug.onShaderError = null;
+    const failed = solid.map((o) => [].concat(o.material).some((m) => refused.has(r.properties.get(m).currentProgram?.program)));
     r.readRenderTargetPixels(target, 0, 0, w, h, pixels);
     r.setRenderTarget(before); r.setClearColor(clear, alpha);
     scene.background = back; r.shadowMap.needsUpdate = stale; r.shadowMap.autoUpdate = auto;
@@ -149,8 +158,8 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
     target.dispose();
     const seen = new Uint8Array(next);
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3]) seen[pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16] = 1;
-    p.shown = solid.map((o, i) => [o, Array.from({ length: o.isInstancedMesh ? o.count : 1 }, (_, n) => n).filter((n) => seen[ids[i] + n])]);
-    p.seen = { objects: solid.length, left: p.shown.filter(([, l]) => l.length).length, copies: next - 1, copiesLeft: p.shown.reduce((n, [, l]) => n + l.length, 0), always: other.length };
+    p.shown = solid.map((o, i) => [o, Array.from({ length: o.isInstancedMesh ? o.count : 1 }, (_, n) => n).filter((n) => failed[i] || seen[ids[i] + n])]);
+    p.seen = { objects: solid.length, left: p.shown.filter(([, l]) => l.length).length, copies: next - 1, copiesLeft: p.shown.reduce((n, [, l]) => n + l.length, 0), always: other.length, refused: [...new Set(refused.values())], unsure: solid.flatMap((o, i) => failed[i] ? [o.name + ':' + [].concat(o.material)[0].type + ':' + [].concat(o.material)[0].name] : []).slice(0, 20) };
   };
   const onlySeen = () => {
     for (const [o, list] of p.shown) {
