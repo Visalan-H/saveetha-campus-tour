@@ -25,32 +25,45 @@ test('only an idle single-session mobile plan qualifies', () => {
   ]) assert.throws(() => checkPlan({ ...plan, ...change }));
 });
 
-for (const renders of [true, false]) {
-  test(`release the only session when render succeeds: ${renders}`, async () => {
-    const calls = [];
-    const request = async (method, path, body) => {
+// Answers like a browser that draws 30 frames each second.
+function fakeBrowser(error) {
+  const calls = [], opened = [];
+  let tier, at = 0;
+  return {
+    calls, opened,
+    request: async (method, path, body) => {
       calls.push([method, path]);
-      if (path === '/session') return { sessionId: 'safari' };
-      if (body?.script?.includes('__campus')) return renders;
-      return true;
-    };
-    if (renders) await testTour(request, DEVICES[0]);
-    else await assert.rejects(testTour(request, DEVICES[0]), /render/);
-    assert.equal(calls.filter(([, path]) => path === '/session').length, 1);
-    assert.equal(calls.filter(([, path]) => path.endsWith('/url')).length, renders ? 2 : 1);
-    assert.deepEqual(calls.at(-1), ['DELETE', '/session/safari']);
-  });
+      if (path === '/session') return { sessionId: 'one', asked: opened.push(body.capabilities.alwaysMatch) };
+      if (path.endsWith('/url')) tier = new URL(body.url).searchParams.get('q');
+      if (!body?.script?.includes('__campus')) return true;
+      at += 1000;
+      return { error, ready: true, drawn: true, quality: tier, frames: at * 0.03, at };
+    },
+  };
 }
+const noWait = async () => {};
 
-test('cover a real Android phone, a real iPhone and Mac Safari', async () => {
-  const asked = [];
+test('load each graphics setting, then the checklist, in one session', async () => {
+  const { calls, request } = fakeBrowser();
+  assert.deepEqual(await testTour(request, DEVICES.at(-1), noWait), ['low 30 fps', 'mid 30 fps', 'high 30 fps']);
+  assert.equal(calls.filter(([, path]) => path === '/session').length, 1);
+  assert.equal(calls.filter(([, path]) => path.endsWith('/url')).length, 4);
+  assert.deepEqual(calls.at(-1), ['DELETE', '/session/one']);
+});
+
+test('report a page error and still end the session', async () => {
+  const { calls, request } = fakeBrowser('shader failed');
+  await assert.rejects(testTour(request, DEVICES[0], noWait), /^Error: low, .*render: shader failed/);
+  assert.equal(calls.filter(([, path]) => path.endsWith('/url')).length, 1);
+  assert.deepEqual(calls.at(-1), ['DELETE', '/session/one']);
+});
+
+test('phones skip high, which the tour never picks for them', async () => {
   for (const device of DEVICES) {
-    await testTour(async (method, path, body) => {
-      if (path === '/session') asked.push(body.capabilities.alwaysMatch);
-      return path === '/session' ? { sessionId: 'one' } : true;
-    }, device);
+    const { opened, request } = fakeBrowser();
+    const speeds = await testTour(request, device, noWait);
+    assert.equal(speeds.length, device.realMobile ? 2 : 3, device.name);
+    assert.equal(opened[0]['bstack:options'].tiers, undefined);
   }
-  assert.deepEqual(asked.map((a) => [a.browserName, a['bstack:options'].deviceName, a['bstack:options'].realMobile]), [
-    ['chrome', 'Samsung Galaxy S23', true], ['safari', 'iPhone 15', true], ['safari', undefined, undefined],
-  ]);
+  assert.deepEqual(DEVICES.filter((d) => !d.realMobile).map((d) => d.name), ['Mac Safari', 'Windows Chrome']);
 });
