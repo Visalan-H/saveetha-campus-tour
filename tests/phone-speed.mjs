@@ -191,13 +191,14 @@ async function pictures() {
     try {
       const info = await runPage({ html, query: 'intro=0&q=mid&capture=100000&' + query, store: (name, body) => { files[name] = body; }, script: `
         const late = performance.now() + 900000, wait = async (ready) => { while (!ready()) { if (performance.now() > late) throw Error('Stuck at ' + JSON.stringify({ ...document.body.dataset, frames: window.__campus?.frames })); await new Promise((r) => setTimeout(r, 200)); } };
-        await wait(() => document.body.dataset.sharp === '1' && __probe.campus());
+        await wait(() => (document.body.dataset.sharp === '1' || (document.querySelector('script[src^=surface-photos]') && __campus.photos)) && __probe.campus());
         __probe.lock();
         await wait(() => __probe.eye);
         const from = __campus.frames; await wait(() => __campus.frames > from + 2);
         __probe.renderer.setAnimationLoop(null);
-        for (const [i, name] of [...__probe.names, 'normal'].entries()) await fetch('/save/' + i, { method: 'POST', body: await __probe.picture(name) });
-        return { names: __probe.names, simpler: __probe.simpler };` });
+        const names = __probe.names.filter((n) => !/without light|no sky|no wind|no plants/.test(n));
+        for (const [i, name] of [...names, 'normal'].entries()) await fetch('/save/' + i, { method: 'POST', body: await __probe.picture(name) });
+        return { names, simpler: __probe.simpler };` });
       console.log(view, JSON.stringify(info.simpler));
       const raw = async (b) => sharp(b).removeAlpha().raw().toBuffer(), base = await raw(files[0]);
       for (const [i, name] of [...info.names, 'normal again'].entries()) {
