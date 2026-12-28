@@ -3,11 +3,11 @@
 import { DEVICES, checkExpiry, checkPlan } from './browserstack.mjs';
 
 // Three.js reports each scene and renderer to this object when it exists.
-export const PROBE = `<script>
+export const PROBE = String.raw`<script>
 window.__probe = { scenes: [] };
 window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __probe.scenes.push(detail); else if (detail.isWebGLRenderer) __probe.renderer = detail; } };
 (() => {
-  const p = window.__probe, hidden = new Set(), swapped = new Map(), arrays = new Map(), copies = new Map();
+  const p = window.__probe, swapped = new Map(), arrays = new Map(), copies = new Map(), added = [];
   const parts = new Map();
   const kind = (o) => {
     if (!o.isMesh) return null;
@@ -24,7 +24,6 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
   const size = (s) => { let n = 0; s.traverse(() => n++); return n; };
   p.campus = () => (p.found ??= p.scenes.map((s) => [size(s), s]).sort((x, y) => y[0] - x[0])[0][1]);
   const each = (test, change) => p.campus().traverse((o) => { if (o.isMesh && test(kind(o), o)) change(o); });
-  const hide = (kinds) => each((k, o) => kinds.includes(k) && o.layers.mask === 1, (o) => { o.layers.set(9); hidden.add(o); });
   const swap = (make) => each((k) => k === 'leaves', (o) => {
     if (!copies.has(o.material)) copies.set(o.material, make(o.material));
     swapped.set(o, o.material); o.material = copies.get(o.material);
@@ -42,23 +41,74 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
     });
   };
   const show = () => {
-    for (const o of hidden) o.layers.set(0);
     for (const [o, m] of swapped) o.material = m;
     for (const [o, [at, tone, count]] of arrays) { o.instanceMatrix.array.set(at); o.instanceMatrix.needsUpdate = true; if (tone) { o.instanceColor.array.set(tone); o.instanceColor.needsUpdate = true; } o.count = count; }
-    hidden.clear(); swapped.clear(); arrays.clear(); copies.clear(); p.receive?.forEach((o) => { o.receiveShadow = true; }); p.receive = [];
+    for (const o of added.splice(0)) { o.parent.remove(o); o.dispose(); }
+    swapped.clear(); arrays.clear(); copies.clear();
   };
   p.census = () => { const out = {}; each(() => true, (o) => { if (!o.visible) return; const e = out[kind(o)] ??= [0, 0]; e[0]++; e[1] += Math.round((o.geometry.index?.count ?? o.geometry.attributes.position?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1)); }); return out; };
   const flat = (m) => { let Basic; each(() => !Basic, (o) => { if (o.material.isMeshBasicMaterial) Basic = o.material.constructor; }); return new Basic({ map: m.map, alphaTest: m.alphaTest, side: m.side, vertexColors: m.vertexColors, alphaToCoverage: m.alphaToCoverage }); };
+  // The same leaf light with the costly parts taken out. Shine is a fitted average (.0044)
+  // and one smooth sky reading serves both the soft light and the reflection.
+  const LEAN = [
+    '#undef RE_Direct', '#undef RE_IndirectDiffuse', '#undef RE_IndirectSpecular',
+    '#define RE_Direct(l, a, n, b, c, m, r) r.directDiffuse += saturate(dot(n, l.direction)) * l.color * (m.diffuseContribution * .2986 + .0044)',
+    '#define RE_IndirectDiffuse(e, a, n, b, c, m, r) r.indirectDiffuse += e * m.diffuseContribution * .3024',
+    '#define RE_IndirectSpecular(d, e, f, a, n, b, c, m, r) r.indirectDiffuse += e * m.diffuseContribution * .3024; r.indirectSpecular += e * .0159', '',
+  ].join('\n');
+  const leaner = ({ sky = true, half = false, still = false } = {}) => (m) => {
+    const c = m.clone();
+    c.onBeforeCompile = (s, r) => {
+      const plain = s.vertexShader;
+      m.onBeforeCompile(s, r);
+      if (still) s.vertexShader = plain;
+      const put = (from, to) => { if (!s.fragmentShader.includes(from)) throw Error('Leaf shader has no ' + from); s.fragmentShader = s.fragmentShader.replace(from, () => to); };
+      put('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + LEAN);
+      put('#include <lights_physical_fragment>', 'PhysicalMaterial material;\nmaterial.diffuseContribution = diffuseColor.rgb;');
+      put('#include <lights_fragment_begin>', '#undef STANDARD\n#include <lights_fragment_begin>\n#define STANDARD');
+      put('#include <lights_fragment_maps>', sky ? '#ifdef USE_ENVMAP\niblIrradiance += getIBLIrradiance(geometryNormal);\n#endif' : '');
+      if (half) { put('vec2 sprayTexel', 'highp vec2 sprayTexel'); put('void main() {', 'precision mediump float;\nvoid main() {'); }
+    };
+    c.customProgramCacheKey = () => m.customProgramCacheKey() + 'lean' + sky + half + still;
+    return c;
+  };
+  // Trees past 200 m take the shape that the skyline trees already have.
+  const triangles = (o) => (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+  const simpler = () => {
+    let plain;
+    each((k, o) => k === 'leaves' && !o.castShadow && !o.receiveShadow, (o) => { if (!plain || triangles(o) < triangles(plain)) plain = o; });
+    const eye = p.eye.matrixWorld.elements, todo = [];
+    each((k, o) => k === 'leaves' && o.visible && o.castShadow && o.layers.mask === 1 && triangles(o) >= 500 && triangles(o) <= 1000, (o) => {
+      o.geometry.computeBoundingSphere();
+      if (o.geometry.boundingSphere.radius > 2.5) todo.push(o);
+    });
+    p.simpler = [todo.length, 0, triangles(plain)];
+    for (const o of todo) {
+      const at = o.instanceMatrix.array, far = [], near = [];
+      for (let i = 0; i < o.count; i++) (Math.hypot(at[i * 16 + 12] - eye[12], at[i * 16 + 14] - eye[14]) > 200 ? far : near).push(i);
+      if (!far.length) continue;
+      p.simpler[1] += far.length;
+      const extra = new o.constructor(plain.geometry, o.material, far.length);
+      extra.instanceColor = new o.instanceColor.constructor(new Float32Array(far.length * 3), 3);
+      far.forEach((i, n) => { extra.instanceMatrix.array.set(at.subarray(i * 16, i * 16 + 16), n * 16); extra.instanceColor.array.set(o.instanceColor.array.subarray(i * 3, i * 3 + 3), n * 3); });
+      extra.matrixAutoUpdate = false; extra.matrix.copy(o.matrix); extra.matrixWorld.copy(o.matrixWorld);
+      o.parent.add(extra); added.push(extra);
+      if (!arrays.has(o)) arrays.set(o, [at.slice(), o.instanceColor.array.slice(), o.count]);
+      const [from, paint] = arrays.get(o);
+      near.forEach((i, n) => { at.set(from.subarray(i * 16, i * 16 + 16), n * 16); o.instanceColor.array.set(paint.subarray(i * 3, i * 3 + 3), n * 3); });
+      o.count = near.length; o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true;
+    }
+  };
   const setups = {
-    normal: () => {}, 'no leaves': () => hide(['leaves']), 'no fronds': () => hide(['fronds']), 'no trunks': () => hide(['trunks']), 'no lawn': () => hide(['lawn']), 'no vehicles': () => hide(['vehicles']),
-    'no plants': () => hide(['leaves', 'fronds', 'trunks', 'lawn']), 'no buildings or ground': () => hide(['rest']),
+    normal: () => {},
     'leaves without light': () => swap(flat),
-    'leaves with hard edges': () => swap((m) => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.alphaToCoverage = false; return c; }),
-    'leaves without shadows on them': () => { p.receive = []; each((k, o) => k === 'leaves' && o.receiveShadow, (o) => { o.receiveShadow = false; p.receive.push(o); }); },
-    'nearest leaves first': () => relist(['leaves', 'fronds', 'trunks'], (list) => list.sort((x, y) => x[2] - y[2])),
-    'only plants in the picture': () => relist(['leaves', 'fronds', 'trunks'], (list) => list.filter(([, ahead, , aside]) => ahead > -8 && aside < ahead * 1.35 + 12)),
+    'lean leaves': () => swap(leaner()),
+    'lean leaves, no sky reading': () => swap(leaner({ sky: false })),
+    'lean leaves, half precision': () => swap(leaner({ half: true })),
+    'lean leaves, half precision, no wind': () => swap(leaner({ half: true, still: true })),
+    'simpler far trees': () => simpler(),
+    'lean leaves, half precision, simpler far trees': () => { simpler(); swap(leaner({ half: true })); },
     'no plants past 200 m': () => relist(['leaves', 'fronds', 'trunks'], (list) => list.filter((c) => c[2] < 200)),
-    'quarter pixels': () => p.ratio(p.full / 2),
   };
   p.names = Object.keys(setups);
   p.lock = () => {
@@ -70,6 +120,13 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
     r.render = (...a) => { if (a[0] === p.campus() && a[1].isPerspectiveCamera) p.eye = a[1]; const t = performance.now(); draw(...a); p.cpu += performance.now() - t; };
     p.cpu = 0; p.ratio(p.full);
   };
+  // Draws one still moment again with another setup, so nothing else differs between two pictures.
+  p.picture = async (name) => {
+    show(); setups[name]();
+    p.renderer.render(p.campus(), p.eye);
+    const canvas = p.renderer.domElement, blob = new Promise((done) => canvas.toBlob(done));
+    return blob;
+  };
   p.run = (name, ms) => {
     p.done = null; show(); p.ratio(p.full); setups[name]();
     const start = performance.now(); let from = 0, last = 0, seen = 0, gaps = [];
@@ -80,7 +137,7 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
       if (now - start < 3500 + ms) return requestAnimationFrame(tick);
       gaps.sort((a, b) => a - b);
       const n = gaps.length, at = (q) => Math.round(gaps[Math.min(n - 1, Math.floor(n * q))] * 10) / 10;
-      p.done = { name, fps: Math.round(n * 10000 / (last - from)) / 10, middle: at(0.5), slow: at(0.95), cpu: Math.round(p.cpu / n * 10) / 10, calls: __campus.calls, tris: __campus.triangles };
+      p.done = { name, fps: Math.round(n * 10000 / (last - from)) / 10, middle: at(0.5), slow: at(0.95), cpu: Math.round(p.cpu / n * 10) / 10, simpler: name.includes('simpler') ? p.simpler : undefined, calls: __campus.calls, tris: __campus.triangles };
     };
     requestAnimationFrame(tick);
   };
@@ -121,7 +178,41 @@ export async function measure(request, { name, browserName, tiers, ...device }, 
   }
 }
 
+// Matched pictures from a build machine, which draws in software.
+async function pictures() {
+  const { mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { runPage } = await import('../tools/run-page.mjs');
+  const { default: sharp } = await import('sharp');
+  const html = readFileSync('index.html', 'utf8').replace('<head>', () => '<head>' + PROBE), out = 'tests/out/leaves', failed = [];
+  mkdirSync(out, { recursive: true });
+  const views = { college: Object.values(PLACES)[0], parking: Object.values(PLACES)[1], night: Object.values(PLACES)[0] + '&look=night' };
+  for (const [view, query] of Object.entries(views)) {
+    const files = {};
+    try {
+      const info = await runPage({ html, query: 'intro=0&q=mid&capture=100000&' + query, store: (name, body) => { files[name] = body; }, script: `
+        const late = performance.now() + 900000, wait = async (ready) => { while (!ready()) { if (performance.now() > late) throw Error('Stuck at ' + JSON.stringify({ ...document.body.dataset, frames: window.__campus?.frames })); await new Promise((r) => setTimeout(r, 200)); } };
+        await wait(() => document.body.dataset.sharp === '1' && __probe.campus());
+        __probe.lock();
+        await wait(() => __probe.eye);
+        const from = __campus.frames; await wait(() => __campus.frames > from + 2);
+        __probe.renderer.setAnimationLoop(null);
+        for (const [i, name] of [...__probe.names, 'normal'].entries()) await fetch('/save/' + i, { method: 'POST', body: await __probe.picture(name) });
+        return { names: __probe.names, simpler: __probe.simpler };` });
+      console.log(view, JSON.stringify(info.simpler));
+      const raw = async (b) => sharp(b).removeAlpha().raw().toBuffer(), base = await raw(files[0]);
+      for (const [i, name] of [...info.names, 'normal again'].entries()) {
+        const now = await raw(files[i]); let sum = 0, big = 0, lean = 0;
+        for (let j = 0; j < base.length; j++) { const d = now[j] - base[j]; sum += Math.abs(d); lean += d; if (Math.abs(d) > 24) big++; }
+        console.log(`  ${name}: mean ${(sum / base.length).toFixed(2)}, shift ${(lean / base.length).toFixed(2)}, over 24 levels ${(100 * big / base.length).toFixed(2)}%`);
+        writeFileSync(`${out}/${view}-${name.replace(/[^a-z0-9]+/g, '-')}.png`, files[i]);
+      }
+    } catch (error) { failed.push(view); console.error(view, error.message); }
+  }
+  if (failed.length) process.exit(1);
+}
+
 if (import.meta.main) {
+  if (process.argv.includes('--pictures')) { await pictures(); process.exit(0); }
   const { api } = await import('./browserstack.mjs');
   if (process.argv.includes('--page')) { process.stdout.write((await import('node:fs')).readFileSync('index.html', 'utf8').replace('<head>', () => '<head>' + PROBE)); process.exit(0); }
   const { env } = process;
