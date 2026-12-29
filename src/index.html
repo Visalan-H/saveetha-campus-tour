@@ -356,6 +356,9 @@
     pointer-events: none;
   }
   #dash-card svg { display: block; width: 100%; height: auto; }
+  #dash-card svg[hidden], #bike-keys[hidden] { display: none; }
+  #bike-keys { display: flex; justify-content: center; gap: 10px; margin-top: 6px; padding-top: 5px; border-top: 1px solid #262a31; font-size: 11px; color: #9ca3af; }
+  #bike-keys kbd { margin-right: 3px; }
   @media (max-height: 520px) { #dash-card { width: 212px; padding: 6px; } }
   #ride-keys h2 { margin: 0 0 10px; font: 600 13px/1 var(--font); }
   #ride-keys dl { display: grid; gap: 6px; margin: 0; }
@@ -769,7 +772,8 @@
       <div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Steer</dd></div>
       <div><dt><kbd>S</kbd></dt><dd id="ride-stop">Brake</dd></div>
       <div><dt><kbd>Shift</kbd></dt><dd>Go faster</dd></div>
-      <div><dt><kbd>H</kbd><kbd>Space</kbd></dt><dd>Horn</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Drift</dd></div>
+      <div><dt><kbd>H</kbd></dt><dd>Horn</dd></div>
       <div><dt><kbd>V</kbd></dt><dd>Change view</dd></div>
       <div><dt><kbd>M</kbd></dt><dd>Map</dd></div>
       <div><dt><kbd>B</kbd></dt><dd id="ride-off">Get off</dd></div>
@@ -831,6 +835,31 @@
         <path d="M96 128 Q97 104 122 104 Q147 104 148 128" fill="none" stroke="#2d3138" stroke-width=".9"/>
       </g>
     </svg>
+    <svg id="bike-dash" viewBox="0 0 244 128" fill="none" aria-hidden="true" hidden>
+      <defs>
+        <clipPath id="bd-clip"><rect x="0" y="0" width="244" height="128" rx="6"/></clipPath>
+      </defs>
+      <g clip-path="url(#bd-clip)">
+        <!-- Rounded matte-black 2-wheeler instrument pod matching 1st-person dash -->
+        <rect x="10" y="4" width="224" height="114" rx="28" fill="#1e2228" stroke="#353b44" stroke-width="1.5"/>
+        <path d="M40 7 H204" stroke="#3f4650" stroke-width="1" stroke-linecap="round" opacity=".55"/>
+        <!-- Left big analog speedometer (0-100 km/h) -->
+        <g id="bd-speed" transform="translate(86,60) scale(1.1)"></g>
+        <!-- Right smaller fuel gauge (E-F) -->
+        <g id="bd-fuel" transform="translate(182,53)"></g>
+        <!-- 3 indicator LEDs beneath the fuel gauge -->
+        <circle id="bd-led-grn" cx="163" cy="96" r="5" fill="#86efac"/>
+        <circle id="bd-led-amb" cx="182" cy="96" r="5" fill="#fcd34d"/>
+        <circle id="bd-led-blu" cx="201" cy="96" r="5" fill="#93c5fd"/>
+        <!-- Curved dark handlebar peeking across the bottom -->
+        <g id="bd-bar" transform="translate(122,124)">
+          <path d="M-126 -6 Q0 12 126 -6" stroke="#08090b" stroke-width="15" stroke-linecap="round" fill="none"/>
+          <path d="M-126 -6 Q0 12 126 -6" stroke="#181b20" stroke-width="10" stroke-linecap="round" fill="none"/>
+          <path d="M-122 -9 Q0 9 122 -9" stroke="#323740" stroke-width="1.2" stroke-linecap="round" fill="none"/>
+        </g>
+      </g>
+    </svg>
+    <div id="bike-keys" hidden><span><kbd>Space</kbd>Drift</span><span><kbd>H</kbd>Horn</span></div>
   </aside>
   <div id="explorer" popover aria-label="Explore grounds">
     <nav class="views" aria-label="Choose a landmark">

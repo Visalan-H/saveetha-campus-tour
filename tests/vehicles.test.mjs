@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { Color, Scene } from 'three';
-import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, triggerMirrorHit, carCrashPitch, carCrashShake } from '../src/bicycle.js';
+import { Color, PerspectiveCamera, Scene } from 'three';
+import { BICYCLE, newRide, stepRide, carBrakeJerkPitch, carTelemetry, triggerCarCrash, triggerMirrorHit, triggerBikeBrace, triggerBikeFall, bikeBraceLean, bikeFallRoll, bikeFallDrop, carCrashPitch, carCrashShake } from '../src/bicycle.js';
+import { WalkControls } from '../src/walk.js';
 import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
 import { BOUND, bikeSlots, LOT, lotPoint, PARKING, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
 import { carSurfaceAt, createDriftEffects } from '../src/car-drift.js';
 import { createGarage, parkVehicle, vehicleBox, VEHICLES } from '../src/vehicles.js';
 import { carPieces } from '../src/cars.js';
+import { bikePieces } from '../src/bikes.js';
 
 const EXIT_DISTANCE = 15;
 const MAX_REVERSALS = 2;
@@ -446,4 +448,137 @@ test('side scrapes bend left and right car mirrors independently and break them 
   assert.ok(pieces.wingMirrors?.L?.pivot && pieces.wingMirrors?.R?.pivot, 'expected articulated left and right wing mirrors');
   assert.ok(pieces.wingMirrors.L.cap && pieces.wingMirrors.R.cap, 'expected painted mirror caps');
   assert.ok(pieces.wingMirrors.L.live && pieces.wingMirrors.R.live, 'expected live 1st-person mirror glass');
+});
+
+test('two-wheelers expose live mirrors, brace upright on light bumps, and fall with spinning wheels on hard impacts or over-lean', () => {
+  // Scooters and motorcycles expose two live 1st-person mirror panes and shared mirrorMat.
+  for (const kind of ['motorcycle', 'scooter']) {
+    const bp = bikePieces(kind);
+    assert.ok(bp.mirrorMat && bp.mirrors?.children.length === 2, `expected 2 live mirror panes on ${kind}`);
+  }
+
+  // Light bump tips the bike sideways for a leg-brace catch, then recovers smoothly.
+  const moto = newRide(0, VEHICLES.motorcycle);
+  moto.speed = 5;
+  assert.equal(triggerBikeBrace(moto, 1, 0.8), true);
+  assert.ok(moto.speed < 2.5, 'light bump brace should slow the bike');
+  let peakBrace = 0;
+  for (let i = 0; i < 65; i++) {
+    stepRide(moto, { throttle: 0.5, steer: 0, sprint: false }, 1 / 60);
+    peakBrace = Math.max(peakBrace, Math.abs(bikeBraceLean(moto)));
+  }
+  assert.ok(peakBrace > 0.25, `expected visible sideways brace lean, got ${peakBrace.toFixed(3)}`);
+  assert.equal(moto.brace, 0, 'brace should finish and allow normal riding');
+
+  // High-speed fall stops forward motion, drops the bike on its side, and keeps wheels free-spinning.
+  const scoot = newRide(0, VEHICLES.scooter);
+  scoot.speed = 11;
+  assert.equal(triggerBikeFall(scoot, -1, 11), true);
+  assert.equal(scoot.fallen, true);
+  assert.equal(scoot.speed, 0);
+  const rollStart = scoot.roll;
+  for (let i = 0; i < 30; i++) stepRide(scoot, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(scoot.speed, 0, 'fallen bike must not move forward');
+  assert.ok(scoot.roll > rollStart + 4, `wheels should keep free-spinning while fallen, delta=${(scoot.roll - rollStart).toFixed(2)}`);
+  assert.ok(Math.abs(bikeFallRoll(scoot)) > 1.1, `bike should tip onto its side, got ${bikeFallRoll(scoot).toFixed(2)}`);
+  assert.ok(bikeFallDrop(scoot) >= 0, `fallen bike should rest on the ground surface without sinking, got ${bikeFallDrop(scoot).toFixed(2)}`);
+
+  // Recover smoothly after fallTimer elapses.
+  for (let i = 0; i < 160; i++) stepRide(scoot, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(scoot.fallen, false, 'bike should recover upright after the fall');
+  assert.equal(bikeFallRoll(scoot), 0);
+
+  // Sustained hard full-lock high-speed cornering pushes past the lean limit into a sideways fall after a longer hold.
+  const fastBike = newRide(0, VEHICLES.motorcycle);
+  fastBike.speed = VEHICLES.motorcycle.sprint;
+  for (let i = 0; i < 30; i++) stepRide(fastBike, { throttle: 1, steer: 1, sprint: true }, 1 / 60);
+  assert.equal(fastBike.fallen, false, 'over-lean fall should require more than a 0.5 s hold');
+  for (let i = 0; i < 150 && !fastBike.fallen; i++) {
+    stepRide(fastBike, { throttle: 1, steer: 1, sprint: true }, 1 / 60);
+  }
+  assert.equal(fastBike.fallen, true, 'excessive sideways lean at high speed should cause a low-side fall');
+  assert.ok(fastBike.wheelSpin > 8, 'over-lean fall should preserve free-spinning wheel momentum');
+
+  // Handbrake drifting on a two-wheeler builds slip angle and emits single-tire surface marks & sand dust.
+  const driftBike = newRide(0, VEHICLES.motorcycle);
+  driftBike.speed = 9.5;
+  const driftScene = new Scene();
+  const driftFx = createDriftEffects(driftScene, { groundAt: () => 0 });
+  for (let i = 0; i < 30; i++) {
+    stepRide(driftBike, { throttle: 1, steer: 1, sprint: false, handbrake: true, surface: 'sand' }, 1 / 60);
+    driftFx.update(1 / 60, { x: 10 + i * 0.14, y: 0, z: 10 }, driftBike, { surface: 'sand', night: 0, golden: 0 });
+  }
+  assert.ok(driftBike.driftIntensity > 0.35, `expected two-wheeler drift intensity > 0.35, got ${driftBike.driftIntensity}`);
+  assert.ok(Math.abs(driftBike.driftAngle) > 0.12, `expected two-wheeler drift angle > 0.12, got ${driftBike.driftAngle}`);
+  assert.ok(driftScene.children.length > 0, 'two-wheeler drift should render tracks and sand dust');
+
+  // Releasing throttle slows motorized two-wheelers cleanly to a halt, and reversing stays at a slow leg-push pace.
+  const coastBike = newRide(0, VEHICLES.scooter);
+  coastBike.speed = 9;
+  for (let i = 0; i < 120; i++) stepRide(coastBike, { throttle: 0, steer: 0, sprint: false }, 1 / 60);
+  assert.equal(coastBike.speed, 0, 'releasing throttle on a scooter should bring it to a smooth stop');
+  for (let i = 0; i < 60; i++) stepRide(coastBike, { throttle: -1, steer: 0, sprint: false }, 1 / 60);
+  assert.ok(coastBike.speed < 0 && coastBike.speed >= -0.8, `reversing a scooter should stay at slow leg-push speed, got ${coastBike.speed}`);
+});
+
+test('WalkControls keyboard and touch riding handle over-lean consistently and keep car step stops crash-free', () => {
+  const prevWin = globalThis.window, prevDoc = globalThis.document;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, pointerLockElement: null };
+  try {
+    const dom = {
+      addEventListener() {},
+      classList: { remove() {}, toggle() {} },
+      getBoundingClientRect: () => ({ width: 800, height: 600, left: 0, top: 0 }),
+    };
+    const openWorld = {
+      circles: [], boxes: [], obbs: [], arcs: [], polygons: [], foliage: [], kerbs: [], seats: [], sprinklers: [],
+      bound: { minX: -500, maxX: 500, minZ: -500, maxZ: 500 },
+    };
+    const makeWalk = (spec) => {
+      const w = new WalkControls(new PerspectiveCamera(), dom, openWorld, {});
+      w.enabled = true;
+      w.pos = { x: 0, z: 0 };
+      w.ground = 0;
+      w.ride = newRide(0, spec);
+      w.ride.speed = spec.sprint;
+      w.mount = { inside() {}, update() {} };
+      return w;
+    };
+
+    // Keyboard W + Shift + A must not normalize steer below the threshold, must not fall in 0.5 s, and falls on a sustained hold.
+    const kb = makeWalk(VEHICLES.motorcycle);
+    kb.held.add('f');
+    kb.held.add('l');
+    kb.run = true;
+    for (let i = 0; i < 30; i++) kb.update(1 / 60);
+    assert.equal(kb.ride.fallen, false, 'keyboard W + Shift + A should not fall in 0.5 s');
+    assert.ok(kb.ride.turnHold > 0.3, `keyboard W + Shift + A should build held turn lean, got ${kb.ride.turnHold}`);
+    for (let i = 0; i < 150 && !kb.ride.fallen; i++) kb.update(1 / 60);
+    assert.equal(kb.ride.fallen, true, 'sustained keyboard W + Shift + A should trigger an over-lean fall');
+
+    // Touch Go + Left reaches top speed and leans smoothly without falling from Go alone.
+    const touch = makeWalk(VEHICLES.motorcycle);
+    touch.pedals.go = true;
+    touch.pedals.left = true;
+    for (let i = 0; i < 180; i++) touch.update(1 / 60);
+    assert.equal(touch.ride.fallen, false, 'touch Go + arrow alone should not cause an over-lean fall');
+    assert.ok(touch.ride.turnHold > 0.5, 'touch Go + arrow should still build the same deeper held lean');
+
+    // Cars stopped by a step (holdBicycle) must not take crash damage.
+    const carWalk = makeWalk(VEHICLES.saloon);
+    carWalk.ride.speed = 8;
+    carWalk.holdBicycle = (px, pz) => {
+      carWalk.pos.x = px;
+      carWalk.pos.z = pz;
+      carWalk.ride.speed = 0;
+      return true;
+    };
+    carWalk.held.add('f');
+    carWalk.update(1 / 60);
+    assert.equal(carWalk.ride.damage, 0, 'car stopped by a step must not trigger crash damage');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
 });

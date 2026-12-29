@@ -238,16 +238,20 @@ export function createDriftEffects(scene, { groundAt }) {
         lastLook = look;
         puffMat.color.setHex(LOOK_TINT[look] ?? LOOK_TINT.day);
       }
-      if (ride?.spec.cabin && !ride.stalled && (ride.driftIntensity || 0) > 0.08 && pos) {
+      if (ride && !ride.stalled && !ride.fallen && (ride.driftIntensity || 0) > 0.08 && pos) {
         const intensity = ride.driftIntensity;
         const speed = Math.abs(ride.speed);
         const h = ride.heading;
         const fwdX = -Math.sin(h), fwdZ = -Math.cos(h);
         const rightX = Math.cos(h), rightZ = -Math.sin(h);
-        const rearX = pos.x - fwdX * REAR_AXLE, rearZ = pos.z - fwdZ * REAR_AXLE;
+        const isCar = Boolean(ride.spec.cabin);
+        const rearDist = isCar ? REAR_AXLE : (ride.spec.wheelbase || 1.2) * 0.5;
+        const rearX = pos.x - fwdX * rearDist, rearZ = pos.z - fwdZ * rearDist;
         const surface = carSurfaceAt(rearX, rearZ);
+        const sides = isCar ? [-1, 1] : [0];
+        const track = isCar ? HALF_TRACK : 0;
 
-        // Stamp closely spaced feathered rear-tire marks (with sub-steps so fast drifts stay continuous even at 30 fps).
+        // Stamp closely spaced feathered rear-tire marks (twin for cars, single centered tire for two-wheelers).
         const stepDist = Math.hypot(rearX - lastMarkX, rearZ - lastMarkZ);
         if (stepDist >= 0.2) {
           const slipYaw = h - (ride.driftAngle || 0) * 0.7;
@@ -256,11 +260,11 @@ export function createDriftEffects(scene, { groundAt }) {
             const t = steps === 1 ? 1 : s / steps;
             const cx = steps === 1 ? rearX : lastMarkX + (rearX - lastMarkX) * t;
             const cz = steps === 1 ? rearZ : lastMarkZ + (rearZ - lastMarkZ) * t;
-            for (const side of [-1, 1]) {
-              const tx = cx + rightX * side * HALF_TRACK;
-              const tz = cz + rightZ * side * HALF_TRACK;
-              stampMark(tx, tz, slipYaw, surface, intensity);
-              if (surface === 'grass') wearLawn(tx, tz, 1.15, 0.52 + intensity * 0.45);
+            for (const side of sides) {
+              const tx = cx + rightX * side * track;
+              const tz = cz + rightZ * side * track;
+              stampMark(tx, tz, slipYaw, surface, intensity * (isCar ? 1 : 0.78));
+              if (surface === 'grass') wearLawn(tx, tz, isCar ? 1.15 : 0.85, (isCar ? 0.52 : 0.4) + intensity * 0.42);
             }
           }
           lastMarkX = rearX;
@@ -268,16 +272,16 @@ export function createDriftEffects(scene, { groundAt }) {
         }
 
         const slideSign = Math.sign(ride.driftAngle || 1);
-        const speedScale = Math.min(1.4, 0.5 + speed / 12);
+        const speedScale = Math.min(1.4, 0.5 + speed / 12) * (isCar ? 1 : 0.78);
         // Emit soft billowing sand clouds on sand, light soil mist on grass, and tire smoke on asphalt.
         const rate = (surface === 'sand' ? 48 : surface === 'grass' ? 16 : 22) * intensity * speedScale;
         emitCarry += rate * dt;
         const count = Math.min(8, Math.floor(emitCarry));
         emitCarry -= count;
         for (let i = 0; i < count; i++) {
-          const side = i % 2 === 0 ? -1 : 1;
-          const tx = rearX + rightX * side * HALF_TRACK;
-          const tz = rearZ + rightZ * side * HALF_TRACK;
+          const side = sides[i % sides.length];
+          const tx = rearX + rightX * side * track;
+          const tz = rearZ + rightZ * side * track;
           spawnPuff(tx, groundAt(tx, tz), tz, -fwdX, -fwdZ, rightX * slideSign, rightZ * slideSign, speed, intensity, surface);
         }
 
@@ -287,9 +291,9 @@ export function createDriftEffects(scene, { groundAt }) {
           const bladeCount = Math.min(10, Math.floor(bladeCarry));
           bladeCarry -= bladeCount;
           for (let i = 0; i < bladeCount; i++) {
-            const side = i % 2 === 0 ? -1 : 1;
-            const tx = rearX + rightX * side * HALF_TRACK;
-            const tz = rearZ + rightZ * side * HALF_TRACK;
+            const side = sides[i % sides.length];
+            const tx = rearX + rightX * side * track;
+            const tz = rearZ + rightZ * side * track;
             spawnBlade(tx, groundAt(tx, tz), tz, -fwdX, -fwdZ, rightX * slideSign, rightZ * slideSign, speed, intensity);
           }
         } else {

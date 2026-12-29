@@ -7,7 +7,7 @@ import { moveAndDetect, moveLongAndDetect, resolve, hasOverhead, ceilingHeightAt
 import { middleCourtHeight } from './court-middle.js';
 import { MOVES } from './moves.js';
 import { toView, viewSize } from './phone-view.js';
-import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, carBrakeJerkPitch, triggerCarCrash, triggerMirrorHit, carCrashPitch, carCrashRoll, carCrashShake } from './bicycle.js';
+import { BIKE_CLIMB, BIKE_HIGH_KERB_SPEED, newRide, stepRide, triggerBikeBump, triggerBikeBrace, triggerBikeFall, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, bikeBraceLean, bikeFallRoll, bikeFallDrop, carBrakeJerkPitch, triggerCarCrash, triggerMirrorHit, carCrashPitch, carCrashRoll, carCrashShake } from './bicycle.js';
 import { carSurfaceAt } from './car-drift.js';
 
 const KEYS = {
@@ -183,7 +183,7 @@ export class WalkControls {
       if (e.code === 'Space') {
         if (inField || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
-        if (this.ride?.spec.cabin && Math.abs(this.ride.speed) >= 1.2) {
+        if (this.ride && Math.abs(this.ride.speed) >= 1.2) {
           this.handbrake = true;
           return;
         }
@@ -787,13 +787,14 @@ export class WalkControls {
       this.yaw = this.autopilot.yaw;
       this.run = false;
     }
-    // A pedal stays fully down in a bend.
-    const mag = go || brake ? 1 : Math.hypot(f, s);
+    // A vehicle keeps throttle and steering independent on both keyboard and touch.
+    const mag = this.ride || go || brake ? 1 : Math.hypot(f, s);
     if (mag > 1) {
       f /= mag;
       s /= mag;
     }
     const sprint = this.run || (this.ride ? go : this.running);
+    const pushLean = Boolean(this.run);
     if (this.gesture) {
       this.gesture.t += dt;
       if (Math.hypot(f, s) > 0.1 || this.gesture.t >= MOVES[this.gesture.kind].duration) this.stopGesture();
@@ -801,11 +802,11 @@ export class WalkControls {
     if (this.ride?.stopping && this.ride.speed === 0) this.getOff();
     if (this.ride) {
       // Looking around stays free, and the view turns along with the vehicle.
-      const surface = this.ride.spec.cabin ? carSurfaceAt(this.pos.x, this.pos.z) : 'asphalt';
-      this.yaw += stepRide(this.ride, { throttle: f, steer: s, sprint, handbrake: Boolean(this.handbrake || drift), surface }, dt);
+      const surface = carSurfaceAt(this.pos.x, this.pos.z);
+      this.yaw += stepRide(this.ride, { throttle: f, steer: s, sprint, pushLean, handbrake: Boolean(this.handbrake || drift), surface }, dt);
       if (!this.drag && this.look.id === null) {
         const off = Math.atan2(Math.sin(this.ride.heading - this.yaw), Math.cos(this.ride.heading - this.yaw));
-        const followRate = this.ride.spec.cabin && (this.ride.driftIntensity || 0) > 0.1 ? 0.22 : 0.35;
+        const followRate = (this.ride.driftIntensity || 0) > 0.1 ? 0.22 : 0.35;
         this.yaw += off * (1 - Math.exp(-followRate * Math.abs(this.ride.speed) * dt));
       }
       f = s = 0;
@@ -837,7 +838,7 @@ export class WalkControls {
     const along = this.ride ? Math.sign(this.ride.speed) : 0;
     // The middle of a car swings wide of its rear wheels in a turn, and slides sideways during a drift.
     const course = this.ride
-      ? this.ride.heading + (this.ride.spec.cabin ? Math.atan(Math.tan(this.ride.steer) / 2) - (this.ride.driftAngle || 0) * 0.85 : 0)
+      ? this.ride.heading + (this.ride.spec.cabin ? Math.atan(Math.tan(this.ride.steer) / 2) - (this.ride.driftAngle || 0) * 0.85 : -(this.ride.driftAngle || 0) * 0.72)
       : 0;
     const moveDirX = this.ride ? -Math.sin(course) * along : -sin * f + cos * s;
     const moveDirZ = this.ride ? -Math.cos(course) * along : -cos * f - sin * s;
@@ -1025,20 +1026,40 @@ export class WalkControls {
         this.pos.z = prevZ;
         if (this.ride) this.ride.speed = 0;
       }
-      if (this.ride) this.holdBicycle(prevX, prevZ);
+      const speedBeforeHit = this.ride ? Math.abs(this.ride.speed) : 0;
+      const stoppedByStep = this.ride ? this.holdBicycle(prevX, prevZ) : false;
       const intended = Math.hypot(dx, dz);
       const actual = Math.hypot(this.pos.x - prevX, this.pos.z - prevZ);
-      if (hit && intended > 1e-4 && actual < intended * 0.75 && this.stunCooldown <= 0 && !this.ride?.spec.cabin) {
+      const blocked = hit || stoppedByStep;
+      if (blocked && intended > 1e-4 && actual < intended * 0.75 && this.stunCooldown <= 0 && !this.ride?.spec.cabin) {
         this.wobbleTimer = STUN_DURATION;
         if (headHit) this.starTimer = STUN_DURATION;
         this.hitPauseTimer = HIT_PAUSE_DURATION;
         this.stunCooldown = STUN_DURATION + 0.35;
       }
-      if (this.ride && hit && intended > 0) {
+      if (this.ride && (this.ride.spec.cabin ? hit : blocked) && intended > 0) {
         const lost = Math.max(0, 1 - actual / intended);
-        const impactSpeed = Math.abs(this.ride.speed) * lost;
-        if (!(this.ride.spec.cabin && impactSpeed >= 1.35 && triggerCarCrash(this.ride, impactSpeed, hitKind, hitEnd))) {
-          this.ride.speed *= Math.min(1, actual / intended);
+        const impactSpeed = speedBeforeHit * lost;
+        if (this.ride.spec.cabin) {
+          if (!(impactSpeed >= 1.35 && triggerCarCrash(this.ride, impactSpeed, hitKind, hitEnd))) {
+            this.ride.speed *= Math.min(1, actual / intended);
+          }
+        } else {
+          const tipSide = Math.sign(this.ride.lean || this.ride.steer) || this.ride.bumpSide || 1;
+          const wallScale = (!hitKind || hitKind === 'large') ? 1.2 : 1;
+          const effectiveImpact = impactSpeed * wallScale;
+          if (effectiveImpact >= 5.0 && triggerBikeFall(this.ride, tipSide, speedBeforeHit)) {
+            this.wobbleTimer = STUN_DURATION * 0.7;
+            // Small bounce-back away from the wall so the fallen bike settles clearly outside it.
+            if (intended > 1e-4) {
+              this.pos.x -= (dx / intended) * 0.32;
+              this.pos.z -= (dz / intended) * 0.32;
+            }
+          } else if (effectiveImpact >= 1.25 && triggerBikeBrace(this.ride, tipSide, Math.min(1, effectiveImpact / 4.5))) {
+            // Light bump: rider braces the tipping bike upright with their leg and keeps going.
+          } else {
+            this.ride.speed *= Math.min(1, actual / intended);
+          }
         }
       }
       // Side wing mirrors project past the doors; brushing an obstacle bends and eventually breaks that mirror.
@@ -1214,9 +1235,9 @@ export class WalkControls {
     const currentFeet = (this.flight?.height ?? rise) + trail.y + strideLift + (this.ride?.climbOffset ?? 0);
     const stumbleFrac = this.stumbleTimer > 0 ? this.stumbleTimer / STUMBLE_DURATION : 0;
     const stumbleDip = stumbleFrac > 0 ? Math.sin(stumbleFrac * Math.PI) * this.stumbleStrength : 0;
-    const bikeLift = this.ride ? bikeBumpLift(this.ride) : 0;
+    const bikeLift = this.ride ? bikeBumpLift(this.ride) + bikeFallDrop(this.ride) : 0;
     const bikePitch = this.ride ? bikeBumpPitch(this.ride) : 0;
-    const bikeRoll = this.ride ? bikeBumpRoll(this.ride) : 0;
+    const bikeRoll = this.ride ? (this.ride.fallen ? bikeFallRoll(this.ride) : bikeBumpRoll(this.ride) + bikeBraceLean(this.ride)) : 0;
     const brakePitch = this.ride?.spec.cabin ? carBrakeJerkPitch(this.ride) : 0;
     const crashPitch = this.ride ? carCrashPitch(this.ride) : 0;
     const crashRoll = this.ride ? carCrashRoll(this.ride) : 0;
@@ -1341,7 +1362,7 @@ export class WalkControls {
       this.pos.x = prevX;
       this.pos.z = prevZ;
       this.ride.speed = 0;
-      return;
+      return true;
     }
     const { box, cabin } = this.ride.spec;
     // Along the lake road a change of height is no step, as for a walker.
@@ -1355,22 +1376,23 @@ export class WalkControls {
         this.pos.x = prevX;
         this.pos.z = prevZ;
         this.ride.speed = 0;
-        return;
+        return true;
       }
     }
     const step = stepTo(x, z);
-    if (step <= BIKE_CLIMB) return;
+    if (step <= BIKE_CLIMB) return false;
     if (!cabin && onRoadsideWalk(u, v) && step <= WALK_LIFT + 0.02) {
       if (Math.abs(this.ride.speed) >= BIKE_HIGH_KERB_SPEED) {
         this.ride.climbOffset -= step;
         triggerBikeBump(this.ride, 'high');
         this.onKerb = true;
-        return;
+        return false;
       }
       triggerBikeBump(this.ride, 'reject');
     }
     this.pos.x = prevX;
     this.pos.z = prevZ;
     this.ride.speed = 0;
+    return true;
   }
 }

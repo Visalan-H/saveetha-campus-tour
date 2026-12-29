@@ -8,7 +8,7 @@ import { windTime } from './wind.js';
 import { buildLawn } from './lawn.js';
 import { rippleWater } from './campus-features.js';
 import { liftShade } from './drum.js';
-import { readSeen, Sight } from './seen.js';
+import { Sight } from './seen.js';
 
 // Opens a campus that campus-save.js wrote. Everything the opening view shows sits in the
 // "near" files. The rest arrives area by area, nearest first.
@@ -97,8 +97,11 @@ export async function fetchCampus(tier, stamp, base = `campus/${tier}`) {
         return { bytes: new Uint8Array(await gunzip(shape)), blob };
       },
       fine: () => get('fine.paint', files['fine.paint']),
-      // Not every campus has these lists, and they carry a stamp of their own.
-      seen: async () => readSeen(await gunzip(await get('walk.seen'))),
+      // The lists of what shows come later than the campus, so it may not have them yet.
+      seen: {
+        head: async () => JSON.parse(await (await get('walk.seen')).text()),
+        tile: async (name, named) => gunzip(await get(`${name}.seen`, named)),
+      },
     };
   } catch {
     return null;
@@ -282,7 +285,7 @@ export function openCampus({ head, bytes, paint, area, fine, seen }, { scene, re
   return {
     group, world, objects,
     // Knows what shows from where, or null where no lists were saved.
-    sight: () => seen().then((lists) => (lists.head.stamp === head.stamp ? new Sight(lists, objects, sets) : null)).catch(() => null),
+    sight: () => seen.head().then((lists) => (lists.stamp === head.stamp ? new Sight(lists, (name) => seen.tile(name, lists.tiles[name]), objects, sets) : null)).catch(() => null),
     porch: objects[head.porch], interior: objects[head.interior],
     lamps: head.lamps, beams: head.beams, squirrels: head.squirrels,
     leafBurst: createLeafBurst(group),

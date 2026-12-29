@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import { sets, updateNearby, recheckNearby } from './nearby.js';
-import { around, packSeen, patchAt, rowBytes, setBit, hasBit } from './seen.js';
+import { around, packTile, patchAt, placeIn, rowBytes, setBit, hasBit } from './seen.js';
+import { resolveHit } from './collision.js';
 import { renderOnGround } from './terrain.js';
 
 // Looks around from every patch of walking ground and writes down what shows. It draws the
 // saved campus with each object in a colour of its own and reads the picture back.
-const WIDE = 1400, GRID = 4, ABOVE = [1.4, 3.2], REACH = [.8, 3.9];
+const WIDE = 1400, ABOVE = [1.4, 3.2], REACH = [.8, 3.9];
 const AROUND = [[0, 0], [0, 1], [0, 2], [0, 3]], EVERY = [...AROUND, [1, 0], [-1, 0]];
 // Neighbours see what lies right above and below a patch, so its own looks go around only.
+
+// This many looks may wait for the graphics card at once.
+const WAITING = 12;
 
 // Glass, water and moving things hide nothing and are never left out.
 const solid = (m) => !m.transparent && m.depthWrite && m.depthTest && m.colorWrite && !m.isShaderMaterial && !(m.transmission > 0);
@@ -36,11 +40,57 @@ function numbered(material, first) {
   return m;
 }
 
-// `area` is [x0, z0, x1, z1] in metres. `tries` random spots then test the lists.
-export async function makeSeen({ renderer, scene, objects, floorAt, stamp, area: [x0, z0, x1, z1], tries = 60 }) {
+// The patches a walker's camera can come to, each with a spot to look from. Someone walks
+// a metre at a time from `start` wherever nothing is in the way, and the camera may stand
+// one patch further.
+export function walkable({ world, start, floorAt, head }) {
+  const { minX, maxX, minZ, maxZ } = world.bound, wide = maxX - minX + 1, tried = new Set(), spots = new Map(), todo = [[Math.round(start.x), Math.round(start.z)]];
+  while (todo.length) {
+    const [x, z] = todo.pop(), key = (z - minZ) * wide + x - minX;
+    if (x < minX || x > maxX || z < minZ || z > maxZ || tried.has(key)) continue;
+    tried.add(key);
+    const floor = floorAt(x, z);
+    if (resolveHit({ x, z }, .3, world, { minY: floor + .7, maxY: floor + 1.7 })) continue;
+    const patch = patchAt(head, x, z).join();
+    if (!spots.has(patch)) spots.set(patch, []);
+    spots.get(patch).push([x, z]);
+    todo.push([x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]);
+  }
+  const middle = (i, k) => [head.x0 + (i + .5) * head.size, head.z0 + (k + .5) * head.size], out = new Map();
+  for (const [patch, open] of spots) {
+    const [i, k] = patch.split(',').map(Number), [x, z] = middle(i, k), away = (p) => Math.hypot(p[0] - x, p[1] - z);
+    out.set(patch, { i, k, open, at: open.reduce((a, b) => (away(b) < away(a) ? b : a)) });
+  }
+  for (const { i, k } of [...out.values()]) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) {
+    const patch = `${i + a},${k + b}`;
+    if (!out.has(patch)) out.set(patch, { i: i + a, k: k + b, open: [], at: middle(i + a, k + b) });
+  }
+  return out;
+}
+
+// Gives each of `of` machines neighbouring tiles with about as many patches as the others.
+export function share(patches, head, [n, of], only) {
+  const tiles = new Map();
+  for (const { i, k, open } of patches.values()) {
+    const { name } = placeIn(head, i, k), x = head.x0 + i * head.size, z = head.z0 + k * head.size;
+    if (!only || (x >= only[0] && z >= only[1] && x < only[2] && z < only[3])) tiles.set(name, (tiles.get(name) || 0) + (open.length ? 1 : 0));
+  }
+  const walked = [...tiles].filter(([, count]) => count).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })), total = walked.reduce((sum, [, count]) => sum + count, 0);
+  let before = 0;
+  return walked.filter(([, count]) => {
+    const mine = Math.floor(before / total * of) === n;
+    before += count;
+    return mine;
+  }).map(([name]) => name);
+}
+
+// Machine `part` = [n, of] makes its share of the tiles and hands each to `save(name, bytes)`.
+// `tries` random spots then test the lists.
+export async function makeSeen({ renderer, scene, objects, world, start, floorAt, stamp, save, part = [0, 1], size = 4, metres = 80, only, tries = 60 }) {
   const setOf = new Map(sets.flatMap((s, k) => s.levels.flatMap((l, level) => l.meshes.map((m) => [m, [k, level]]))));
   const places = sets.map((s) => s.places.length), starts = places.map((_, k) => objects.length + places.slice(0, k).reduce((a, b) => a + b, 0));
-  const head = { stamp, size: GRID, x0, z0, nx: Math.ceil((x1 - x0) / GRID), nz: Math.ceil((z1 - z0) / GRID), low: REACH[0], high: REACH[1], objects: objects.length, places };
+  const head = { stamp, size, tile: metres / size, x0: world.bound.minX, z0: world.bound.minZ, low: REACH[0], high: REACH[1], objects: objects.length, places };
+  const begun = performance.now(), patches = walkable({ world, start, floorAt, head }), names = share(patches, head, part, only), found = performance.now();
   const index = new Map(objects.map((o, i) => [o, i])), drawn = [], hidden = [], known = new Set();
   let next = 1;
   scene.traverseVisible((o) => {
@@ -59,8 +109,10 @@ export async function makeSeen({ renderer, scene, objects, floorAt, stamp, area:
   for (const d of drawn) d.o.material = Array.isArray(d.material) ? d.material.map((m) => numbered(m, d.first)) : numbered(d.material, d.first);
   for (const [o] of hidden) o.layers.set(9);
   // Which bit each colour stands for. Copies in a set change places as their detail changes.
-  const bits = new Int32Array(next).fill(-1);
+  let bits;
   const number = () => {
+    // Looks that still wait for the card keep the numbers they were drawn with.
+    bits = new Int32Array(next).fill(-1);
     const at = sets.map((s) => {
       const lists = s.levels.map(() => []);
       s.at.forEach((level, i) => lists[level]?.push(i));
@@ -74,45 +126,67 @@ export async function makeSeen({ renderer, scene, objects, floorAt, stamp, area:
   };
   const refused = new Set(), before = renderer.debug.onShaderError;
   renderer.debug.onShaderError = (gl, program, vs, fs) => refused.add([gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].join(' '));
-  const { background } = scene, target = new THREE.WebGLRenderTarget(WIDE, WIDE), pixels = new Uint8Array(WIDE * WIDE * 4), colours = new Uint32Array(pixels.buffer);
+  const { background } = scene, target = new THREE.WebGLRenderTarget(WIDE, WIDE), spare = Array.from({ length: WAITING }, () => new Uint8Array(WIDE * WIDE * 4)), free = [];
   const eye = new THREE.PerspectiveCamera(90, 1, .5, 4200), counts = new Uint32Array(next);
   scene.background = null;
   renderer.shadowMap.needsUpdate = false;
+  const buffer = () => (spare.length ? spare.pop() : new Promise((done) => free.push(done)));
   // Calls `found(bit, pixels)` for all that shows from a spot, with `turn` for test views.
-  const look = (x, y, z, turn, sides, found) => {
-    eye.position.set(x, y, z);
-    if (updateNearby(eye.position)) number();
+  // Resolves once everything is drawn, to a promise of the finished counts.
+  const look = async (x, y, z, turn, sides, found) => {
+    const counting = [];
     for (const [up, side] of sides) {
+      const pixels = await buffer();
+      eye.position.set(x, y, z);
+      if (updateNearby(eye.position)) number();
       eye.rotation.set(up * Math.PI / 2, side * Math.PI / 2 + turn, 0, 'YXZ');
       renderer.setRenderTarget(target);
       renderer.setClearColor(0, 0);
       renderer.clear();
       renderOnGround(renderer, scene, eye);
-      renderer.readRenderTargetPixels(target, 0, 0, WIDE, WIDE, pixels);
-      counts.fill(0);
-      for (let i = 0; i < colours.length; i++) counts[colours[i] & 0xffffff]++;
-      for (let i = 1; i < next; i++) if (counts[i]) found(bits[i], counts[i]);
+      const means = bits;
+      counting.push(renderer.readRenderTargetPixelsAsync(target, 0, 0, WIDE, WIDE, pixels).then(() => {
+        const colours = new Uint32Array(pixels.buffer);
+        counts.fill(0);
+        for (let i = 0; i < colours.length; i++) counts[colours[i] & 0xffffff]++;
+        if (free.length) free.shift()(pixels);
+        else spare.push(pixels);
+        for (let i = 1; i < next; i++) if (counts[i]) found(means[i], counts[i]);
+      }));
     }
     if (refused.size) throw new Error(`The graphics card refused a shader: ${[...refused][0].slice(0, 500)}`);
+    return { counted: Promise.all(counting) };
   };
   recheckNearby();
-  const started = performance.now(), rows = [];
-  for (let k = 0; k < head.nz; k++) for (let i = 0; i < head.nx; i++) {
-    const row = new Uint8Array(rowBytes(head)), x = x0 + (i + .5) * GRID, z = z0 + (k + .5) * GRID;
-    // What was never drawn here cannot be judged, so it always shows.
-    objects.forEach((_, n) => { if (!known.has(n)) setBit(row, n); });
-    sets.forEach((s, n) => { if (!judged(s)) s.places.forEach((_, p) => setBit(row, starts[n] + p)); });
-    for (const h of ABOVE) look(x, floorAt(x, z) + h, z, 0, AROUND, (bit) => setBit(row, bit));
-    rows.push(row);
-    if (i === 0) await new Promise((done) => setTimeout(done));
+  // What was never drawn cannot be judged, so it always shows.
+  const always = new Uint8Array(rowBytes(head));
+  objects.forEach((_, n) => { if (!known.has(n)) setBit(always, n); });
+  sets.forEach((s, n) => { if (!judged(s)) s.places.forEach((_, p) => setBit(always, starts[n] + p)); });
+  const rows = new Map(), held = [];
+  const rowOf = async ({ i, k, at: [x, z] }) => {
+    const name = `${i},${k}`;
+    if (rows.has(name)) return;
+    const row = always.slice();
+    rows.set(name, row);
+    for (const h of ABOVE) counting.push((await look(x, floorAt(x, z) + h, z, 0, AROUND, (bit) => setBit(row, bit))).counted);
+  };
+  let counting = [];
+  const wide = head.tile + 2;
+  for (const name of names) {
+    const [a, b] = name.slice(4).split('x').map(Number), inTile = Array.from({ length: wide * wide }, (_, n) => patches.get(`${a * head.tile + n % wide - 1},${b * head.tile + Math.floor(n / wide) - 1}`));
+    for (const patch of inTile) if (patch) await rowOf(patch);
+    await Promise.all(counting);
+    counting = [];
+    await save(name, packTile(inTile.map((patch) => (patch ? rows.get(`${patch.i},${patch.k}`) : null))));
+    held.push(...inTile.filter((patch) => patch?.open.length && placeIn(head, patch.i, patch.k).name === name));
   }
-  const made = performance.now(), missed = [];
+  const made = performance.now(), missed = [], one = new Uint8Array(rowBytes(head));
   let shown = 0, all = 0;
   const random = ((n) => () => (n = n * 16807 % 2147483647) / 2147483647)(7), total = objects.length + places.reduce((a, b) => a + b, 0);
-  for (let n = 0; n < tries; n++) {
-    const x = x0 + GRID + random() * (head.nx - 2) * GRID, z = z0 + GRID + random() * (head.nz - 2) * GRID, h = REACH[0] + random() * (REACH[1] - REACH[0]);
-    const row = around({ head, rows }, patchAt(head, x, z, h)), lost = new Map();
-    look(x, floorAt(x, z) + h, z, random() * 6, EVERY, (bit, count) => { if (!hasBit(row, bit)) lost.set(bit, (lost.get(bit) || 0) + count); });
+  for (let n = 0; n < tries && held.length; n++) {
+    const { i, k, open } = held[Math.floor(random() * held.length)], [x, z] = open[Math.floor(random() * open.length)], h = REACH[0] + random() * (REACH[1] - REACH[0]);
+    const row = around({ tile: 1 }, [-1, 0, 1].flatMap((b) => [-1, 0, 1].map((a) => rows.get(`${i + a},${k + b}`))), 4, one).slice(), lost = new Map();
+    await (await look(x, floorAt(x, z) + h, z, random() * 6, EVERY, (bit, count) => { if (!hasBit(row, bit)) lost.set(bit, (lost.get(bit) || 0) + count); })).counted;
     for (let i = 0; i < total; i++) shown += hasBit(row, i);
     all += total;
     missed.push([[...lost.values()].reduce((a, b) => a + b, 0), +x.toFixed(1), +z.toFixed(1), +h.toFixed(2), ...[...lost].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([bit, count]) => `${objects[bit]?.name || (bit < objects.length ? 'object' : 'place')} ${bit}: ${count}`)]);
@@ -127,10 +201,10 @@ export async function makeSeen({ renderer, scene, objects, floorAt, stamp, area:
   renderer.setRenderTarget(null);
   target.dispose();
   missed.sort((a, b) => b[0] - a[0]);
-  const views = tries * EVERY.length * WIDE * WIDE;
+  const views = tries * EVERY.length * WIDE * WIDE, lost = missed.reduce((sum, [n]) => sum + n, 0);
   return {
-    bytes: packSeen(head, rows),
-    notes: [`${rows.length} patches in ${((made - started) / 1000).toFixed(0)} s`, `${(100 * shown / all).toFixed(1)}% of ${total} things shown on average, ${known.size} single objects judged`,
-      `${tries} test spots missed ${missed.reduce((sum, [n]) => sum + n, 0)} of ${views} pixels`, ...missed.slice(0, 6).filter(([n]) => n).map((m) => m.join(', '))],
+    head, lost: lost / views,
+    notes: [`${names.length} tiles, ${rows.size} of ${patches.size} patches in ${((made - found) / 1000).toFixed(0)} s, after ${((found - begun) / 1000).toFixed(0)} s to find them`, `${(100 * shown / all).toFixed(1)}% of ${total} things shown on average, ${known.size} single objects judged`,
+      `${tries} test spots missed ${lost} of ${views} pixels`, ...missed.slice(0, 6).filter(([n]) => n).map((m) => m.join(', '))],
   };
 }
