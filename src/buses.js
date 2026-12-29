@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { BUS, BUS_LOT, LOT, SEC_COURT, treeBeds, SEC_CAR_WHEELS, busBays, secCars, secBikes, lotLocal, lotPoint } from './site.js';
-import { coachMeshes, coachPosters } from './coach.js';
+import { coachMeshes, coachPosters, coachBoards } from './coach.js';
+import { parkedRoutes } from './bus-routes.js';
+import { parkVehicle, standMatrix, vehicleBox } from './vehicles.js';
 import { NearbyDetail, vehicleReach } from './nearby.js';
 import { makeCanvas, canvasTexture, valueNoise, rng } from './textures.js';
 
@@ -106,7 +108,6 @@ function sand() {
     ctx.ellipse(x, z, r, r * 0.53, random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  vehicleShadows(ctx, busBays, BUS);
   ctx.globalCompositeOperation = 'destination-out';
   for (const [p, q] of BUS_LOT.worn) {
     const { a: ax, b: az } = lotLocal(p.x, p.z), { a: bx, b: bz } = lotLocal(q.x, q.z), steps = Math.hypot(bx - ax, bz - az) / .35;
@@ -163,14 +164,49 @@ function sand() {
   return lot;
 }
 
+// The contact patches must leave the sand when a bus pulls away.
+function coachShadows(places) {
+  const canvas = makeCanvas(128, 256), ctx = canvas.getContext('2d');
+  const { hu, hv } = busBays[0], width = hu * 3.2, depth = hv * 2.7;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(canvas.width / width, canvas.height / depth);
+  vehicleShadows(ctx, [{ a: 0, b: 0, hu, hv }], BUS);
+  const geometry = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(0, BUS_LOT.y + 0.005, 0);
+  const material = new THREE.MeshBasicMaterial({ map: canvasTexture(canvas, { repeat: false }), transparent: true, depthWrite: false });
+  const mesh = new THREE.InstancedMesh(geometry, material, places.length);
+  mesh.name = 'coach-shadows';
+  mesh.renderOrder = 1;
+  places.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
+  return mesh;
+}
+
+export function coachPlace(obbs, { x, z, heading, busIndex, color = new THREE.Color() }) {
+  const spot = { x, y: 0, z, heading };
+  const box = vehicleBox('bus', spot);
+  if (busIndex !== undefined) box.busIndex = busIndex;
+  obbs.push(box);
+  return { ...spot, box, matrix: standMatrix('bus', spot).clone(), color };
+}
+
+export function parkCoaches(scene, places, name, detail) {
+  const levels = detail.map((far) => ({ within: 26 * vehicleReach.value, meshes: coachMeshes(places.length, { far }) }));
+  for (const { meshes } of levels) for (const m of meshes) {
+    m.castShadow = m.userData.cast !== false;
+    m.receiveShadow = true;
+  }
+  const set = new NearbyDetail(scene, levels, places, { name });
+  places.forEach((place, i) => parkVehicle('bus', set, i, place));
+}
+
 export function addBusParking(scene, obbs) {
   const ground = new THREE.Group().add(sand(), courtShadows());
   ground.position.set(LOT.x, 0, LOT.z);
   ground.rotation.y = -LOT.turn;
   scene.add(ground);
-  const places = busBays.map(({ x, z, facing }, i) => {
-    const fade = 0.9 + 0.1 * Math.sin(i * 2.65);
-    return { matrix: new THREE.Matrix4().makeRotationY((facing > 0 ? 0 : Math.PI) - LOT.turn).setPosition(x, 0, z), color: new THREE.Color(fade, fade, fade * 0.95) };
+  const places = busBays.map(({ x, z, facing }, busIndex) => {
+    const heading = (facing > 0 ? Math.PI : 0) - LOT.turn;
+    const fade = 0.9 + 0.1 * Math.sin(busIndex * 2.65);
+    return coachPlace(obbs, { x, z, heading, busIndex, color: new THREE.Color(fade, fade, fade * 0.95) });
   });
   // Short sections, so the whole fleet is not drawn when only one end shows.
   const sections = new Map();
@@ -179,16 +215,8 @@ export function addBusParking(scene, obbs) {
     if (!sections.has(key)) sections.set(key, []);
     sections.get(key).push(place);
   });
-  for (const list of sections.values()) {
-    const levels = [false, true].map((far) => ({ within: 26 * vehicleReach.value, meshes: coachMeshes(list.length, { far }) }));
-    for (const { meshes } of levels) for (const m of meshes) {
-      m.castShadow = m.userData.cast !== false;
-      m.receiveShadow = true;
-    }
-    new NearbyDetail(scene, levels, list, { name: 'coach' });
-  }
-  if (places.length) scene.add(coachPosters(places));
-  obbs.push(...busBays);
+  for (const list of sections.values()) parkCoaches(scene, list, 'coach', [false, true]);
+  if (places.length) scene.add(coachPosters(places), coachBoards(places, parkedRoutes(places.length)), coachShadows(places));
 }
 
 // On high quality, capture the aisle once for view-dependent reflections.

@@ -95,7 +95,7 @@ npm test
 npm run smoke
 ```
 
-Open the rebuilt `index.html`. The smoke tests use Chrome or Edge. Set `CHROME` to the browser executable if needed. Set `SMOKE_PART` to `aerial`, `walk` or `flow` to run one part. A simulated mobile viewport cannot establish performance on a real phone.
+Open the rebuilt `index.html`. The smoke tests use Chrome or Edge. Set `CHROME` to the browser executable if needed. Set `SMOKE_PART` to `aerial`, `walk` or `flow` to run one part. A simulated mobile viewport cannot establish performance on a real phone. Each push to this repository also opens the tour on [real phones](CONTRIBUTING.md#browserstack-student-setup). That check covers loading, not speed or touch.
 
 Read the [contributor guide](CONTRIBUTING.md) and [module map](AGENTS.md) before editing.
 

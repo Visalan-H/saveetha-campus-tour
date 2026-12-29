@@ -70,7 +70,7 @@ Separate what you observed from what you inferred. Record unknowns. A video cut 
 
 ## Before review
 
-- For site changes run `npm run build`, `npm test` and `npm run smoke`. The smoke check needs Chrome or Edge. Set `CHROME` to its executable if needed. A skipped check is unverified. Report skips and failures.
+- For site changes run `npm run build`, `npm test` and `npm run smoke`. The smoke check needs Chrome or Edge. Set `CHROME` to its executable if needed. A skipped check is unverified. Report skips and failures. Pushes to this repository also run the [BrowserStack check](#browserstack-student-setup) on real phones. Pushes to a fork do not, so a maintainer must run it from a branch here.
 - Add a focused regression test for changed behavior. For geometry, verify collisions, walk heights and nearby destinations. Test both keyboard and touch when controls change.
 - For visual edits capture matching before and after views at the same camera, viewport and quality. Report device, browser, draw calls and triangles for comparable views. Include real phone or MX550 results when available. State which devices you could not check.
 - For guide edits verify the existing checklist and notes survive a reload. Test photo import, enlargement and removal. Confirm no private pictures enter the build.
@@ -105,14 +105,14 @@ Open a pull request using the [review template](.github/pull_request_template.md
 
 ### Maintainer checks
 
-The Campus checks workflow runs on branch pushes and pull requests to the default branch. It repeats the local checks and exercises browser navigation. It takes no screenshots and does not deploy. A missing Chrome executable fails the automated run. Review accessibility, campus evidence, style and actual device performance separately.
+The Campus checks workflow runs on branch pushes and pull requests to the default branch. It repeats the local checks and exercises browser navigation. It takes no screenshots and does not deploy. A missing Chrome executable fails the automated run. A separate BrowserStack check opens the tour on real phones. Review accessibility, campus evidence, style and actual device performance separately.
 
 Review changes to the workflow, dependency scripts, build and tests before trusting a green result. The owner entry requests a reviewer on pull requests. Only repository rules can require approval or block direct pushes. Review the exact commit before merging.
 
 ### BrowserStack student setup
 
-The separate BrowserStack workflow queues branch and tag pushes across the repository. It checks the committed standalone page and phone guide on a real Samsung Galaxy S23, a real iPhone 15 and Mac Safari, one after the other. Campus checks still verifies that the page matches the source. Pull requests do not start another session.
+The separate BrowserStack workflow queues branch and tag pushes across the repository. It checks the committed standalone page and phone guide on five real phones, Mac Safari and Windows Chrome, one after the other. The list is in `tests/browserstack.mjs`. Each loads the qualities the tour can pick for it. That is low on iPhones, low and mid on Android, and all three on computers. A device marked `watch` prints a warning instead of failing the check. Campus checks still verifies that the page matches the source. Pull requests do not start another session.
 
-Before enabling access, confirm the [student offer](https://education.github.com/pack) is active and paid upgrades and overages are off. Only trusted contributors should have push access because branch workflows can read repository secrets. In GitHub Actions settings add the secrets `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`. The workflow sets `BROWSERSTACK_STUDENT_UNTIL` to the first date to stop testing in UTC, one day before the plan ends. Update it when the plan renews. These checks prove that pages load and draw. They do not measure speed or touch, so try movement changes on a phone by hand.
+Before enabling access, confirm the [student offer](https://education.github.com/pack) is active and paid upgrades and overages are off. Only trusted contributors should have push access because branch workflows can read repository secrets. In GitHub Actions settings add the secrets `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`. The workflow sets `BROWSERSTACK_STUDENT_UNTIL` to the first date to stop testing in UTC, one day before the plan ends. Update it when the plan renews. These checks prove that pages load and draw. The log prints frames per second as information only. Each device opens the ready-made campus for the pushed commit, as visitors do. The workflow makes it first when the 3D world changed. The Windows computer has no graphics card, so ignore its speed. Touch is not tested, so try movement changes on a phone by hand.
 
 The [plan API](https://www.browserstack.com/docs/automate/api-reference/selenium/plan) reports capacity, not billing or expiry. Remove the key if the offer ends early. Missing settings, expired access, a different plan or a busy slot fail this check before a session starts. Re-run a missed check after the problem clears. [GitHub queues up to 100 pending runs](https://docs.github.com/en/actions/reference/limits).

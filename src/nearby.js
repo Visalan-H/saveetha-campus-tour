@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UNSEEN } from './seen.js';
 
 // Draws each copy of an object at the detail its distance needs. Every level
 // holds its own instanced meshes, and copies move between levels as the viewer
@@ -19,6 +20,9 @@ export class NearbyDetail {
     this.at = new Uint8Array(places.length);
     this.bounds = new THREE.Sphere().setFromPoints(places.map((p) => new THREE.Vector3().setFromMatrixPosition(p.matrix)));
     this.seen = new THREE.Vector3(1e9, 0, 0);
+    // Which places show from here, or null to draw them all. Places that moved always count.
+    this.shown = null;
+    this.moved = new Set();
     for (const { meshes } of levels) for (const m of meshes) {
       if (name) m.name = name;
       scene?.add(m);
@@ -29,23 +33,50 @@ export class NearbyDetail {
 
   fill() {
     this.levels.forEach(({ meshes }, level) => {
-      let n = 0;
-      this.places.forEach(({ matrix, color }, i) => {
-        if (this.at[i] !== level) return;
+      const here = [], rest = [];
+      this.places.forEach((_, i) => {
+        if (this.at[i] === level) (this.shows(i) ? here : rest).push(i);
+      });
+      const n = here.length + rest.length;
+      here.concat(rest).forEach((i, at) => {
+        const { matrix, color } = this.places[i];
         meshes.forEach((m, k) => {
-          m.setMatrixAt(n, matrix);
-          if (color && (this.tintAll || k === 0)) m.setColorAt(n, color);
+          m.setMatrixAt(at, matrix);
+          if (color && (this.tintAll || k === 0)) m.setColorAt(at, color);
         });
-        n++;
       });
       for (const m of meshes) {
         m.count = n;
+        this.leaveOut(m, here.length, n);
         m.visible = n > 0;
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
         if (n) m.computeBoundingSphere();
       }
     });
+  }
+
+  shows(i) {
+    return !this.shown || this.shown[i] || this.moved.has(i);
+  }
+
+  // The picture draws the first `seen` copies only. Shadows need all of them.
+  leaveOut(mesh, seen, all) {
+    if (!this.shown) {
+      delete mesh.onBeforeRender;
+      delete mesh.onBeforeShadow;
+    } else {
+      mesh.onBeforeRender = () => { mesh.count = seen; };
+      mesh.onBeforeShadow = () => { mesh.count = all; };
+    }
+    // A mesh without layers is still on its way.
+    if (mesh.layers.mask) mesh.layers.set(seen || !this.shown ? 0 : UNSEEN);
+  }
+
+  show(shown) {
+    const before = this.places.map((_, i) => Boolean(this.shows(i))), had = Boolean(this.shown);
+    this.shown = shown;
+    if (had !== Boolean(shown) || before.some((v, i) => v !== Boolean(this.shows(i)))) this.fill();
   }
 
   // Takes one copy away while something else draws it, then puts it down again.
@@ -58,6 +89,7 @@ export class NearbyDetail {
     this.places[i].matrix.copy(matrix);
     this.bounds.expandByPoint(new THREE.Vector3().setFromMatrixPosition(matrix));
     this.at[i] = 0;
+    this.moved.add(i);
     this.fill();
   }
 

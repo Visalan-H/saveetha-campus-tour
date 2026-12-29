@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BUS, BUS_LOT } from './site.js';
+import { busCabin } from './bus-cabin.js';
 import { makeCanvas, canvasTexture, rng } from './textures.js';
 import { curve, spread, skin, smoothSeams, loft, pipe, turned, Parts, lacquer, clearGlass, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, STEEL } from './loft.js';
 
@@ -10,6 +11,7 @@ import { curve, spread, skin, smoothSeams, loft, pipe, turned, Parts, lacquer, c
 const HALF = BUS.length / 2, FRONT = 5.22, REAR = -5.35, AXLE = BUS.halfWheelbase, HUB = BUS_LOT.y + 0.5, ARCH = 0.575;
 const SECTION = [[1.2, 0.4], [1.255, 0.58], [1.26, 1], [1.26, 1.62], [1.222, 2.72], [1.15, 2.93], [0.95, 3.07], [0.5, 3.135], [0, 3.16]];
 const SIDE = 5;
+const PASSENGER_ROWS = Array.from({ length: 10 }, (_, row) => -4.75 + row * 0.86);
 const YELLOW = '#f2c60e', BLACK = '#0d1012';
 const DENSITY = {
   near: { side: [1, 1, 2, 3, 3], roof: [2, 3, 3], along: 26, rings: 10, tyre: 32 },
@@ -66,6 +68,39 @@ function coachShell(density) {
 // Finish colours: red lacquer, green roughness, blue the coach's own fade.
 const PAINT = 'rgb(255,105,255)', SATIN = 'rgb(60,110,0)', FILM = 'rgb(255,20,0)', LENS = 'rgb(255,45,0)';
 
+// The Saveetha Engineering College seal, drawn 200 units wide about the origin:
+// a toothed ring, an open book with four science marks and a flame on its spine.
+function collegeSeal(ctx) {
+  const shape = (colour, pts) => { ctx.fillStyle = colour; ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); };
+  const gear = (colour, tip, root, half) => {
+    const pts = [];
+    for (let k = 0; k < 24; k++) for (const [r, side] of [[root, -1], [tip, -1], [tip, 1], [root, 1]]) {
+      const a = (k / 24) * Math.PI * 2 + side * half / r;
+      pts.push([Math.sin(a) * r, -Math.cos(a) * r]);
+    }
+    shape(colour, pts);
+  };
+  gear('#8fbf3a', 100, 87, 8.5); gear('#1b98d5', 96, 83, 5.5);
+  const glow = ctx.createRadialGradient(0, 0, 5, 0, 0, 82);
+  glow.addColorStop(0, '#8fd6f3'); glow.addColorStop(1, '#1b98d5');
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, 82, 0, 7); ctx.fill();
+  for (const s of [-1, 1]) {
+    shape('#1476b4', [[0, 47], [s * 74, 34], [s * 74, 28], [0, 38]]);
+    shape('#c9782f', [[0, -28], [s * 66, -46], [s * 66, 29], [0, 48]]);
+    shape('#ffffff', [[s * 2, -25], [s * 63, -42], [s * 63, 27], [s * 2, 44]]);
+  }
+  ctx.strokeStyle = ctx.fillStyle = '#1c86c4'; ctx.lineWidth = 2.5;
+  ctx.strokeRect(-53, -27, 22, 15); ctx.fillRect(-50, -9, 20, 4);
+  for (const turn of [0, 1, 2]) { ctx.beginPath(); ctx.ellipse(-36, 13, 16, 6, turn * Math.PI / 3, 0, 7); ctx.stroke(); }
+  shape('#1c86c4', [[20, -25], [30, -29], [52, -13], [44, -8]]);
+  shape('#1c86c4', [[22, 12], [50, 2], [40, 22], [34, 14], [28, 28], [24, 28], [31, 15]]);
+  ctx.fillStyle = '#c9782f'; ctx.beginPath(); ctx.moveTo(0, -40); ctx.bezierCurveTo(5, -26, 14, -20, 14, -8); ctx.arc(0, -8, 14, 0, Math.PI); ctx.bezierCurveTo(-14, -20, -5, -26, 0, -40); ctx.fill();
+  ctx.fillRect(-1.6, 4, 3.2, 42);
+  ctx.fillStyle = '#fff'; for (const y of [-12, -8, -4]) ctx.fillRect(-9, y, 18, 2);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const [words, y, size] of [['SAVEETHA', -66, 17], ['ENGINEERING COLLEGE', -52, 10.5], ['BE THE BEST', 58, 13], ['2001', 72, 12]]) { ctx.font = `bold ${size}px Arial`; ctx.fillText(words, 0, y); }
+}
+
 function coachPaint() {
   const c = makeCanvas(SHEET, SHEET), f = makeCanvas(SHEET / 2, SHEET / 2), ctx = c.getContext('2d'), fin = f.getContext('2d'), r = rng(256);
   const both = (draw, colour, finish) => {
@@ -108,8 +143,8 @@ function coachPaint() {
       ctx.fillStyle = g; disc(u, v, rad)(ctx);
     };
     const crest = (u, v, rad) => {
-      both(disc(u, v, rad), '#e9eef2'); both(disc(u, v, rad * 0.9), '#24488f'); both(disc(u, v, rad * 0.62), '#dfe7ee'); both(disc(u, v, rad * 0.5), '#3a7fb4');
-      both(poly([[u - rad * 0.3, v - rad * 0.2], [u, v + rad * 0.32], [u + rad * 0.3, v - rad * 0.2]]), '#f1d26a');
+      const [x, y] = at(u, v), size = rad * scale / 100;
+      ctx.save(); ctx.translate(x, y); ctx.scale(size, size); collegeSeal(ctx); ctx.restore();
     };
     return { at, poly, rect, round, disc, pane, seam, box, text, lamp, crest };
   };
@@ -203,11 +238,17 @@ function coachPaint() {
     both(B.poly(both2([[1.1, 2.95], [1.17, 2.86], [1.19, 1.62], [1.13, 1.42], [0.8, 1.32], [0.3, 1.28]])), BLACK, FILM);
     B.pane(B.poly(both2([[1.06, 2.9], [1.11, 2.82], [1.13, 1.7], [1.06, 1.56], [0.7, 1.49], [0.25, 1.47]])));
     const [bx, by] = B.at(-1.1, 2.9), blue = ctx.createLinearGradient(0, by, 0, by + 0.31 * END_SCALE);
-    blue.addColorStop(0, '#17328c'); blue.addColorStop(1, '#2450c4');
-    both((k) => { if (k === ctx) k.fillStyle = blue; k.fillRect(bx, by, 2.2 * END_SCALE, 0.31 * END_SCALE); }, '#2450c4', FILM);
-    B.text('SAVEETHA', 0.06, 2.745, 0.19, '#f5f7fa', { font: '', gap: 0.028 });
-    B.crest(-0.79, 2.745, 0.09);
-    both(B.round(0.78, 2.67, 0.98, 2.82, 0.01), '#e9edf5'); both(B.rect(0.8, 2.75, 0.96, 2.77), '#2c4da0'); both(B.rect(0.8, 2.71, 0.92, 2.725), '#2c4da0');
+    blue.addColorStop(0, '#2a559f'); blue.addColorStop(1, '#3a6cbd');
+    both((k) => { if (k === ctx) k.fillStyle = blue; k.fillRect(bx, by, 2.2 * END_SCALE, 0.31 * END_SCALE); }, '#3a6cbd', FILM);
+    B.crest(-0.87, 2.742, 0.125);
+    B.text('SAVEETHA', -0.03, 2.74, 0.185, '#f5f7fa', { font: 'italic', gap: 0.04 });
+    // The accreditation mark, a thin slanted box as on the real band.
+    ctx.strokeStyle = '#f5f7fa'; ctx.lineWidth = 0.006 * END_SCALE; ctx.beginPath();
+    for (const [x, y] of [[0.755, 2.635], [0.935, 2.635], [0.975, 2.862], [0.795, 2.862]]) ctx.lineTo(...B.at(x, y));
+    ctx.closePath(); ctx.stroke();
+    B.text('NAAC', 0.876, 2.823, 0.05, '#f5f7fa', { font: 'italic bold' });
+    B.text('A', 0.866, 2.745, 0.115, '#f5f7fa', { font: 'italic bold' });
+    B.text('Grade', 0.853, 2.667, 0.043, '#f5f7fa', { font: 'italic bold' });
     B.text('COLLEGE BUS', 0, 1.385, 0.062, '#eceff0', { gap: 0.02 });
     // Bright bow over a pair of slots, then the badge.
     both(B.poly(both2([[1.13, 1.33], [1.12, 1.28], [0.7, 1.175], [0.25, 1.14], [0.25, 1.175], [0.7, 1.215]])), '#c9ccc9', LENS);
@@ -296,7 +337,7 @@ function curtain(s, z, width, height, folds, near) {
   return g.translate(s * 1.155, 2.255, z);
 }
 
-function coachFittings(density) {
+function coachFittings(density, wheels) {
   const parts = new Parts(), near = density === DENSITY.near, r = rng(77);
   const box = (w, h, d, x, y, z, colour, o = PLASTIC, tilt = 0) => parts.add(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour, o);
   box(1.9, 0.26, BUS.length - 0.9, 0, 0.52, 0, '#0d0c0b', RUBBER);
@@ -308,7 +349,14 @@ function coachFittings(density) {
     box(0.02, 0.2, 10, s * 1.165, 2.84, -0.1, '#b9b5a8');
     box(0.26, 0.05, 9.2, s * 1.02, 2.7, -0.55, '#6c6b66');
     for (const z of [-AXLE, AXLE]) {
-      coachWheel(parts, s, z, density);
+      if (wheels) {
+        const rim = new Parts();
+        coachWheel(rim, s, z, density);
+        const x = s * (BUS.halfTrack - 0.08);
+        const wheel = new THREE.Mesh(rim.build().translate(-x, -HUB, -z), wheels.material);
+        wheel.position.set(x, HUB, z);
+        wheels.group.add(wheel);
+      } else coachWheel(parts, s, z, density);
       const liner = new THREE.CylinderGeometry(ARCH + 0.02, ARCH + 0.02, 0.44, near ? 20 : 10, 1, true, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).rotateY(Math.PI / 2);
       parts.add(liner.translate(s * 1.03, HUB, z), '#0b0a09', RUBBER);
       box(0.02, 0.9, 1.2, s * 0.8, 0.62, z, '#0a0908', RUBBER);
@@ -326,14 +374,16 @@ function coachFittings(density) {
   for (const z of [1.15, 2.95]) box(0.92, 0.07, 0.72, 0, 3.185, z, '#17191a', PLASTIC);
   // Driver's end.
   box(2.16, 0.42, 0.5, 0, 1.34, 4.86, '#20272a');
-  box(0.95, 0.12, 0.36, -0.62, 1.6, 4.78, '#171c1f', PLASTIC, 0.35);
+  if (!wheels) box(0.95, 0.12, 0.36, -0.62, 1.6, 4.78, '#171c1f', PLASTIC, 0.35);
   const seat = (x, z, colour) => {
     parts.add(loft([[1.42, z - 0.02, 0.2, 0.09, 3.4], [1.44, z + 0.2, 0.215, 0.085, 3.4], [1.42, z + 0.4, 0.2, 0.06, 3]], { sides: near ? 10 : 6, steps: near ? 2 : 1, x }), colour, RUBBER);
     const back = loft([[0, 1.46, 0.2, 0.05, 3.4], [0, 1.85, 0.215, 0.06, 3.4], [0, 2.2, 0.18, 0.045, 3]], { sides: near ? 10 : 6, steps: near ? 2 : 1 }).rotateX(-Math.PI / 2);
     parts.add(back.translate(x, 0, z - 0.06), colour, RUBBER);
     if (near) parts.add(loft([[0, 2.1, 0.185, 0.052, 3], [0, 2.22, 0.18, 0.05, 3]], { sides: 10, steps: 1 }).rotateX(-Math.PI / 2).translate(x, 0, z - 0.055), '#c8d3d8', RUBBER);
   };
-  for (let row = 0; row < 10; row++) for (const s of [-1, 1]) for (const x of near ? [0.52, 0.95] : [0.74]) seat(s * x, -4.75 + row * 0.86, '#2c4a86');
+  if (!wheels) for (const z of PASSENGER_ROWS) for (const s of [-1, 1]) {
+    for (const x of near ? [0.52, 0.95] : [0.74]) seat(s * x, z, '#2c4a86');
+  }
   seat(-0.62, 4.05, '#23282c');
   // Pale blue curtains, gathered between the windows and drawn on some.
   for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
@@ -360,8 +410,10 @@ function coachFittings(density) {
     parts.add(pipe([[s * 0.52, 0.66, 5.4], [s * 0.52, 0.645, 5.47], [s * 0.52, 0.615, 5.47], [s * 0.52, 0.6, 5.4]], 0.012, 6, 8), '#2b2924', STEEL);
   }
   if (!near) return parts.build();
-  parts.add(new THREE.TorusGeometry(0.23, 0.017, 8, 28).rotateX(-1.05).translate(-0.62, 1.78, 4.6), '#101213', PLASTIC);
-  parts.add(pipe([[-0.62, 1.78, 4.6], [-0.62, 1.5, 4.75]], 0.026, 8), '#15181a', PLASTIC);
+  if (!wheels) {
+    parts.add(new THREE.TorusGeometry(0.23, 0.017, 8, 28).rotateX(-1.05).translate(-0.62, 1.78, 4.6), '#101213', PLASTIC);
+    parts.add(pipe([[-0.62, 1.78, 4.6], [-0.62, 1.5, 4.75]], 0.026, 8), '#15181a', PLASTIC);
+  }
   // Door grab rail, rear ladder rail and the exhaust.
   parts.add(pipe([[1.268, 1.2, 4.11], [1.295, 1.23, 4.11], [1.295, 1.52, 4.11], [1.268, 1.55, 4.11]], 0.011, 6, 10), '#17191a', PLASTIC);
   parts.add(turned([[0.036, -0.16], [0.042, 0.05], [0.032, 0.05], [0.032, -0.16]], 14).rotateY(Math.PI / 2).translate(-0.86, 0.43, REAR - 0.03), '#77736c', STEEL);
@@ -369,7 +421,7 @@ function coachFittings(density) {
 }
 
 let paint = null, tint = null;
-export function coachMeshes(count, { far = false } = {}) {
+export function coachMeshes(count, { far = false, wheels } = {}) {
   const density = far ? DENSITY.far : DENSITY.near;
   // Unit tests build the shapes without a page to paint on.
   if (typeof document !== 'undefined') paint ??= coachPaint();
@@ -379,7 +431,59 @@ export function coachMeshes(count, { far = false } = {}) {
   const inner = shell.clone().translate(0, -1.75, 0).scale(0.991, 0.993, 0.997).translate(0, 1.75, 0);
   const glass = new THREE.InstancedMesh(inner, tint, count);
   glass.userData.cast = false;
-  return [new THREE.InstancedMesh(shell, coat, count), new THREE.InstancedMesh(coachFittings(density), fittingsMaterial({ side: THREE.DoubleSide }), count), glass];
+  const material = wheels?.material ?? fittingsMaterial({ side: THREE.DoubleSide });
+  return [new THREE.InstancedMesh(shell, coat, count), new THREE.InstancedMesh(coachFittings(density, wheels), material, count), glass];
+}
+
+export function movingCoach(parent) {
+  const group = new THREE.Group(), body = new THREE.Group(), wheels = new THREE.Group();
+  const meshes = coachMeshes(1, { wheels: { group: wheels, material: fittingsMaterial({ side: THREE.DoubleSide }) } });
+  body.rotation.y = Math.PI;
+  body.updateMatrix();
+  body.add(...meshes, wheels);
+  const cabin = busCabin(body, PASSENGER_ROWS);
+  group.add(body);
+  for (const mesh of [...meshes, ...wheels.children]) mesh.receiveShadow = true;
+  // Notices and contact shadows keep their fleet index across detail changes.
+  const signs = ['coach-posters', 'coach-boards'].map((name) => parent.getObjectByName(name)).filter(Boolean);
+  const shadow = parent.getObjectByName('coach-shadows');
+  const transform = new THREE.Matrix4();
+  let index;
+  function place(mesh, matrix) {
+    if (!mesh) return;
+    mesh.setMatrixAt(index, matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  return {
+    group, painted: [meshes[0]], inside: cabin.inside, mirrorMat: cabin.mirrorMat,
+    take({ busIndex }) {
+      index = busIndex;
+      if (index === undefined) return;
+      place(shadow, transform.makeScale(0, 0, 0));
+      for (const sign of signs) sign.frustumCulled = false;
+    },
+    leave(matrix) {
+      if (index === undefined) return;
+      for (const mesh of [...signs, shadow]) {
+        if (!mesh) continue;
+        place(mesh, matrix);
+        mesh.frustumCulled = true;
+        mesh.boundingSphere = null;
+      }
+    },
+    update(ride, dt = 0) {
+      cabin.update(ride, dt);
+      group.rotation.set(ride.tilt, ride.heading, -ride.lean, 'YXZ');
+      if (index !== undefined) {
+        group.updateMatrix();
+        transform.multiplyMatrices(group.matrix, body.matrix);
+        for (const sign of signs) place(sign, transform);
+      }
+      for (const wheel of wheels.children) {
+        wheel.rotation.set(ride.roll, wheel.position.z > 0 ? ride.steer : 0, 0, 'YXZ');
+      }
+    },
+  };
 }
 
 // Notices on the back panel. The artwork is made up and names only the college.
@@ -401,12 +505,75 @@ export function coachPosters(places) {
   // Sun fade and dust.
   ctx.fillStyle = 'rgba(222,196,150,.14)'; ctx.fillRect(0, 0, c.width, c.height);
   const mat = new THREE.MeshStandardMaterial({ map: canvasTexture(c, { repeat: false }), roughness: 0.42 }), g = new THREE.PlaneGeometry(1.5, 0.89).rotateY(Math.PI).translate(0, 1.54, REAR - 0.103);
-  mat.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute vec2 notice;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vMapUv * .5 + notice;'); };
-  mat.customProgramCacheKey = () => 'coach-posters';
-  g.setAttribute('notice', new THREE.InstancedBufferAttribute(new Float32Array(places.flatMap((_, i) => { const k = (i * 7 + (i >> 2)) % 4; return [(k % 2) / 2, k < 2 ? 0.5 : 0]; })), 2));
+  return sheetCopies(g, mat, places, 2, 2, (i) => (i * 7 + (i >> 2)) % 4, 'coach-posters');
+}
+
+// One mesh for all copies. Each copy shows its own cell of a shared picture sheet.
+function sheetCopies(g, mat, places, columns, rows, cell, name) {
+  mat.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute vec2 notice;\n' + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vMapUv / vec2(${columns}., ${rows}.) + notice;`); };
+  mat.customProgramCacheKey = () => name;
+  g.setAttribute('notice', new THREE.InstancedBufferAttribute(new Float32Array(places.flatMap((_, i) => { const k = cell(i); return [(k % columns) / columns, 1 - (Math.floor(k / columns) + 1) / rows]; })), 2));
   const mesh = new THREE.InstancedMesh(g, mat, places.length);
   places.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
   mesh.receiveShadow = true;
-  mesh.name = 'coach-posters';
+  mesh.name = name;
   return mesh;
+}
+
+// Route boards on the front glass, as in the campus photographs: a round number
+// sticker just below the blue band on the door side, the place name low on the
+// same side. Each sheet cell holds the name board above the sticker, in pixels.
+const CELL = { w: 256, h: 160, name: 80, columns: 8 };
+const NAME_BOARD = { x0: 0.36, x1: 0.98, y0: 1.69, y1: 1.885 }, STICKER = { x0: 0.76, x1: 0.97, y0: 2.345, y1: 2.555 };
+
+// The boards follow the curve of the screen, a centimetre in front of it.
+function screenPatch({ x0, x1, y0, y1 }, [u0, v0, u1, v1]) {
+  const g = new THREE.PlaneGeometry(x1 - x0, y1 - y0, 6, 2).translate((x0 + x1) / 2, (y0 + y1) / 2, 0), { position: p, uv } = g.attributes;
+  for (let i = 0; i < p.count; i++) {
+    p.setZ(i, FRONT + 0.15 + 0.09 * (1 - (p.getX(i) / 1.26) ** 2) - 0.11 * Math.max(0, p.getY(i) - 1.45));
+    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export function routeBoardGeometry() {
+  const split = 1 - CELL.name / CELL.h;
+  return mergeGeometries([screenPatch(NAME_BOARD, [0, split, 1, 1]), screenPatch(STICKER, [0, 0, (CELL.h - CELL.name) / CELL.w, split])]);
+}
+
+// Long names go on two lines, split at the space nearest the middle.
+export function boardLines(name) {
+  const words = name.toUpperCase(), gaps = [...words.matchAll(/ /g)].map((m) => m.index);
+  if (words.length <= 16 || !gaps.length) return [words];
+  const at = gaps.reduce((a, b) => (Math.abs(b - words.length / 2) < Math.abs(a - words.length / 2) ? b : a));
+  return [words.slice(0, at), words.slice(at + 1)];
+}
+
+export function coachBoards(places, routes) {
+  const { w, h, name, columns } = CELL, mid = (h - name) / 2, rows = Math.ceil(places.length / columns);
+  const c = makeCanvas(w * columns, h * rows), ctx = c.getContext('2d');
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const write = (words, x, y, width, size) => {
+    ctx.font = `bold ${size}px Arial`;
+    ctx.fillText(words, x, y, width);
+  };
+  routes.forEach((route, i) => {
+    ctx.save(); ctx.translate((i % columns) * w, Math.floor(i / columns) * h);
+    ctx.fillStyle = '#1f49ad'; ctx.fillRect(0, 0, w, name);
+    ctx.strokeStyle = '#dfe6f2'; ctx.lineWidth = 3; ctx.strokeRect(5, 5, w - 10, name - 10);
+    ctx.fillStyle = '#f7f9fc';
+    const lines = boardLines(route.name), size = lines.length > 1 ? 30 : 40;
+    lines.forEach((line, k) => write(line, w / 2, name / 2 + 2 + (k - (lines.length - 1) / 2) * 32, w - 26, size));
+    if (route.number) {
+      ctx.fillStyle = '#2a4a94'; ctx.beginPath(); ctx.arc(mid, name + mid, mid - 4, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      write(route.number, mid, name + mid + 2, mid * 2 - 22, 38);
+    }
+    ctx.restore();
+  });
+  const map = canvasTexture(c, { repeat: false, aniso: 8 });
+  map.userData.fullSize = true; // Phones never fetch the larger copy, and the names have to stay readable.
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.35, alphaTest: 0.5 });
+  return sheetCopies(routeBoardGeometry(), mat, places, columns, rows, (i) => i, 'coach-boards');
 }

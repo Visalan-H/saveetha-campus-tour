@@ -579,6 +579,7 @@ export class WalkControls {
       this.ride.rise = pavingRise(x, z);
       this.glideTo(x, floorAt(x, z), z);
       this.yawGoal = heading;
+      if (this.vehicle.kind === 'bus' && !this.thirdPerson) this.faceBusWindshield();
     } else {
       this.mount = this.bicycle;
       this.ride = newRide(this.yaw);
@@ -689,9 +690,16 @@ export class WalkControls {
     return true;
   }
 
+  faceBusWindshield() {
+    this.yaw = this.ride.heading;
+    this.pitch = 0;
+    this.yawGoal = null;
+  }
+
   setThirdPerson(on) {
     this.thirdPerson = Boolean(on);
     this.yawGoal = null;
+    if (!on && this.vehicle?.kind === 'bus') this.faceBusWindshield();
     if (this.avatar) this.avatar.group.visible = this.enabled && this.thirdPerson;
     this.onViewChange?.(this.thirdPerson);
     this.onDizzy?.(this.starTimer, this.thirdPerson);
@@ -820,7 +828,7 @@ export class WalkControls {
     const airLift = this.flight?.jumped && (feetBefore - this.flight.takeoffY) > 0.16 ? JUMP_TUCK_CLEARANCE : 0;
     const strideClear = this.striding ? Math.sin(this.striding.progress * Math.PI) * STRIDE_CLEARANCE : 0;
     const headHeight = STANDING_HEIGHT + (ROLL_HEIGHT - STANDING_HEIGHT) * (this.rolling ? 1 : this.rollBlend);
-    const span = { minY: feetBefore + Math.max(airLift, strideClear), maxY: feetBefore + headHeight };
+    const span = { minY: feetBefore + Math.max(airLift, strideClear), maxY: feetBefore + Math.max(headHeight, this.ride?.spec.box?.maxY ?? 0) };
 
     // Soft foliage resistance: pushing into a bush catches briefly, slows movement,
     // rustles branches and scatters leaves without hard-stopping or dizzying the walker.
@@ -1270,6 +1278,11 @@ export class WalkControls {
       }
       this.mount.inside?.(!this.thirdPerson);
       this.mount.update(x, currentFeet - trail.y + this.ride.rise, z, this.ride, dt);
+      // The driver sits four metres ahead of the pivot. Follow the full cab
+      // transform on slopes and skip the walker's glide through the windscreen.
+      if (!this.thirdPerson && this.vehicle?.kind === 'bus') {
+        this.camera.position.copy(spec.eye).applyQuaternion(this.mount.group.quaternion).add(this.mount.group.position);
+      }
     }
     if (this.avatar) {
       const drives = spec?.cabin ? spec.eye.x : 0, facing = this.ride?.heading ?? 0;

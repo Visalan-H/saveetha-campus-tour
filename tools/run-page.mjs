@@ -39,7 +39,7 @@ export async function runPage({ html, query, size = '1280,720', script, store })
         else finish.done(result);
       } else if (request.method === 'GET' && pathname === '/') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page);
-      } else if (request.method === 'GET' && /^\/(surface-photos(-lite)?\.js|campus\/(low|mid|high)\/[a-z0-9]+\.(shape|paint))$/.test(pathname) && existsSync(join(ROOT, pathname))) {
+      } else if (request.method === 'GET' && /^\/(surface-photos(-lite)?\.js|campus\/(low|mid|high)\/[a-z0-9]+\.(shape|paint|seen))$/.test(pathname) && existsSync(join(ROOT, pathname))) {
         response.writeHead(200, { 'Content-Type': pathname.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }).end(readFileSync(join(ROOT, pathname)));
       } else response.writeHead(404).end();
     } catch (error) {

@@ -262,17 +262,18 @@ function obstacleKindAt(p, radius, world, span) {
 }
 
 // Moves something long, such as a car, whose nose points along (ux, uz). Circles
-// at both ends and the middle stay clear, so neither bumper enters a wall. Only
+// cover both ends and the middle, with extra probes for long sides. Only
 // walkers turn a turnstile, so to a vehicle the whole cage is solid.
 export function moveLongAndDetect(p, dx, dz, { ux, uz, reach, radius }, world, maxStep = 0.25, span) {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / maxStep)), probe = { x: 0, z: 0 };
   let hit = false;
   let hitKind = null;
   let hitEnd = 0;
+  const offsets = reach > 2 * radius ? [reach, -reach, 0, reach / 2, -reach / 2] : [reach, -reach, 0];
   for (let i = 0; i < steps; i++) {
     p.x += dx / steps;
     p.z += dz / steps;
-    for (const end of [reach, -reach, 0]) {
+    for (const end of offsets) {
       const x = probe.x = p.x + ux * end, z = probe.z = p.z + uz * end;
       const kind = obstacleKindAt(probe, radius, world, span);
       let touched = resolveHit(probe, radius, world, span);

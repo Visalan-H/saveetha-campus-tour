@@ -17,6 +17,8 @@ import { windTime } from './wind.js';
 import { updateLawn } from './lawn.js';
 import { smoothShadows } from './soft-shadow.js';
 import { updateNearby, vehicleReach } from './nearby.js';
+import { UNSEEN } from './seen.js';
+import { makeSeen } from './seen-make.js';
 import { windowDepth } from './window-depth.js';
 import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
@@ -113,6 +115,7 @@ async function boot() {
   sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
   sun.shadow.radius = 2;
   const sc = sun.shadow.camera;
+  sc.layers.enable(UNSEEN);
   let shadowFit = { x: 1e9, z: 1e9, half: 0 };
   const fitShadow = (x, z, half) => {
     if (shadowFit.x === x && shadowFit.z === z && shadowFit.half === half) return;
@@ -238,7 +241,12 @@ async function boot() {
   const dizzyEl = $('dizzy-stars');
   const dizzyStars = [...dizzyEl.querySelectorAll('svg')];
 
+  const syncFieldOfView = () => {
+    camera.fov = (!walk.thirdPerson && walk.ride?.spec.cabFov) || viewFov(camera.aspect);
+    camera.updateProjectionMatrix();
+  };
   const syncWalkUi = (thirdPerson) => {
+    syncFieldOfView();
     cam1stBtn.setAttribute('aria-pressed', String(!thirdPerson));
     cam3rdBtn.setAttribute('aria-pressed', String(thirdPerson));
   };
@@ -315,6 +323,7 @@ async function boot() {
     onRide: (riding, refused) => {
       if (refused) { showHint('The bicycle stays outdoors. Step outside to ride.', 3500); return; }
       rideBtn.setAttribute('aria-pressed', String(riding));
+      syncFieldOfView();
       const spec = riding ? walk.ride.spec : null, engine = Boolean(spec?.motor);
       if (riding) {
         rideLabel.textContent = spec.cabin ? 'Get out' : 'Get off';
@@ -980,11 +989,14 @@ async function boot() {
   }
   if (mode === 'intro') fitShadow(...VIEWS.both.shadow);
 
+  // Leaves out what cannot be seen on foot. It starts once the whole campus stands.
+  let sight = null;
   // The captures attach reflection maps, so they run before the warm-up below.
   const reflect = () => {
     if (!detail) return;
     const visible = campus.visible;
     campus.visible = true;
+    sight?.update(null);
     capturePorch(renderer, scene, built.porch, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
     captureParking(renderer, scene, campus);
     campus.visible = visible;
@@ -1248,7 +1260,8 @@ async function boot() {
     hangMirror(mat);
     const sin = Math.sin(ride.heading), cos = Math.cos(ride.heading);
     const carGroup = walk.mount.group, pos = carGroup.position;
-    const px = pos.x + sin * 2.05, py = pos.y + 1.28, pz = pos.z + cos * 2.05;
+    const back = ride.spec.rearView?.back ?? 2.05;
+    const px = pos.x + sin * back, py = pos.y + (ride.spec.rearView?.height ?? 1.28), pz = pos.z + cos * back;
     mirrorCam.position.set(px, py, pz);
     mirrorCam.lookAt(px + sin * 30, py - 0.35, pz + cos * 30);
     const prevVis = carGroup.visible, prevShadow = renderer.shadowMap.needsUpdate, prevTarget = renderer.getRenderTarget();
@@ -1317,6 +1330,7 @@ async function boot() {
     }
     updateLawn(camera.position);
     if (updateNearby(camera.position)) renderer.shadowMap.needsUpdate = true;
+    sight?.update(mode === 'walk' && view !== 'solai' ? camera.position : null, camera.position.y - floorAt(camera.position.x, camera.position.z));
     followShadow();
     placeAnchor();
     if (settled()) return;
@@ -1641,6 +1655,8 @@ async function boot() {
     if (relit) reflect();
     arriving = false;
     if (!opened.has(orbit.target, Infinity)) console.error('Parts of the saved campus could not be loaded');
+    if (params.get('hide') !== '0' && opened.has(orbit.target, Infinity)) sight = await opened.sight();
+    document.body.dataset.sight = sight ? '1' : '0';
     document.body.dataset.whole = '1';
     // A capture compares fixed frames and must not change meanwhile.
     if (captureAt < 0) await prepareRides();
@@ -1703,13 +1719,17 @@ async function boot() {
     } });
   };
 
+  if (SAVE_CAMPUS && opened) window.__makeSeen = (area) => {
+    renderer.setAnimationLoop(null);
+    return makeSeen({ renderer, scene, objects: opened.objects, floorAt, stamp, area });
+  };
+
   let turnTold = false;
   const fit = () => {
     controlBoxes = null;
     const { width, height } = viewSize();
     camera.aspect = width / height;
-    camera.fov = viewFov(camera.aspect);
-    camera.updateProjectionMatrix();
+    syncFieldOfView();
     renderer.setSize(width, height);
     redraw = 1;
   };

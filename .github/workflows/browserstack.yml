@@ -5,49 +5,15 @@ on: push
 permissions:
   contents: read
 
-# One student slot across all branches and tags. Keep intermediate pushes.
 concurrency:
   group: browserstack-student
   queue: max
 
 jobs:
-  speed:
-    if: false && github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
+  campus:
+    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
-      BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
-      BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
-      TUNNEL_ID: speed-${{ github.run_id }}-${{ github.run_attempt }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node tests/browserstack.mjs --preflight
-      - name: Serve the released page with the probe in front
-        run: |
-          mkdir "$RUNNER_TEMP/tour"
-          git archive HEAD canteen-audio.js surface-photos.js surface-photos-lite.js | tar -x -C "$RUNNER_TEMP/tour"
-          node tests/phone-speed.mjs --page > "$RUNNER_TEMP/tour/index.html"
-          python3 -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour" &
-          curl -fsS --retry 3 --retry-connrefused http://127.0.0.1:8000/ -o /dev/null
-          cd "$RUNNER_TEMP"
-          curl -fsSLo local.zip https://local-downloads.browserstack.com/BrowserStackLocal-linux-x64.zip
-          unzip -q local.zip BrowserStackLocal
-      - name: Time each part of the scene on real phones
-        run: |
-          tunnel=("$RUNNER_TEMP/BrowserStackLocal" --key "$BROWSERSTACK_ACCESS_KEY" --local-identifier "$TUNNEL_ID")
-          trap '"${tunnel[@]}" --daemon stop' EXIT
-          "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
-          node tests/phone-speed.mjs
-  pictures:
-    if: false && github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 20
     env:
       SMOKE_GL: swiftshader
     steps:
@@ -58,27 +24,17 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: node tests/phone-speed.mjs --pictures
+      - run: npm run smoke:saved -- mid --prepare
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: leaves
-          path: tests/out/leaves
-          retention-days: 3
-  bake-time:
-    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            gl: swiftshader
-          - os: macos-latest
-            gl: ''
-    env:
-      SMOKE_GL: ${{ matrix.gl }}
+          name: saved-mid
+          path: campus/mid
+          retention-days: 1
+
+  lists:
+    needs: campus
+    runs-on: macos-latest
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,4 +43,62 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: node tests/phone-speed.mjs --bake-time
+      - uses: actions/download-artifact@v4
+        with:
+          name: saved-mid
+          path: campus/mid
+      - run: node tools/save-seen.mjs mid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listed-mid
+          path: campus/mid
+          retention-days: 3
+      - run: node tests/walk-pictures.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-pictures
+          path: tests/out/walk
+          retention-days: 3
+
+  phone:
+    needs: lists
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+      BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
+      TUNNEL_ID: walk-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tests/browserstack.mjs --preflight
+      - uses: actions/download-artifact@v4
+        with:
+          name: listed-mid
+          path: ready
+      - name: Serve this page with its campus
+        run: |
+          stamp=$(node -p "require('./ready/stamp.json').stamp")
+          mkdir -p "$RUNNER_TEMP/tour/campus/mid"
+          mv ready "$RUNNER_TEMP/tour/campus/mid/$stamp"
+          git archive HEAD index.html canteen-audio.js surface-photos.js surface-photos-lite.js | tar -x -C "$RUNNER_TEMP/tour"
+          live=https://visalan-h.github.io/saveetha-campus-tour/campus/
+          grep -q "$live" "$RUNNER_TEMP/tour/index.html"
+          sed -i "s|$live|campus/|g" "$RUNNER_TEMP/tour/index.html"
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour" &
+          curl -fsS --retry 3 --retry-connrefused http://127.0.0.1:8000/ -o /dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSLo local.zip https://local-downloads.browserstack.com/BrowserStackLocal-linux-x64.zip
+          unzip -q local.zip BrowserStackLocal
+      - name: Walk on a real phone
+        run: |
+          tunnel=("$RUNNER_TEMP/BrowserStackLocal" --key "$BROWSERSTACK_ACCESS_KEY" --local-identifier "$TUNNEL_ID")
+          trap '"${tunnel[@]}" --daemon stop' EXIT
+          "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
+          node tests/walk-speed.mjs

@@ -26,7 +26,7 @@ test('only an idle single-session mobile plan qualifies', () => {
 });
 
 // Answers like a browser that draws 30 frames each second.
-function fakeBrowser(error) {
+function fakeBrowser(error, ready = true) {
   const calls = [], opened = [];
   let tier, at = 0;
   return {
@@ -37,7 +37,7 @@ function fakeBrowser(error) {
       if (path.endsWith('/url')) tier = new URL(body.url).searchParams.get('q');
       if (!body?.script?.includes('__campus')) return true;
       at += 1000;
-      return { error, ready: true, drawn: true, quality: tier, frames: at * 0.03, at };
+      return { error, ready, drawn: true, quality: tier, frames: at * 0.03, at };
     },
   };
 }
@@ -58,12 +58,20 @@ test('report a page error and still end the session', async () => {
   assert.deepEqual(calls.at(-1), ['DELETE', '/session/one']);
 });
 
-test('phones skip high, which the tour never picks for them', async () => {
+test('fail when the campus draws but never finishes loading', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const { calls, request } = fakeBrowser(undefined, false);
+  const wait = async (ms) => t.mock.timers.tick(ms);
+  await assert.rejects(testTour(request, DEVICES[0], wait), /^Error: low, .*render: not ready in 90 seconds/);
+  assert.deepEqual(calls.at(-1), ['DELETE', '/session/one']);
+});
+
+test('devices load only the qualities the tour picks for them', async () => {
   for (const device of DEVICES) {
     const { opened, request } = fakeBrowser();
     const speeds = await testTour(request, device, noWait);
-    assert.equal(speeds.length, device.realMobile ? 2 : 3, device.name);
-    assert.equal(opened[0]['bstack:options'].tiers, undefined);
+    assert.equal(speeds.length, !device.realMobile ? 3 : device.browserName === 'safari' ? 1 : 2, device.name);
+    assert.ok(!('tiers' in opened[0]['bstack:options']) && !('watch' in opened[0]['bstack:options']));
   }
   assert.deepEqual(DEVICES.filter((d) => !d.realMobile).map((d) => d.name), ['Mac Safari', 'Windows Chrome']);
 });

@@ -4,7 +4,7 @@ import { SMALL_COURTS } from '../src/court-small.js';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { pushOutOfCircle, pushOutOfBox, pushOutOfPolygon, pushOutOfArc, move, resolve, hasOverhead, ceilingHeightAt, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, cameraClearDistance } from '../src/collision.js';
+import { pushOutOfCircle, pushOutOfBox, pushOutOfPolygon, pushOutOfArc, move, moveLongAndDetect, resolve, hasOverhead, ceilingHeightAt, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, cameraClearDistance } from '../src/collision.js';
 import { arcLattice, footprint } from '../src/geometry.js';
 import { frontColumns } from '../src/drum.js';
 import { BLOCK, headOutline, inHead, RING, SPAWN, blockToWorld, worldToBlock, BANK, inPond, planSite, CONTEXT, contextObb, ROADS, onRoad, onPaved, onParking, inYard, inBound, AHS, GALLERY, blockObb, SEC_SIGN, signPoint, signLocal, SEC_FOUNTAIN, fountainPoint, inOutline } from '../src/site.js';
@@ -46,9 +46,11 @@ import { BUS_LOT, SEC_COURT, divider, treeBeds, GATE, busBays, secCars, secBikes
 import { BUS_APRON, ENTRANCE_TREE, FOOTPATH, SIDE_ROAD, SIDE_WALL, bikeSlots } from '../src/site.js';
 import { FORK_END, ISLAND_PALMS, ISLAND_SHRUBS, SOUTH_ROAD, inPalmIsland, lotLocal, lotPoint, southRoadPoint } from '../src/site.js';
 import { carMeshes } from '../src/cars.js';
-import { coachMeshes } from '../src/coach.js';
+import { coachMeshes, routeBoardGeometry, boardLines } from '../src/coach.js';
+import { BUS_ROUTES, parkedRoutes } from '../src/bus-routes.js';
+import { addBusParking } from '../src/buses.js';
 import { bikeMeshes } from '../src/bikes.js';
-import { NearbyDetail, updateNearby } from '../src/nearby.js';
+import { NearbyDetail, sets, updateNearby } from '../src/nearby.js';
 import { TREES, treePlan, treeGeometry } from '../src/foliage.js';
 import { smoothShadows } from '../src/soft-shadow.js';
 import { BIKE_CLIMB, CRUISE_SPEED, createBicycle, newRide, riderPose, stepRide } from '../src/bicycle.js';
@@ -64,7 +66,7 @@ import '../canteen-audio.js';
 import { POSTER, posterPlace, trunkSection } from '../src/tree-posters.js';
 import { alarmDistance, buildAnimals, placeSquirrels } from '../src/animals.js';
 import { ambienceAt, revsAt } from '../src/sounds.js';
-import { VEHICLES, createGarage, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
+import { VEHICLES, createGarage, parked, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
 import { MAP_PLACES, mapToWorld, nearestStand, placeLabels, worldToMap } from '../src/map.js';
 import { TOUR_STOPS, createTourRun } from '../src/guided-tour.js';
 import { DROP, RISE_GLSL, bendGround, drape, groundRise, hitOnGround, projectOnGround, standLevel } from '../src/terrain.js';
@@ -130,6 +132,37 @@ test('college buses stay inside their bay boxes and stand on the lot', () => {
     assert.ok(Math.max(-box.min.x, box.max.x) <= hu, `width ${box.max.x}`);
     assert.ok(Math.max(-box.min.z, box.max.z) <= hv, `length ${box.min.z} ${box.max.z}`);
     assert.ok(Math.abs(box.min.y - BUS_LOT.y) < 0.02, `tyres at ${box.min.y}`);
+  }
+});
+
+test('parked buses carry routes from the college list of July 2026', () => {
+  const parked = parkedRoutes(busBays.length);
+  assert.equal(parked.length, 85);
+  assert.equal(new Set(parked).size, parked.length);
+  // Every plain number, A and B has a bus, and no name-only route takes a bay from a numbered one.
+  for (const r of BUS_ROUTES) if (/^\d+[AB]?$/.test(r.number)) assert.ok(parked.includes(r), r.name);
+  assert.ok(parked.every((r) => r.number));
+  // Spot checks against the list. Routes without a readable number there carry their name only.
+  const number = (name) => BUS_ROUTES.find((r) => r.name === name).number;
+  const listed = { 'Kanchipuram-1': '9', 'Kanchipuram-6': '9E', 'Kanchipuram-7': '9F', 'Redhills-II': '7E', Chengalpet: '26', Chrompet: '21C', Aminjikarai: '17', Poonamallee: '', Porur: '', Surapet: '' };
+  for (const [name, value] of Object.entries(listed)) assert.equal(number(name), value, name);
+  assert.equal(BUS_ROUTES.filter((r) => r.number).length, 115);
+  // Only the two numbers the list itself repeats appear twice.
+  const used = BUS_ROUTES.map((r) => r.number).filter(Boolean);
+  assert.deepEqual(used.filter((n, i) => used.indexOf(n) !== i).sort(), ['14B', '8C']);
+  assert.deepEqual(boardLines('Madhavaram Milk Colony'), ['MADHAVARAM', 'MILK COLONY']);
+  assert.deepEqual(boardLines('GRT MV - Nagar-2'), ['GRT MV - NAGAR-2']);
+});
+
+test('route boards lie on the front glass, ahead of the shell at both detail levels', () => {
+  const board = routeBoardGeometry().attributes.position, ray = new THREE.Raycaster();
+  for (const far of [false, true]) {
+    const shell = new THREE.Mesh(coachMeshes(1, { far })[0].geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    for (let i = 0; i < board.count; i++) {
+      ray.set(new THREE.Vector3(board.getX(i), board.getY(i), 9), new THREE.Vector3(0, 0, -1));
+      const gap = board.getZ(i) - ray.intersectObject(shell)[0].point.z;
+      assert.ok(gap > 0.004 && gap < 0.06, `${far ? 'far' : 'near'} gap ${gap} at ${board.getX(i)}, ${board.getY(i)}`);
+    }
   }
 });
 
@@ -2219,6 +2252,123 @@ test('the touch Drift button slides a moving car until the thumb lifts', () => {
   walker.pedal('drift', true);
   steps(walker, 1);
   assert.equal(walker.ride.speed, 0, 'Drift alone does not start a parked car');
+});
+
+test('each campus bus faces the aisle and takes its route board, notice and shadow to the new stop', (t) => {
+  const scene = new THREE.Scene(), boxes = [], start = parked.length, before = sets.length;
+  t.after(() => { parked.splice(start); sets.splice(before); });
+  withCanvas(() => addBusParking(scene, boxes));
+  const garage = createGarage(scene), fleet = parked.slice(start), world = { ...openWorld(), obbs: boxes };
+  assert.equal(fleet.length, busBays.length);
+  for (const bus of fleet) {
+    const i = bus.box.busIndex, bay = busBays[i];
+    assert.equal(bus.box, boxes[i]);
+    const origin = { x: bus.x, z: bus.z, heading: bus.heading, y: 0 }, stop = { ...origin };
+    const dx = -Math.sin(bus.heading), dz = -Math.cos(bus.heading);
+    const mount = garage.take(bus);
+    const shape = { ux: dx, uz: dz, reach: bus.spec.reach, radius: bus.spec.radius };
+    // Stop a metre before the centre line to leave room for the opposite row.
+    const travel = Math.abs(bay.b) - 1;
+    assert.equal(moveLongAndDetect(stop, dx * travel, dz * travel, shape, world).hit, false);
+    assert.ok(Math.abs(lotLocal(stop.x, stop.z).b + bay.facing) < 1e-6);
+    mount.update(stop.x, 0, stop.z, newRide(bus.heading, bus.spec), 0);
+    const matrix = new THREE.Matrix4();
+    scene.getObjectByName('coach-posters').getMatrixAt(i, matrix);
+    assert.ok(Math.abs(matrix.elements[12] - stop.x) < 0.001);
+    const boards = scene.getObjectByName('coach-boards');
+    const board = new THREE.Matrix4();
+    boards.getMatrixAt(i, board);
+    assert.ok(board.equals(matrix));
+    mount.park();
+    garage.leave(bus, stop);
+    scene.getObjectByName('coach-shadows').getMatrixAt(i, matrix);
+    assert.ok(Math.abs(matrix.elements[14] - stop.z) < 0.001);
+    assert.equal(bus.box.z, stop.z);
+    assert.equal(bay.z, origin.z);
+    garage.leave(bus, origin);
+    boards.getMatrixAt(i, board);
+    assert.ok(Math.abs(board.elements[14] - origin.z) < 0.001);
+  }
+});
+
+test('bus driver sees the instruments and road from the seat, even when boarding from the nose', () => {
+  const { walker, vehicle } = parkedVehicle('bus', { x: 465 });
+  walker.pos.z -= 6;
+  walker.pos.x = vehicle.x;
+  walker.pitch = -0.9;
+  walker.setThirdPerson(false);
+  withCanvas(() => walker.toggleRide());
+  walker.camera.fov = walker.ride.spec.cabFov;
+  walker.camera.aspect = 16 / 9;
+  walker.camera.near = 0.2;
+  walker.camera.updateProjectionMatrix();
+  walker.update(1 / 60);
+  const { group, mirrorMat } = walker.mount;
+  assert.ok(mirrorMat?.isMaterial);
+  const rim = group.getObjectByName('bus-wheel'), hands = group.getObjectByName('bus-hands');
+  assert.ok(hands.visible);
+  walker.camera.updateMatrixWorld();
+  group.updateMatrixWorld(true);
+  const project = (point) => point.project(walker.camera);
+  const dial = project(group.getObjectByName('bus-instruments').getWorldPosition(new THREE.Vector3()));
+  const road = project(new THREE.Vector3(vehicle.x, 0, vehicle.z - 20));
+  assert.ok(Math.abs(dial.x) < 0.05 && dial.y > -0.85 && dial.y < road.y && road.y < 0.9);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(road, walker.camera);
+  assert.equal(ray.intersectObject(group).length, 0, 'clear view of the road over the instrument hood');
+  ray.setFromCamera(dial, walker.camera);
+  assert.equal(ray.intersectObject(group)[0].object.parent.name, 'bus-instruments');
+  const lcd = group.getObjectByName('bus-speed').material.map;
+  const fan = group.getObjectByName('bus-fan');
+  assert.ok(fan, 'driver fan beside the windscreen');
+  const fanPos = project(fan.getWorldPosition(new THREE.Vector3()));
+  assert.ok(fanPos.x > 0.25 && fanPos.x < 1 && fanPos.y > 0.35 && fanPos.y < 1);
+  const blades = fan.rotation.z;
+  for (const dx of [-0.3, 0, 0.3]) {
+    ray.set(walker.camera.position, new THREE.Vector3(dx, 0, -1).normalize());
+    assert.equal(ray.intersectObject(group).length, 0, 'visor and fan clear the horizon');
+  }
+  const seats = group.getObjectByName('bus-passenger-seats');
+  assert.equal(seats.count, 40);
+  ray.set(walker.camera.position, new THREE.Vector3(0, 0, 1));
+  const rear = ray.intersectObject(group);
+  assert.equal(rear.length, 1, 'no solid panel across the rear window');
+  assert.equal(rear[0].object.parent.name, 'bus-partition');
+  assert.equal(rear[0].object.material.transparent, true);
+  const idle = lcd.version;
+  walker.pedal('left', true);
+  walker.pedal('go', true);
+  steps(walker, 0.4);
+  assert.ok(Math.abs(rim.rotation.z) > 0.5);
+  assert.ok(lcd.version > idle, 'speed display updates as the bus moves');
+  assert.notEqual(fan.rotation.z, blades);
+  walker.setThirdPerson(true);
+  walker.update(1 / 60);
+  assert.equal(hands.visible, false);
+  assert.equal(fan.parent.visible, false);
+  walker.getOff();
+  vehicle.taken = true;
+});
+
+test('a bus can be boarded at the nose, steered and reversed with touch controls', () => {
+  const { walker, vehicle, box } = parkedVehicle('bus', { x: 460 });
+  assert.equal(vehicleNear({ x: box.x, z: box.z - box.hv - 0.5 }, [vehicle]), vehicle);
+  assert.equal(vehicleNear({ x: box.x, z: box.z - box.hv - 2 }, [vehicle]), null);
+  walker.toggleRide();
+  walker.pedal('go', true);
+  steps(walker, 1);
+  walker.pedal('left', true);
+  steps(walker, 1);
+  assert.ok(walker.ride.heading > 0 && walker.ride.speed > 0);
+  walker.liftPedals();
+  walker.pedal('brake', true);
+  steps(walker, 2);
+  assert.ok(walker.ride.speed < 0);
+  walker.toggleRide();
+  steps(walker, 2);
+  assert.equal(walker.ride, null);
+  assert.equal(vehicleNear(walker.pos, [vehicle]), vehicle);
+  vehicle.taken = true;
 });
 
 test('a visitor takes each parked vehicle and leaves it where the ride ends', () => {
@@ -4319,10 +4469,21 @@ test('grove aisles and house gate remain walkable while walls stop the walker', 
 });
 
 // The gate remains open and the visible booth, island and fence stop the walker.
-test('petrol bunk preserves access through the gate', async () => {
+test('petrol bunk buses are drivable and preserve access through the gate', async (t) => {
   const { buildBunk } = await import('../src/bunk.js');
   const scene = new THREE.Scene(), obbs = [];
+  const start = parked.length, before = sets.length;
+  t.after(() => { parked.splice(start); sets.splice(before); });
   buildBunk(scene, obbs, { tier: 'low' });
+  const garage = createGarage(scene);
+  assert.equal(parked.length - start, 2);
+  for (const bus of parked.slice(start)) {
+    assert.equal(garage.near({ x: bus.x, z: bus.z + 2 }), bus);
+    const mount = garage.take(bus);
+    assert.equal(scene.getObjectByName('bunk-coach').count, 1);
+    mount.park();
+    garage.leave(bus, { ...bus, y: 0 });
+  }
   const world = { boxes: [], circles: [], obbs, arcs: [] };
   const p = { x: 105, z: -89 };
   for (const [x, z] of [[98, -89], [90, -89], [79, -89]]) {
