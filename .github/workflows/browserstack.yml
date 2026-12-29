@@ -14,62 +14,93 @@ jobs:
     if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - side: main
+            ref: 8f1a94f7d522276e34a86657af5a8b16192a5a7e
+          - side: pr
+            ref: e9d7d9223859f548f27f177d1e56b5084c93b8f2
     env:
       SMOKE_GL: swiftshader
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
       - run: npm run smoke:saved -- mid --prepare
+      - name: Gather the page with its campus
+        run: |
+          stamp=$(node -p "require('./campus/mid/stamp.json').stamp")
+          mkdir -p "ready/campus/mid"
+          cp -r campus/mid "ready/campus/mid/$stamp"
+          cp index.html canteen-audio.js surface-photos.js surface-photos-lite.js ready/
+          live=https://visalan-h.github.io/saveetha-campus-tour/campus/
+          grep -q "$live" ready/index.html
+          sed -i "s|$live|campus/|g" ready/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: saved-mid
+          name: ready-${{ matrix.side }}
+          path: ready
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saved-${{ matrix.side }}
           path: campus/mid
           retention-days: 1
 
-  lists:
+  look:
     needs: campus
     runs-on: macos-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - side: main
+            ref: 8f1a94f7d522276e34a86657af5a8b16192a5a7e
+          - side: pr
+            ref: e9d7d9223859f548f27f177d1e56b5084c93b8f2
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          path: tests-here
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+          path: tour
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: saved-mid
-          path: campus/mid
-      - run: node tools/save-seen.mjs mid
+          name: saved-${{ matrix.side }}
+          path: tour/campus/mid
+      - working-directory: tour
+        run: |
+          npm ci
+          cp ../tests-here/tests/pr-pictures.mjs tests/
+          node tests/pr-pictures.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: listed-mid
-          path: campus/mid
-          retention-days: 3
-      - run: node tests/walk-pictures.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: walk-pictures
-          path: tests/out/walk
+          name: look-${{ matrix.side }}
+          path: tour/tests/out/walk
           retention-days: 3
 
   phone:
-    needs: lists
+    needs: campus
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
       BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
       BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
-      TUNNEL_ID: walk-${{ github.run_id }}-${{ github.run_attempt }}
+      TUNNEL_ID: pr-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,25 +111,22 @@ jobs:
       - run: node tests/browserstack.mjs --preflight
       - uses: actions/download-artifact@v4
         with:
-          name: listed-mid
-          path: ready
-      - name: Serve this page with its campus
+          name: ready-main
+          path: ${{ runner.temp }}/tour/main
+      - uses: actions/download-artifact@v4
+        with:
+          name: ready-pr
+          path: ${{ runner.temp }}/tour/pr
+      - name: Serve both pages
         run: |
-          stamp=$(node -p "require('./ready/stamp.json').stamp")
-          mkdir -p "$RUNNER_TEMP/tour/campus/mid"
-          mv ready "$RUNNER_TEMP/tour/campus/mid/$stamp"
-          git archive HEAD index.html canteen-audio.js surface-photos.js surface-photos-lite.js | tar -x -C "$RUNNER_TEMP/tour"
-          live=https://visalan-h.github.io/saveetha-campus-tour/campus/
-          grep -q "$live" "$RUNNER_TEMP/tour/index.html"
-          sed -i "s|$live|campus/|g" "$RUNNER_TEMP/tour/index.html"
           python3 -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour" &
-          curl -fsS --retry 3 --retry-connrefused http://127.0.0.1:8000/ -o /dev/null
+          curl -fsS --retry 3 --retry-connrefused http://127.0.0.1:8000/main/ -o /dev/null
           cd "$RUNNER_TEMP"
           curl -fsSLo local.zip https://local-downloads.browserstack.com/BrowserStackLocal-linux-x64.zip
           unzip -q local.zip BrowserStackLocal
-      - name: Walk on a real phone
+      - name: Compare on a real phone
         run: |
           tunnel=("$RUNNER_TEMP/BrowserStackLocal" --key "$BROWSERSTACK_ACCESS_KEY" --local-identifier "$TUNNEL_ID")
           trap '"${tunnel[@]}" --daemon stop' EXIT
           "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
-          node tests/walk-speed.mjs
+          node tests/pr-speed.mjs
