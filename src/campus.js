@@ -11,7 +11,7 @@ import { buildFoodCourts } from './food-courts.js';
 import { buildCampusFeatures } from './campus-features.js';
 import { buildTemple, buildEntranceArch } from './temple.js';
 import { buildVegetation } from './vegetation.js';
-import { settleFinishes, joinFaces, findBounceGlow } from './materials.js';
+import { settleFinishes, findBounceGlow } from './materials.js';
 import { weatherAll } from './weather.js';
 import { BOUND, SOUTH_LIMITS, SPRINKLERS, planSite, onRoadsideApproach, onFrontStrip, onNoyyalWay, inHospital } from './site.js';
 import { drapeScene } from './terrain.js';
@@ -75,7 +75,6 @@ export function buildCampus(scene, q, aniso) {
   const vegetation = buildVegetation(scene, tex, layout, q);
   drapeScene(scene);
   settleFinishes(scene);
-  joinFaces(scene);
   findBounceGlow(scene);
   if (q.tier !== 'low') {
     block.interior.removeFromParent();

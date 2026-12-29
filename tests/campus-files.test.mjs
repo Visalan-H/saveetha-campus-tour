@@ -34,7 +34,7 @@ const { freezeCampus, packShape } = await import('../src/campus-save.js');
 const { EDGE, openCampus, readHead } = await import('../src/campus-open.js');
 const { pickQuality } = await import('../src/quality.js');
 const { photoSky } = await import('../src/surface-photos.js');
-const { sets, setRange } = await import('../src/nearby.js');
+const { sets, vehicleReach } = await import('../src/nearby.js');
 const { parked } = await import('../src/vehicles.js');
 const { batches } = await import('../src/warm-up.js');
 const { nightGlow, finishes, bounce, setNight } = await import('../src/materials.js');
@@ -43,7 +43,7 @@ const file = async (head, bytes) => readHead(await packShape(head, bytes).arrayB
 
 test('a saved campus opens with the same shapes, places, finishes and obstacles', async () => {
   const q = pickQuality({ override: 'low' }), scene = new THREE.Scene();
-  setRange(q);
+  vehicleReach.value = q.vehicles;
   const built = buildCampus(scene, q, 2), sky = new THREE.Texture();
   const isNear = (o) => o.name === 'ground' || o.id % 3 === 0;
   const { head, bytes, pictures } = freezeCampus(built, { near: isNear, isProbe: () => false, sky });

@@ -303,8 +303,8 @@ export function freezeCampus(campus, { near, isProbe, sky, renderer = null, stam
     squirrels: plain(campus.squirrels.map((s) => ({ ...s, tree: { x: s.tree.x, z: s.tree.z } })), 'squirrels'),
     porch: id(campus.porch), interior: id(campus.interior),
     turnstiles: rotors.map(({ cage, angle, view }) => ({ x: cage.x, z: cage.z, angle, view: id(view) })),
-    nearby: sets.map(({ levels, places, tintAll, size }) => ({
-      tintAll, size, levels: levels.map(({ meshes, within, scale, limit }) => ({ within: within === Infinity ? '+inf' : within, scale, limit, meshes: meshes.map(id) })),
+    nearby: sets.map(({ levels, places, tintAll }) => ({
+      tintAll, levels: levels.map(({ meshes, within }) => ({ within: within === Infinity ? '+inf' : within, meshes: meshes.map(id) })),
       matrices: bytes.near.scaled(places.flatMap((p) => p.matrix.elements), 16, PLACED),
       ...(places[0]?.color && { colors: bytes.near.scaled(places.flatMap((p) => p.color.toArray()), 3, FINE) }),
     })),

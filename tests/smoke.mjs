@@ -72,6 +72,7 @@ const parts = {
     check(phone['start-from'] === 'walk' && phone.mode === 'walk' && phone.errors === '0', 'A phone waits for Start walking, then starts on foot');
     check(/class="[^"]*sideways/.test(phone.page) && /--w: ?[89]\d\dpx/.test(phone.page), 'An upright phone gets the tour drawn in landscape (' + phone.page + ')');
     const ring = run('mode=walk&focus=ring&q=low&autowalk=20&jumpTest', '800,600');
+    check(ring['starts-third'] === 'true', 'Walking starts in third person with its button selected');
     check(ring['controls-ok'] === 'true', 'FP and TP switch cameras and W hides the walking controls');
     check(ring.restored === 'true', 'Controls stay hidden through brief pauses and return promptly after movement');
     check(ring['camera-key'] === 'true', 'The displayed V shortcut switches between FP and TP');

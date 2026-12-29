@@ -32,11 +32,14 @@ function onePixel(renderer, detail) {
   return detail ? pixel : likeScreen(renderer, pixel);
 }
 
+// Meshes of one kind share their shaders.
+export const kindOf = (o) => [[].concat(o.material).map((m) => m.uuid), Boolean(o.isInstancedMesh), Boolean(o.instanceColor), o.receiveShadow].join();
+
 // One mesh for each kind of shader that `meshes` need.
 function kinds(meshes) {
   const seen = new Map();
   for (const o of meshes) {
-    const key = [[].concat(o.material).map((m) => m.uuid), Boolean(o.isInstancedMesh), Boolean(o.instanceColor), o.receiveShadow].join();
+    const key = kindOf(o);
     if (!seen.has(key)) seen.set(key, o);
   }
   return [...seen.values()];

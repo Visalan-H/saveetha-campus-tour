@@ -72,7 +72,7 @@ Want your profile photo on it? Open a pull request from your own account that ad
 | Go to ground level | Select **Walk here** or **Walk to entrance** | Tap the same button |
 | Move and look | WASD or arrows to move, mouse to look | Drag on the left to move and on the right to look |
 | Run, jump or roll | Hold Shift to run, Space to jump, C or Ctrl to roll | Tap **Jump** or **Roll** |
-| Switch 1st / 3rd person | Press V or select **1st** / **3rd** | Tap **1st** / **3rd** |
+| Switch 3rd / 1st person | Walks start in 3rd person. Press V or select an icon at the top | Tap **View** |
 | Return to the sky | Select **Aerial view** | Tap **Aerial view** |
 
 ## Run it offline
@@ -95,7 +95,7 @@ npm test
 npm run smoke
 ```
 
-Open the rebuilt `index.html`. The smoke tests use Chrome or Edge. Set `CHROME` to the browser executable if needed. Set `SMOKE_PART` to `aerial`, `walk` or `flow` to run one part. A simulated mobile viewport cannot establish performance on a real phone.
+Open the rebuilt `index.html`. The smoke tests use Chrome or Edge. Set `CHROME` to the browser executable if needed. Set `SMOKE_PART` to `aerial`, `walk` or `flow` to run one part. A simulated mobile viewport cannot establish performance on a real phone. Each push to this repository also opens the tour on [real phones](CONTRIBUTING.md#browserstack-student-setup). That check covers loading, not speed or touch.
 
 Read the [contributor guide](CONTRIBUTING.md) and [module map](AGENTS.md) before editing.
 

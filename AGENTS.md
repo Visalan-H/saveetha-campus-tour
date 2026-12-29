@@ -44,7 +44,7 @@ Apply the relevant instructions at each stage. If the editor does not discover s
 | Dining areas | `src/food-courts.js`, `src/tree-canteen.js` |
 | Movement, camera and performance | `src/walk.js`, `src/collision.js`, `src/views.js`, `src/quality.js` |
 | Local photo picker and phone checklist | `src/references.js`, `src/photo-walk.html` |
-| Build and checks | `build.mjs`, `tests/unit.test.js`, `tests/smoke.mjs` |
+| Build and checks | `build.mjs`, `tests/unit.test.js`, `tests/smoke.mjs`, `tests/browserstack.mjs` |
 
 ## Evidence and accuracy
 

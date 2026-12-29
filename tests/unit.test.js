@@ -4,12 +4,11 @@ import { SMALL_COURTS } from '../src/court-small.js';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { pushOutOfCircle, pushOutOfBox, pushOutOfPolygon, pushOutOfArc, move, resolve, hasOverhead, ceilingHeightAt, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, cameraClearDistance } from '../src/collision.js';
+import { pushOutOfCircle, pushOutOfBox, pushOutOfPolygon, pushOutOfArc, move, moveLongAndDetect, resolve, hasOverhead, ceilingHeightAt, surfaceHeightAt, foliageAt, sprinklerAt, kerbAt, seatAt, cameraClearDistance } from '../src/collision.js';
 import { arcLattice, footprint } from '../src/geometry.js';
 import { frontColumns } from '../src/drum.js';
 import { BLOCK, headOutline, inHead, RING, SPAWN, blockToWorld, worldToBlock, BANK, inPond, planSite, CONTEXT, contextObb, ROADS, onRoad, onPaved, onParking, inYard, inBound, AHS, GALLERY, blockObb, SEC_SIGN, signPoint, signLocal, SEC_FOUNTAIN, fountainPoint, inOutline } from '../src/site.js';
-import { pickQuality, GraphicsGovernor, LEVELS, levelSettings } from '../src/quality.js';
-import { Specks } from '../src/specks.js';
+import { pickQuality, FrameGovernor } from '../src/quality.js';
 import { BOUND, SOUTH_LIMITS } from '../src/site.js';
 import { LOBBY, interiorAt, COLLEGE_ENTRY, collegeEntryHeight, AVENUE_LENGTH, avenuePoint, PAVED, AVENUE_START } from '../src/site.js';
 import { VIEWS } from '../src/views.js';
@@ -18,12 +17,12 @@ import { buildCourtyards } from '../src/courtyard.js';
 import * as THREE from 'three';
 import { LOOKS } from '../src/looks.js';
 import { createLightPool, createHeadlight } from '../src/night.js';
-import { NIGHT, glowAtNight, finishAfterDay, shadeAfterDay, setNight, groundShade, joinFaces } from '../src/materials.js';
+import { NIGHT, glowAtNight, finishAfterDay, shadeAfterDay, setNight, groundShade } from '../src/materials.js';
 import { weather } from '../src/weather.js';
 import { buildBenchPath, shadeNetGeometry, NET_RUNS, BENCH, PORCH_SEAT, BENCH_S, PLACEMENT_BANNER, ENTRANCE_BANNER, WORKSHOP_BANNER, FAR_BANNER } from '../src/bench-path.js';
 import { roadsideApproachGeometry } from '../src/landscape.js';
 import { GRATE_S, benchLane, CONCRETE_RING, RING_STACKS, INSPECTION_BOXES, HEAPS, WORKS_TAPE } from '../src/bench-works.js';
-import { insideSeenFrom, blocked, WALK, WALK_BANDS, WALK_LIFT, CROSS_DRIVE, FACTORY_WALL, FORECOURT_EDGE, GARDEN_TREES, BED_PALMS, BED_BORDER, onRoadsideApproach, DOOR_ROUTE, entranceBedOutline, inEntranceBed, walkPoint, walkLocal, walkObb, onRoadsideWalk } from '../src/site.js';
+import { blocked, WALK, WALK_BANDS, WALK_LIFT, CROSS_DRIVE, FACTORY_WALL, FORECOURT_EDGE, GARDEN_TREES, BED_PALMS, BED_BORDER, onRoadsideApproach, DOOR_ROUTE, entranceBedOutline, inEntranceBed, walkPoint, walkLocal, walkObb, onRoadsideWalk } from '../src/site.js';
 import { BEDS, BED_RIM, HEDGE, HEDGES, STAR, gardenHeight, inside, onStar, toEdge } from '../src/garden-site.js';
 import { gardenColliders } from '../src/star-garden.js';
 import { STRIP_TABLES, ROUND_TABLE, roundTableColliders, roundTableSet } from '../src/round-tables.js';
@@ -47,9 +46,11 @@ import { BUS_LOT, SEC_COURT, divider, treeBeds, GATE, busBays, secCars, secBikes
 import { BUS_APRON, ENTRANCE_TREE, FOOTPATH, SIDE_ROAD, SIDE_WALL, bikeSlots } from '../src/site.js';
 import { FORK_END, ISLAND_PALMS, ISLAND_SHRUBS, SOUTH_ROAD, inPalmIsland, lotLocal, lotPoint, southRoadPoint } from '../src/site.js';
 import { carMeshes } from '../src/cars.js';
-import { coachMeshes } from '../src/coach.js';
+import { coachMeshes, routeBoardGeometry, boardLines } from '../src/coach.js';
+import { BUS_ROUTES, parkedRoutes } from '../src/bus-routes.js';
+import { addBusParking } from '../src/buses.js';
 import { bikeMeshes } from '../src/bikes.js';
-import { NearbyDetail, roughMeshes, updateNearby } from '../src/nearby.js';
+import { NearbyDetail, sets, updateNearby } from '../src/nearby.js';
 import { TREES, treePlan, treeGeometry } from '../src/foliage.js';
 import { smoothShadows } from '../src/soft-shadow.js';
 import { BIKE_CLIMB, CRUISE_SPEED, createBicycle, newRide, riderPose, stepRide } from '../src/bicycle.js';
@@ -65,7 +66,7 @@ import '../canteen-audio.js';
 import { POSTER, posterPlace, trunkSection } from '../src/tree-posters.js';
 import { alarmDistance, buildAnimals, placeSquirrels } from '../src/animals.js';
 import { ambienceAt, revsAt } from '../src/sounds.js';
-import { VEHICLES, createGarage, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
+import { VEHICLES, createGarage, parked, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
 import { MAP_PLACES, mapToWorld, nearestStand, placeLabels, worldToMap } from '../src/map.js';
 import { TOUR_STOPS, createTourRun } from '../src/guided-tour.js';
 import { DROP, RISE_GLSL, bendGround, drape, groundRise, hitOnGround, projectOnGround, standLevel } from '../src/terrain.js';
@@ -134,6 +135,37 @@ test('college buses stay inside their bay boxes and stand on the lot', () => {
   }
 });
 
+test('parked buses carry routes from the college list of July 2026', () => {
+  const parked = parkedRoutes(busBays.length);
+  assert.equal(parked.length, 85);
+  assert.equal(new Set(parked).size, parked.length);
+  // Every plain number, A and B has a bus, and no name-only route takes a bay from a numbered one.
+  for (const r of BUS_ROUTES) if (/^\d+[AB]?$/.test(r.number)) assert.ok(parked.includes(r), r.name);
+  assert.ok(parked.every((r) => r.number));
+  // Spot checks against the list. Routes without a readable number there carry their name only.
+  const number = (name) => BUS_ROUTES.find((r) => r.name === name).number;
+  const listed = { 'Kanchipuram-1': '9', 'Kanchipuram-6': '9E', 'Kanchipuram-7': '9F', 'Redhills-II': '7E', Chengalpet: '26', Chrompet: '21C', Aminjikarai: '17', Poonamallee: '', Porur: '', Surapet: '' };
+  for (const [name, value] of Object.entries(listed)) assert.equal(number(name), value, name);
+  assert.equal(BUS_ROUTES.filter((r) => r.number).length, 115);
+  // Only the two numbers the list itself repeats appear twice.
+  const used = BUS_ROUTES.map((r) => r.number).filter(Boolean);
+  assert.deepEqual(used.filter((n, i) => used.indexOf(n) !== i).sort(), ['14B', '8C']);
+  assert.deepEqual(boardLines('Madhavaram Milk Colony'), ['MADHAVARAM', 'MILK COLONY']);
+  assert.deepEqual(boardLines('GRT MV - Nagar-2'), ['GRT MV - NAGAR-2']);
+});
+
+test('route boards lie on the front glass, ahead of the shell at both detail levels', () => {
+  const board = routeBoardGeometry().attributes.position, ray = new THREE.Raycaster();
+  for (const far of [false, true]) {
+    const shell = new THREE.Mesh(coachMeshes(1, { far })[0].geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    for (let i = 0; i < board.count; i++) {
+      ray.set(new THREE.Vector3(board.getX(i), board.getY(i), 9), new THREE.Vector3(0, 0, -1));
+      const gap = board.getZ(i) - ray.intersectObject(shell)[0].point.z;
+      assert.ok(gap > 0.004 && gap < 0.06, `${far ? 'far' : 'near'} gap ${gap} at ${board.getX(i)}, ${board.getY(i)}`);
+    }
+  }
+});
+
 test('distant vehicles and trees use far fewer triangles', () => {
   const triangles = (list) => list.reduce((n, g) => n + (g.index?.count ?? g.attributes.position.count) / 3, 0);
   const count = (meshes) => triangles(meshes.map((m) => m.geometry));
@@ -154,54 +186,6 @@ test('objects change detail as the walker approaches and never go missing', () =
   updateNearby(new THREE.Vector3(500, 0, 0));
   assert.deepEqual(counts(), [0, 3]);
   assert.equal(near.meshes[0].visible, false);
-});
-
-test('copies behind the camera are skipped, and return for shadows and when it turns', () => {
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
-  const places = [-40, 40].map((z) => ({ matrix: new THREE.Matrix4().setPosition(0, 0, z) }));
-  new NearbyDetail(new THREE.Scene(), [{ meshes: [mesh] }], places);
-  const camera = new PerspectiveCamera(55, 16 / 9, 0.5, 4200), drawn = () => Array.from({ length: mesh.count }, (_, i) => mesh.instanceMatrix.array[i * 16 + 14]);
-  updateNearby(camera.position, camera);
-  assert.deepEqual(drawn(), [-40]);
-  updateNearby(camera.position, camera, true);
-  assert.deepEqual(drawn(), [-40, 40], 'shadows need everything');
-  camera.rotation.y = Math.PI;
-  updateNearby(camera.position, camera);
-  assert.deepEqual(drawn(), [40]);
-  // Nothing that the real picture shows may be missing, at any angle.
-  const ring = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 72);
-  const spots = Array.from({ length: 72 }, (_, i) => new THREE.Vector3(Math.sin(i / 72 * 6.2832) * 60, 0, Math.cos(i / 72 * 6.2832) * 60));
-  new NearbyDetail(new THREE.Scene(), [{ meshes: [ring] }], spots.map((p) => ({ matrix: new THREE.Matrix4().setPosition(p) })));
-  for (let yaw = 0; yaw < 6.3; yaw += 0.03) {
-    camera.rotation.y = yaw;
-    updateNearby(camera.position, camera);
-    const kept = new Set(Array.from({ length: ring.count }, (_, i) => `${ring.instanceMatrix.array[i * 16 + 12].toFixed(2)},${ring.instanceMatrix.array[i * 16 + 14].toFixed(2)}`));
-    for (const p of spots) {
-      const q = p.clone().project(camera);
-      if (Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1 && q.z < 1) assert.ok(kept.has(`${p.x.toFixed(2)},${p.z.toFixed(2)}`), `missing at yaw ${yaw.toFixed(2)}`);
-    }
-    assert.ok(ring.count < 40, `${ring.count} of 72 drawn`);
-  }
-  updateNearby(camera.position);
-});
-
-test('box faces that share a material become one draw and keep every triangle', () => {
-  const back = new THREE.MeshBasicMaterial(), front = new THREE.MeshBasicMaterial();
-  const board = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.1), [back, back, back, back, front, back]);
-  const sign = [...board.geometry.index.array].slice(24, 30);
-  joinFaces(new THREE.Group().add(board));
-  assert.deepEqual(board.material, [back, front]);
-  assert.deepEqual(board.geometry.groups.map((g) => g.count), [30, 6]);
-  assert.deepEqual([...board.geometry.index.array].slice(30), sign);
-});
-
-test('far parked vehicles become a rough outline of the same size', () => {
-  for (const [far, cell] of [[carMeshes(1, false, { far: true }), 0.2], [bikeMeshes('scooter', 1, { far: true }), 0.12], [coachMeshes(1, { far: true }), 0.3]]) {
-    const rough = roughMeshes(far, cell), size = (meshes) => meshes.reduce((box, { geometry }) => { geometry.computeBoundingBox(); return box.union(geometry.boundingBox); }, new Box3()).getSize(new Vector3());
-    const triangles = (meshes) => meshes.reduce((n, { geometry: g }) => n + (g.index?.count ?? g.attributes.position.count) / 3, 0);
-    assert.ok(triangles(rough) * 2 < triangles(far), `${triangles(rough)} of ${triangles(far)}`);
-    assert.ok(size(rough).distanceTo(size(far)) < cell * 2);
-  }
 });
 
 test('the smooth shadow filter replaces the noisy one in this Three.js release', () => {
@@ -648,107 +632,16 @@ test('quality tiers', () => {
   assert.equal(pickQuality({ override: 'bogus', cores: 4 }).tier, 'mid');
 });
 
-test('graphics start from the chip, a remembered level or a fixed choice', () => {
-  const iris = 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)';
-  assert.equal(pickQuality({ cores: 12, gpu: iris }).tier, 'low');
-  assert.equal(pickQuality({ cores: 12, gpu: 'ANGLE (NVIDIA, NVIDIA GeForce MX550 Direct3D11)' }).tier, 'mid');
-  assert.equal(pickQuality({ cores: 12, gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11)' }).tier, 'high');
-  assert.equal(pickQuality({ cores: 12, gpu: iris, learned: 'mid' }).tier, 'mid');
-  assert.equal(pickQuality({ cores: 12, gpu: iris, learned: 'mid', override: 'high' }).tier, 'high');
-  const [low, mid, high] = LEVELS.map(levelSettings);
-  for (const key of ['pixelRatio', 'shadowMap', 'reach', 'vehicles', 'horizon', 'shrubs']) assert.ok(low[key] <= mid[key] && mid[key] <= high[key], key);
-  assert.ok(low.speck > mid.speck && mid.speck > high.speck);
-});
-
-// Runs a governor on a pretend device: `fpsAt` gives the frame rate for a level and resolution.
-const playGraphics = (gov, seconds, fpsAt, from = 0) => {
-  const seen = [];
-  let now = from;
-  while (now < from + seconds * 1000) {
-    now += 1000 / fpsAt(gov.level, gov.ratio);
-    const next = gov.sample(now);
-    if (next) seen.push(`${next.level} ${next.ratio.toFixed(2)}`);
-  }
-  return { seen, now };
-};
-
-test('Auto steps down when frames drop and returns when there is room', () => {
-  const gov = new GraphicsGovernor({ level: 'high', dpr: 1 });
-  const slow = playGraphics(gov, 60, () => 20);
-  assert.equal(gov.level, 'low');
-  assert.equal(gov.ratio, 0.7);
-  playGraphics(gov, 60, () => 60, slow.now);
-  assert.equal(gov.level, 'high');
-});
-
-test('a fixed level never changes and only trades resolution for speed', () => {
-  const pixelBound = new GraphicsGovernor({ level: 'high', auto: false, dpr: 2 });
-  playGraphics(pixelBound, 40, (_, ratio) => Math.min(60, 60 / ratio ** 2));
-  assert.equal(pixelBound.level, 'high');
-  assert.ok(pixelBound.ratio < 1.2 && pixelBound.ratio >= 0.7, `ratio ${pixelBound.ratio}`);
-});
-
-test('Auto does not flicker between two levels and ignores single hitches', () => {
-  const gov = new GraphicsGovernor({ level: 'low', dpr: 1 });
-  const { seen } = playGraphics(gov, 600, (level) => (level === 'low' ? 60 : 30));
-  assert.ok(seen.length < 30, `${seen.length} changes in ten minutes`);
-  const calm = new GraphicsGovernor({ level: 'high', dpr: 1 });
-  let frame = 0;
-  assert.deepEqual(playGraphics(calm, 60, () => (++frame % 60 ? 60 : 5)).seen, []);
-});
-
-test('Auto keeps its level at 60 on a fast screen, however the frames fall', () => {
-  for (const level of LEVELS) for (const frames of [[60], [120, 40]]) {
-    const gov = new GraphicsGovernor({ level, dpr: 1 });
-    let frame = 0;
-    // The screen starts at 120 and the tour then runs at 60.
-    const { now } = playGraphics(gov, 6, () => 120);
-    const from = gov.level;
-    const { seen } = playGraphics(gov, 60, () => frames[++frame % frames.length], now);
-    assert.ok(!seen.some((s) => LEVELS.indexOf(s.split(' ')[0]) < LEVELS.indexOf(from)), `${level}: ${seen}`);
-  }
-});
-
-test('the screen rate that Auto works with also comes down', () => {
-  const gov = new GraphicsGovernor({ level: 'low', dpr: 1 });
-  const { now } = playGraphics(gov, 5, () => 120);
-  assert.equal(gov.rate, 120);
-  playGraphics(gov, 30, () => 60, now);
-  assert.equal(gov.rate, 60);
-  assert.equal(gov.level, 'high', 'a full 60 leaves room to step up');
-});
-
-test('Auto takes back a step up that costs a fast screen its 120', () => {
-  const gov = new GraphicsGovernor({ level: 'low', dpr: 1 });
-  let frame = 0;
-  playGraphics(gov, 60, (level) => (level === 'low' ? 120 : ++frame % 2 ? 120 : 60));
-  assert.equal(gov.level, 'low');
-});
-
-test('a 30 fps cap costs no detail, and a device that is only slow still steps down', () => {
-  for (const level of LEVELS) {
-    const gov = new GraphicsGovernor({ level, dpr: 1 });
-    const { now } = playGraphics(gov, 60, () => 30);
-    assert.deepEqual([gov.level, gov.ratio], [level, 1], 'the opening level returns');
-    assert.deepEqual(playGraphics(gov, 60, () => 30, now).seen, [], 'and stays');
-    // Without the cap Auto looks for more detail again.
-    playGraphics(gov, 60, () => 60, now + 60000);
-    assert.equal(gov.level, 'high');
-  }
-  // A screen of 60 shows a picture that takes a little too long at an even 30.
-  const slow = new GraphicsGovernor({ level: 'high', dpr: 1 });
-  playGraphics(slow, 30, (level) => (level === 'low' ? 60 : 30));
-  assert.equal(slow.level, 'low');
-});
-
-test('tiny far objects are hidden, return up close and never blink at the limit', () => {
-  const root = new THREE.Group(), box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
-  root.add(box);
-  const specks = new Specks(root), shown = (x) => { specks.update(new THREE.Vector3(x, 0, 0), 900, 6); return box.layers.isEnabled(0); };
-  assert.equal(shown(10), true);
-  assert.equal(shown(400), false);
-  assert.equal(shown(250), false, 'stays hidden just inside the limit');
-  assert.equal(shown(100), true);
+test('frame governor lowers resolution when frames drop and recovers', () => {
+  const q = pickQuality({ dpr: 2, cores: 8 });
+  const gov = new FrameGovernor(q);
+  let r = null;
+  for (let i = 0; i < 40; i++) r = gov.sample(1 / 20) ?? r;
+  assert.ok(r < q.pixelRatio);
+  let up = null;
+  for (let i = 0; i < 200; i++) up = gov.sample(1 / 60) ?? up;
+  assert.ok(up > r);
+  assert.ok(gov.ratio <= q.maxPixelRatio);
 });
 
 const benchWorld = () => {
@@ -2361,6 +2254,123 @@ test('the touch Drift button slides a moving car until the thumb lifts', () => {
   assert.equal(walker.ride.speed, 0, 'Drift alone does not start a parked car');
 });
 
+test('each campus bus faces the aisle and takes its route board, notice and shadow to the new stop', (t) => {
+  const scene = new THREE.Scene(), boxes = [], start = parked.length, before = sets.length;
+  t.after(() => { parked.splice(start); sets.splice(before); });
+  withCanvas(() => addBusParking(scene, boxes));
+  const garage = createGarage(scene), fleet = parked.slice(start), world = { ...openWorld(), obbs: boxes };
+  assert.equal(fleet.length, busBays.length);
+  for (const bus of fleet) {
+    const i = bus.box.busIndex, bay = busBays[i];
+    assert.equal(bus.box, boxes[i]);
+    const origin = { x: bus.x, z: bus.z, heading: bus.heading, y: 0 }, stop = { ...origin };
+    const dx = -Math.sin(bus.heading), dz = -Math.cos(bus.heading);
+    const mount = garage.take(bus);
+    const shape = { ux: dx, uz: dz, reach: bus.spec.reach, radius: bus.spec.radius };
+    // Stop a metre before the centre line to leave room for the opposite row.
+    const travel = Math.abs(bay.b) - 1;
+    assert.equal(moveLongAndDetect(stop, dx * travel, dz * travel, shape, world).hit, false);
+    assert.ok(Math.abs(lotLocal(stop.x, stop.z).b + bay.facing) < 1e-6);
+    mount.update(stop.x, 0, stop.z, newRide(bus.heading, bus.spec), 0);
+    const matrix = new THREE.Matrix4();
+    scene.getObjectByName('coach-posters').getMatrixAt(i, matrix);
+    assert.ok(Math.abs(matrix.elements[12] - stop.x) < 0.001);
+    const boards = scene.getObjectByName('coach-boards');
+    const board = new THREE.Matrix4();
+    boards.getMatrixAt(i, board);
+    assert.ok(board.equals(matrix));
+    mount.park();
+    garage.leave(bus, stop);
+    scene.getObjectByName('coach-shadows').getMatrixAt(i, matrix);
+    assert.ok(Math.abs(matrix.elements[14] - stop.z) < 0.001);
+    assert.equal(bus.box.z, stop.z);
+    assert.equal(bay.z, origin.z);
+    garage.leave(bus, origin);
+    boards.getMatrixAt(i, board);
+    assert.ok(Math.abs(board.elements[14] - origin.z) < 0.001);
+  }
+});
+
+test('bus driver sees the instruments and road from the seat, even when boarding from the nose', () => {
+  const { walker, vehicle } = parkedVehicle('bus', { x: 465 });
+  walker.pos.z -= 6;
+  walker.pos.x = vehicle.x;
+  walker.pitch = -0.9;
+  walker.setThirdPerson(false);
+  withCanvas(() => walker.toggleRide());
+  walker.camera.fov = walker.ride.spec.cabFov;
+  walker.camera.aspect = 16 / 9;
+  walker.camera.near = 0.2;
+  walker.camera.updateProjectionMatrix();
+  walker.update(1 / 60);
+  const { group, mirrorMat } = walker.mount;
+  assert.ok(mirrorMat?.isMaterial);
+  const rim = group.getObjectByName('bus-wheel'), hands = group.getObjectByName('bus-hands');
+  assert.ok(hands.visible);
+  walker.camera.updateMatrixWorld();
+  group.updateMatrixWorld(true);
+  const project = (point) => point.project(walker.camera);
+  const dial = project(group.getObjectByName('bus-instruments').getWorldPosition(new THREE.Vector3()));
+  const road = project(new THREE.Vector3(vehicle.x, 0, vehicle.z - 20));
+  assert.ok(Math.abs(dial.x) < 0.05 && dial.y > -0.85 && dial.y < road.y && road.y < 0.9);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(road, walker.camera);
+  assert.equal(ray.intersectObject(group).length, 0, 'clear view of the road over the instrument hood');
+  ray.setFromCamera(dial, walker.camera);
+  assert.equal(ray.intersectObject(group)[0].object.parent.name, 'bus-instruments');
+  const lcd = group.getObjectByName('bus-speed').material.map;
+  const fan = group.getObjectByName('bus-fan');
+  assert.ok(fan, 'driver fan beside the windscreen');
+  const fanPos = project(fan.getWorldPosition(new THREE.Vector3()));
+  assert.ok(fanPos.x > 0.25 && fanPos.x < 1 && fanPos.y > 0.35 && fanPos.y < 1);
+  const blades = fan.rotation.z;
+  for (const dx of [-0.3, 0, 0.3]) {
+    ray.set(walker.camera.position, new THREE.Vector3(dx, 0, -1).normalize());
+    assert.equal(ray.intersectObject(group).length, 0, 'visor and fan clear the horizon');
+  }
+  const seats = group.getObjectByName('bus-passenger-seats');
+  assert.equal(seats.count, 40);
+  ray.set(walker.camera.position, new THREE.Vector3(0, 0, 1));
+  const rear = ray.intersectObject(group);
+  assert.equal(rear.length, 1, 'no solid panel across the rear window');
+  assert.equal(rear[0].object.parent.name, 'bus-partition');
+  assert.equal(rear[0].object.material.transparent, true);
+  const idle = lcd.version;
+  walker.pedal('left', true);
+  walker.pedal('go', true);
+  steps(walker, 0.4);
+  assert.ok(Math.abs(rim.rotation.z) > 0.5);
+  assert.ok(lcd.version > idle, 'speed display updates as the bus moves');
+  assert.notEqual(fan.rotation.z, blades);
+  walker.setThirdPerson(true);
+  walker.update(1 / 60);
+  assert.equal(hands.visible, false);
+  assert.equal(fan.parent.visible, false);
+  walker.getOff();
+  vehicle.taken = true;
+});
+
+test('a bus can be boarded at the nose, steered and reversed with touch controls', () => {
+  const { walker, vehicle, box } = parkedVehicle('bus', { x: 460 });
+  assert.equal(vehicleNear({ x: box.x, z: box.z - box.hv - 0.5 }, [vehicle]), vehicle);
+  assert.equal(vehicleNear({ x: box.x, z: box.z - box.hv - 2 }, [vehicle]), null);
+  walker.toggleRide();
+  walker.pedal('go', true);
+  steps(walker, 1);
+  walker.pedal('left', true);
+  steps(walker, 1);
+  assert.ok(walker.ride.heading > 0 && walker.ride.speed > 0);
+  walker.liftPedals();
+  walker.pedal('brake', true);
+  steps(walker, 2);
+  assert.ok(walker.ride.speed < 0);
+  walker.toggleRide();
+  steps(walker, 2);
+  assert.equal(walker.ride, null);
+  assert.equal(vehicleNear(walker.pos, [vehicle]), vehicle);
+  vehicle.taken = true;
+});
+
 test('a visitor takes each parked vehicle and leaves it where the ride ends', () => {
   for (const kind of Object.keys(VEHICLES)) {
     const { box, walker, drawn, vehicle } = parkedVehicle(kind);
@@ -3966,14 +3976,6 @@ test('the sky light bake keeps its flat box', () => {
   assert.doesNotMatch(THREE.ShaderChunk.cube_vert, /project_vertex|groundRise/);
 });
 
-test('shaders that place themselves still find the height of the ground', () => {
-  bendGround();
-  const { project_vertex: project, worldpos_vertex: world } = THREE.ShaderChunk;
-  assert.ok(project.indexOf('#define GROUND_LIFT') < project.indexOf('float groundLift') && project.includes('#define GROUND_LIFT'));
-  // Water drops replace the first chunk, so the second one may not count on it.
-  assert.match(world, /#ifdef GROUND_LIFT\s+worldPosition\.y \+= groundLift;\s+#else\s+worldPosition\.y \+= groundRise\(worldPosition\.xz\);\s+#endif/);
-});
-
 test('the star garden paths are open and stay off the ring road', () => {
   const { trunks } = planSite(pickQuality({ override: 'high' }));
   for (const t of trunks) assert.ok(!onStar(t.x, t.z, .3) || gardenHeight(t.x, t.z) > 0, `trunk on the paving at ${t.x.toFixed(1)},${t.z.toFixed(1)}`);
@@ -4007,15 +4009,6 @@ test('the hedges of the star garden stop a walker', () => {
   const [a, b] = HEDGES[2], x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
   const stop = move({ x: x - 4, z }, 8, 0, .35, { circles: [], boxes: [], obbs });
   assert.ok(stop.x < x - HEDGE.half);
-});
-
-test('a walker outside does not draw the courtyards, and sees the rooms only at the entrance', () => {
-  const seen = (u, v, y = 1.6) => { const p = blockToWorld(u, v); return insideSeenFrom(p.x, y, p.z); };
-  assert.deepEqual(seen(0, 0), { courts: true, rooms: true });
-  assert.deepEqual(seen(-64, 30), { courts: true, rooms: true });
-  assert.deepEqual(seen(80, 0), { courts: false, rooms: true });
-  assert.deepEqual(seen(-120, 0), { courts: false, rooms: false });
-  assert.deepEqual(seen(-120, 0, 40), { courts: true, rooms: true });
 });
 
 test('every tap of the wash trough can be used, standing clear of the steel', () => {
@@ -4476,10 +4469,21 @@ test('grove aisles and house gate remain walkable while walls stop the walker', 
 });
 
 // The gate remains open and the visible booth, island and fence stop the walker.
-test('petrol bunk preserves access through the gate', async () => {
+test('petrol bunk buses are drivable and preserve access through the gate', async (t) => {
   const { buildBunk } = await import('../src/bunk.js');
   const scene = new THREE.Scene(), obbs = [];
+  const start = parked.length, before = sets.length;
+  t.after(() => { parked.splice(start); sets.splice(before); });
   buildBunk(scene, obbs, { tier: 'low' });
+  const garage = createGarage(scene);
+  assert.equal(parked.length - start, 2);
+  for (const bus of parked.slice(start)) {
+    assert.equal(garage.near({ x: bus.x, z: bus.z + 2 }), bus);
+    const mount = garage.take(bus);
+    assert.equal(scene.getObjectByName('bunk-coach').count, 1);
+    mount.park();
+    garage.leave(bus, { ...bus, y: 0 });
+  }
   const world = { boxes: [], circles: [], obbs, arcs: [] };
   const p = { x: 105, z: -89 };
   for (const [x, z] of [[98, -89], [90, -89], [79, -89]]) {

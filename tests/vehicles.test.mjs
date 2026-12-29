@@ -129,6 +129,15 @@ function blockedSpots(spots) {
   return spots.filter((spot) => !canExit(spot)).map(({ label }) => label);
 }
 
+test('a narrow post cannot pass through the side between the bus centre and bumper', () => {
+  const { reach, radius } = VEHICLES.bus;
+  const world = openWorld();
+  world.circles.push({ x: radius + 0.15, z: -reach / 2, r: 0.1 });
+  const pos = { x: 0, z: 0 };
+  assert.ok(moveLongAndDetect(pos, 0.3, 0, { ux: 0, uz: -1, reach, radius }, world).hit);
+  assert.ok(pos.x < 0.1);
+});
+
 test('every car can drive at least 15 m from its bay with at most two reversals', () => {
   assert.deepEqual(blockedSpots(cars), []);
 });

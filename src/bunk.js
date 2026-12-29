@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { coachMeshes } from './coach.js';
+import { coachPlace, parkCoaches } from './buses.js';
 
 // Dimensions and positions are estimates from the 2022 and May 2026 views.
 export const BUNK = { booth: { x: 72.8, z: -92, w: 4, d: 4 }, canopy: { x: 83, z: -96, angle: -.61 } };
@@ -129,10 +129,9 @@ export function buildBunk(scene, obbs, q = { tier: 'high' }) {
   const roof=new THREE.Mesh(mergeGeometries(roofs),new THREE.MeshStandardMaterial({color:'#925c54',roughness:.94,side:THREE.DoubleSide}));
   roof.name='bunk-roofs'; roof.castShadow=roof.receiveShadow=true; scene.add(roof);
   // Parking changes daily; positions are estimates that leave the gate clear.
-  const buses=[{x:75,z:-104,heading:Math.PI/2},{x:90,z:-84,heading:Math.PI/2}];
-  for(const m of coachMeshes(buses.length,{far:q.tier==='low'})) {
-    buses.forEach((bus,i)=>m.setMatrixAt(i,new THREE.Matrix4().makeRotationY(bus.heading).setPosition(bus.x,0,bus.z)));
-    m.name='bunk-coach'; m.castShadow=m.receiveShadow=true; scene.add(m);
-  }
-  for(const bus of buses) solid(bus.x,bus.z,2.6,11,bus.heading);
+  const buses = [
+    coachPlace(obbs, { x: 75, z: -104, heading: -Math.PI / 2 }),
+    coachPlace(obbs, { x: 90, z: -84, heading: -Math.PI / 2 }),
+  ];
+  parkCoaches(scene, buses, 'bunk-coach', [q.tier === 'low']);
 }

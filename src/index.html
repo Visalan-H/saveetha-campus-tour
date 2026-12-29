@@ -385,7 +385,6 @@
   @media (max-width: 380px) { #map-near { width: 76px; height: 76px; } .tag { bottom: calc(var(--bottom) + 84px); } }
   @media (max-height: 430px) { #map-near { width: 84px; height: 84px; } #tour-panel p { min-height: 0; } }
   .looks { display: flex; gap: 4px; margin: 6px 0; }
-  .graphics-now { margin: 8px 12px 0; font-size: 12px; opacity: 0.8; font-variant-numeric: tabular-nums; }
   #explorer .looks button { flex: auto; width: auto; justify-content: center; padding: 0 10px; white-space: nowrap; }
   #fade { position: fixed; inset: 0; z-index: 1; background: #04070d; opacity: 0; pointer-events: none; transition: opacity .28s ease; }
   #fade.on { opacity: 1; }
@@ -620,12 +619,12 @@
         <span class="for-mouse">Explore<span class="long"> grounds</span></span> <svg class="for-mouse" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 9 7 7 7-7"/></svg>
       </button>
       <div id="perspective" class="camera" hidden role="group" aria-label="Camera perspective">
-        <button id="cam-1st" type="button" aria-pressed="true" aria-keyshortcuts="V" aria-label="First person" title="First person (V)">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <button id="cam-3rd" type="button" aria-pressed="true" aria-keyshortcuts="V" aria-label="Third person" title="Third person (V)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M4 12l3-4 5 1 3 4h5M12 9l-3 6 6 2 1 5M9 15l-3 5H2"/></svg>
         </button>
         <span aria-hidden="true">/</span>
-        <button id="cam-3rd" type="button" aria-pressed="false" aria-keyshortcuts="V" aria-label="Third person" title="Third person (V)">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M4 12l3-4 5 1 3 4h5M12 9l-3 6 6 2 1 5M9 15l-3 5H2"/></svg>
+        <button id="cam-1st" type="button" aria-pressed="false" aria-keyshortcuts="V" aria-label="First person" title="First person (V)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
         <button id="switch-camera" type="button" aria-label="Switch camera" title="Switch camera (V)"><kbd class="for-mouse">V</kbd><svg class="for-touch" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 6h10A1.5 1.5 0 0 1 15 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 2 16.5v-9A1.5 1.5 0 0 1 3.5 6zM16.5 10.5l4.3-2.7a.8.8 0 0 1 1.2.7v7a.8.8 0 0 1-1.2.7l-4.3-2.7z"/></svg><span class="for-touch">View</span></button>
       </div>
@@ -876,13 +875,6 @@
       <button type="button" data-look="day" aria-pressed="true" title="Day (L)">Day</button>
       <button type="button" data-look="golden" aria-pressed="false" title="Golden hour (L)">Golden hour</button>
       <button type="button" data-look="night" aria-pressed="false" title="Night (L)">Night</button>
-    </div>
-    <p class="graphics-now" id="graphics-now">Graphics</p>
-    <div class="looks" role="group" aria-labelledby="graphics-now">
-      <button type="button" data-graphics="auto" aria-pressed="true" title="Match this device">Auto</button>
-      <button type="button" data-graphics="low" aria-pressed="false" title="Highest frame rate">Smooth</button>
-      <button type="button" data-graphics="mid" aria-pressed="false" title="Balanced">Standard</button>
-      <button type="button" data-graphics="high" aria-pressed="false" title="Most detail">Ultra</button>
     </div>
     <button class="for-touch" id="full-screen" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
     <button class="report" id="tour-start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>Guided tour</button>

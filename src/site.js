@@ -183,13 +183,6 @@ export function worldToBlock(x, z) {
   return { u: dx * cosB + dz * sinB, v: -dx * sinB + dz * cosB };
 }
 
-// What of the block's inside a walker outside can see. A scan from 389 spots round it found
-// the courtyards at most 0.07% of the picture, and the rooms as little away from the entrance.
-export function insideSeenFrom(x, y, z) {
-  const { u, v } = worldToBlock(x, z), close = Math.hypot(u, v) < 75 || y > 6;
-  return { courts: close, rooms: close || u > 60 };
-}
-
 export function blockObb(u0, u1, v0, v1) {
   const c = blockToWorld((u0 + u1) / 2, (v0 + v1) / 2);
   return { x: c.x, z: c.z, hu: (u1 - u0) / 2, hv: (v1 - v0) / 2, ux: cosB, uz: sinB };
@@ -844,13 +837,14 @@ BUS_LOT.worn = [[roadside, WOODED[0]], [WOODED[0], WOODED[1]], [WOODED[1], WOODE
 export const inBusLot = (x, z, pad = 0) => depthIn(BUS_LOT, x, z) >= -pad;
 
 export const BUS = { width: 2.52, length: 10.9, height: 2.72, clearance: 0.44, halfTrack: 1.18, halfWheelbase: 3.54 };
+export const BUS_BOX = { hu: BUS.width / 2 + 0.29, hv: BUS.length / 2 + 0.18, maxY: BUS.height + BUS.clearance + 0.17 };
 export const busBays = [];
 // The north row starts about 60 m after the south row, and few bays stand empty, as in the satellite view.
 for (const [start, side, empty] of [[58, -1, [13, 22, 26, 27, 34]], [1.4, 1, [4, 24, 37, 38, 47]]]) {
   for (let a = start, i = 0; a < BUS_LOT.a1 - 2; a += 4.3, i++) {
     if (empty.includes(i)) continue;
     // The bay box covers the coach mirrors, which reach 1.54 m from the centre line.
-    busBays.push({ ...onLot(a, side * BUS_LOT.row + Math.sin(i * 4) * 0.46), facing: -side, hu: BUS.width / 2 + 0.29, hv: BUS.length / 2 + 0.18 });
+    busBays.push({ ...onLot(a, side * BUS_LOT.row + Math.sin(i * 4) * 0.46), facing: -side, ...BUS_BOX });
   }
 }
 // Include the projecting mirrors and the small yaw variation in each bay.

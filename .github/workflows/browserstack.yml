@@ -1,0 +1,99 @@
+name: BrowserStack
+
+on: push
+
+permissions:
+  contents: read
+
+# One student slot across all branches and tags. Keep intermediate pushes.
+concurrency:
+  group: browserstack-student
+  queue: max
+
+jobs:
+  # Visitors download a ready-made campus. Weak phones cannot build one, so the test needs it too.
+  campus:
+    name: Campus (${{ matrix.tier }})
+    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        tier: [low, mid, high]
+    env:
+      SMOKE_GL: swiftshader
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Fetch the live files for this source, or make them
+        run: |
+          stamp=$(node --input-type=module -e "import { campusStamp } from './tools/campus-stamp.mjs'; console.log(campusStamp(process.env.TIER))")
+          live="https://visalan-h.github.io/saveetha-campus-tour/campus/$TIER/$stamp"
+          out="ready/campus/$TIER/$stamp"
+          mkdir -p "$out"
+          if curl -fsS "$live/stamp.json" -o "$out/stamp.json"; then
+            jq -r '.files[].name' "$out/stamp.json" | while read -r name; do
+              curl -fsS --retry 3 "$live/$name" -o "$out/$name"
+            done
+          else
+            npm run smoke:saved -- "$TIER" --prepare
+            mv "campus/$TIER"/* "$out/"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ready-campus-${{ matrix.tier }}
+          path: ready/
+          if-no-files-found: error
+          retention-days: 1
+
+  devices:
+    needs: campus
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check student access
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
+        run: node tests/browserstack.mjs --preflight
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ready-campus-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/tour
+      - name: Serve this commit's page with its campus
+        run: |
+          git archive HEAD index.html canteen-audio.js surface-photos.js surface-photos-lite.js | tar -x -C "$RUNNER_TEMP/tour"
+          # The served copy takes its campus from this server instead of the live files.
+          live=https://visalan-h.github.io/saveetha-campus-tour/campus/
+          grep -q "$live" "$RUNNER_TEMP/tour/index.html"
+          sed -i "s|$live|campus/|g" "$RUNNER_TEMP/tour/index.html"
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour" &
+          curl -fsS --retry 3 --retry-connrefused http://127.0.0.1:8000/ -o /dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSLo local.zip https://local-downloads.browserstack.com/BrowserStackLocal-linux-x64.zip
+          unzip -q local.zip BrowserStackLocal
+      - name: Check the tour and phone guide on phones and computers
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
+          TUNNEL_ID: campus-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          tunnel=("$RUNNER_TEMP/BrowserStackLocal" --key "$BROWSERSTACK_ACCESS_KEY" --local-identifier "$TUNNEL_ID")
+          trap '"${tunnel[@]}" --daemon stop' EXIT
+          "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
+          node tests/browserstack.mjs

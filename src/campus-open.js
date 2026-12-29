@@ -235,10 +235,10 @@ export function openCampus({ head, bytes, paint, area, fine }, { scene, renderer
   }
   scene.add(group);
 
-  const sets = head.nearby.map(({ levels, matrices, colors, tintAll, size }) => {
+  const sets = head.nearby.map(({ levels, matrices, colors, tintAll }) => {
     const at = readNumbers(bytes, matrices), tone = colors && readNumbers(bytes, colors);
     const places = Array.from({ length: at.length / 16 }, (_, i) => ({ matrix: new THREE.Matrix4().fromArray(at, i * 16), color: tone ? new THREE.Color().fromArray(tone, i * 3) : undefined }));
-    return new NearbyDetail(null, levels.map(({ meshes, ...level }) => ({ ...level, meshes: meshes.map((i) => objects[i]) })), places, { tintAll, size });
+    return new NearbyDetail(null, levels.map(({ meshes, within }) => ({ within, meshes: meshes.map((i) => objects[i]) })), places, { tintAll });
   });
   const { world } = head;
   for (const [kind, set, index, x, z, heading, box] of head.parked) parkVehicle(kind, sets[set], index, { x, z, heading, box: world.obbs[box] });

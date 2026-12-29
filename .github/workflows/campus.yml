@@ -95,7 +95,7 @@ jobs:
       - name: Compare the saved campus with the built one
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: npm run smoke:saved -- ${{ matrix.tier }} --compare ${{ github.event_name == 'workflow_dispatch' && '--every' || '' }}
-      - name: Get into a car and switch to night without new shaders
+      - name: Get into a car and switch to night and back without new shaders
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: node tests/first-use.mjs ${{ matrix.tier }}
       - uses: actions/upload-artifact@v4

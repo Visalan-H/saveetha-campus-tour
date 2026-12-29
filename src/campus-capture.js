@@ -165,7 +165,7 @@ async function savePicture(texture, entry, first, fine) {
   if (image.data) whole.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rows(image)), width, height), 0, 0);
   else whole.getContext('2d').drawImage(image, 0, 0);
   const best = await webp(whole, .92);
-  if (over <= 1) {
+  if (over <= 1 || texture.userData.fullSize) {
     entry.small = { rgb: first.add(best) };
     return;
   }

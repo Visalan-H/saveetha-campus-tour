@@ -11,12 +11,12 @@ import { diningPoint } from './food-sites.js';
 import { buildCampus } from './campus.js';
 import { EDGE, fetchCampus, liveFiles, openCampus } from './campus-open.js';
 import { captureCampus } from './campus-capture.js';
-import { breathe, compileAhead, compileInLight, idle, likeScreen, uploadAhead } from './warm-up.js';
+import { breathe, compileAhead, compileInLight, idle, kindOf, likeScreen, uploadAhead } from './warm-up.js';
 import { foliageDisturb } from './vegetation.js';
 import { windTime } from './wind.js';
-import { updateLawn, setBlades } from './lawn.js';
+import { updateLawn } from './lawn.js';
 import { smoothShadows } from './soft-shadow.js';
-import { updateNearby, setRange } from './nearby.js';
+import { updateNearby, vehicleReach } from './nearby.js';
 import { windowDepth } from './window-depth.js';
 import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
@@ -36,9 +36,8 @@ import { createWashing } from './wash-area.js';
 import { TOUR_STOPS, createGuidedTour } from './guided-tour.js';
 import { benchLane } from './bench-works.js';
 import { canStand } from './stand.js';
-import { pickQuality, GraphicsGovernor, LEVELS, LEVEL_NAMES, levelSettings } from './quality.js';
-import { Specks } from './specks.js';
-import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, blockToWorld, worldToBlock, insideSeenFrom, interiorAt, ROADS, SIDE_ROAD, WALK, walkPoint, pavingRise } from './site.js';
+import { pickQuality, FrameGovernor } from './quality.js';
+import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, blockToWorld, worldToBlock, interiorAt, ROADS, SIDE_ROAD, WALK, walkPoint, pavingRise } from './site.js';
 import { move, resolve } from './collision.js';
 import { bendGround, hitOnGround, projectOnGround } from './terrain.js';
 import { createPhoneView, holdButtons, viewBox, viewSize } from './phone-view.js';
@@ -58,26 +57,12 @@ const params = new URLSearchParams(location.search);
 if (params.get('raf') === 'timer') window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
 const mobile = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// The graphics chip's name, read from a context that is dropped at once.
-function graphicsChip() {
-  const gl = document.createElement('canvas').getContext('webgl2');
-  if (!gl) return '';
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return name;
-}
-const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
-const chosenGraphics = [params.get('q'), stored('campus-graphics')].find((level) => LEVELS.includes(level)) ?? null;
 const q = pickQuality({
   mobile,
   dpr: window.devicePixelRatio || 1,
   cores: navigator.hardwareConcurrency || 4,
   memory: navigator.deviceMemory || 4,
-  gpu: chosenGraphics ? '' : graphicsChip(),
-  learned: stored('campus-graphics-learned'),
-  override: chosenGraphics,
+  override: params.get('q'),
 });
 status.quality = q.tier;
 
@@ -104,7 +89,7 @@ async function boot() {
   // Neither picture has arrived, so the drawn sign takes over.
   if (!$('loader').style.length) $('loader').classList.remove('lit');
   await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-  setRange(q);
+  vehicleReach.value = q.vehicles;
   windowDepth.value = q.tier !== 'low';
   const canvas = $('scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
@@ -141,7 +126,7 @@ async function boot() {
     sc.near = 300;
     sc.far = 1000;
     sc.updateProjectionMatrix();
-    const texel = (2 * half) / sun.shadow.mapSize.x;
+    const texel = (2 * half) / q.shadowMap;
     // Bias in world units follows map resolution. A fixed depth offset detached
     // shadows from the shallow steps and from bench legs at walking distance.
     sun.shadow.bias = -0.45 * texel / (sc.far - sc.near);
@@ -156,15 +141,10 @@ async function boot() {
     if (half) fitShadow(x, z, half);
   };
 
-  // Ultra on computers draws through a target of its own, which contact shading needs.
-  // Reflections of the porch and the parking court belong to the surfaces it opened with.
-  const canShade = !mobile && renderer.extensions.has('EXT_color_buffer_float'), reflects = canShade && q.tier === 'high';
-  let detail = reflects;
+  const detail = q.tier === 'high' && !mobile && renderer.extensions.has('EXT_color_buffer_float');
   const renderCampus = campusRenderer(renderer, scene, camera, detail);
   const opened = pack && openCampus(pack, { scene, renderer, q, aniso });
   const { group: campus, world, interior, leafBurst, ...built } = opened ?? buildCampus(scene, q, aniso);
-  const specks = new Specks(campus);
-  const courts = ['court-galleries', 'middle-courts', 'small-courts'].map((name) => campus.getObjectByName(name));
   // The indoor food hall has photo references but no verified map position.
   let indoorHall;
   let relight = null;
@@ -258,7 +238,12 @@ async function boot() {
   const dizzyEl = $('dizzy-stars');
   const dizzyStars = [...dizzyEl.querySelectorAll('svg')];
 
+  const syncFieldOfView = () => {
+    camera.fov = (!walk.thirdPerson && walk.ride?.spec.cabFov) || viewFov(camera.aspect);
+    camera.updateProjectionMatrix();
+  };
   const syncWalkUi = (thirdPerson) => {
+    syncFieldOfView();
     cam1stBtn.setAttribute('aria-pressed', String(!thirdPerson));
     cam3rdBtn.setAttribute('aria-pressed', String(thirdPerson));
   };
@@ -335,6 +320,7 @@ async function boot() {
     onRide: (riding, refused) => {
       if (refused) { showHint('The bicycle stays outdoors. Step outside to ride.', 3500); return; }
       rideBtn.setAttribute('aria-pressed', String(riding));
+      syncFieldOfView();
       const spec = riding ? walk.ride.spec : null, engine = Boolean(spec?.motor);
       if (riding) {
         rideLabel.textContent = spec.cabin ? 'Get out' : 'Get off';
@@ -462,6 +448,8 @@ async function boot() {
       if (event.detail) canvas.focus({ preventScroll: true });
     });
   }
+  // Visitors start behind their walker. Matched photos and captures need the exact eye position.
+  walk.setThirdPerson(!params.has('at') && !params.has('capture'));
   const toggleGender = () => syncGenderUi(avatar.setGender(avatar.gender === 'female' ? 'male' : 'female'));
   maleBtn.addEventListener('click', () => syncGenderUi(avatar.setGender('male')));
   femaleBtn.addEventListener('click', () => syncGenderUi(avatar.setGender('female')));
@@ -772,6 +760,14 @@ async function boot() {
     setMode('walk');
   }
 
+  // The flight ends at eye level. From there the camera draws back behind the walker.
+  function startBehind() {
+    walk.enable();
+    if (!walk.thirdPerson || reduceMotion) return;
+    walk.camDist = 0.6;
+    walk.camY = camera.position.y;
+  }
+
   function enterWalk() {
     if (mode !== 'aerial') return;
     const s = spawnFor(walkStops[view] ? view : 'block');
@@ -787,7 +783,7 @@ async function boot() {
     via.y = Math.max(camera.position.y * 0.5, 22);
     fitShadow(s.pos.x, s.pos.z, 95);
     flyTo(s.pos, lookQuat(s.pos, s.look), 2.6, via, () => {
-      walk.enable();
+      startBehind();
       setMode('walk');
     });
   }
@@ -845,7 +841,7 @@ async function boot() {
     setMode('flying');
     fitShadow(x, z, 95);
     flyTo(pos, lookQuat(pos, target), 2.6, via, () => {
-      walk.enable();
+      startBehind();
       dropped = true;
       setMode('walk');
       dropped = false;
@@ -992,8 +988,7 @@ async function boot() {
 
   // The captures attach reflection maps, so they run before the warm-up below.
   const reflect = () => {
-    if (!reflects) return;
-    updateNearby(camera.position, camera, true);
+    if (!detail) return;
     const visible = campus.visible;
     campus.visible = true;
     capturePorch(renderer, scene, built.porch, blockToWorld(COLLEGE_ENTRY.originU + .65, 0), lookCtx.dome?.visible ? 2.6 : 1);
@@ -1026,13 +1021,26 @@ async function boot() {
     document.body.dataset.look = look;
     for (const b of lookButtons) b.setAttribute('aria-pressed', String(b.dataset.look === look));
   };
+  // The glass reflections that came with the saved day. They go back with the day light,
+  // because taking them again draws the campus twelve times.
+  const dayGlass = new Map();
+  let glassLook = look;
+  const reflective = () => new Set(arrived().map((o) => o.material).filter((m) => m.isMeshStandardMaterial && m.envMap));
   // Solai Hall has its own indoor light, so it looks the same at any hour.
   relight = (inside) => {
     applyLook(inside ? 'day' : look, lookCtx);
     refreshShadow();
-    // The captures see the glass too. Until it has its new reflections it shows the new sky.
-    if (reflects && !inside) for (const { material } of arrived()) if (material.isMeshStandardMaterial && material.envMap) material.envMap = scene.environment;
-    if (!inside) reflect();
+    if (detail && !inside) {
+      const glass = [...reflective()];
+      if (glassLook === 'day' && look !== 'day' && !arriving && glass.every((m) => m.envMap.isPMREMTexture)) {
+        for (const m of glass) dayGlass.set(m, { envMap: m.envMap, envMapIntensity: m.envMapIntensity });
+      }
+      glassLook = look;
+      // The captures see the glass too. Until it has its new reflections it shows the new sky.
+      for (const m of glass) m.envMap = scene.environment;
+      if (look === 'day' && dayGlass.size) for (const [m, saved] of dayGlass) Object.assign(m, saved);
+      else reflect();
+    }
     if (arriving) relit = true;
   };
   const switchLook = (key) => {
@@ -1049,11 +1057,14 @@ async function boot() {
     scene.traverse((o) => { if (o.material && o.layers.mask) meshes.push(o); });
     return meshes;
   };
-  const prepareLook = (key) => {
-    const meshes = arrived(), own = new Map();
+  // The kinds of meshes whose shaders each light has already.
+  const done = Object.fromEntries(LOOK_KEYS.map((key) => [key, new Set()]));
+  const prepareLook = async (key) => {
+    const all = arrived(), own = new Map();
     let sky;
-    if (key !== 'day') meshes.push(...renderCampus.passes());
-    return compileInLight(renderer, scene, camera, detail, meshes, (on) => {
+    if (key !== 'day') all.push(...renderCampus.passes());
+    const meshes = all.filter((o) => !done[key].has(kindOf(o)));
+    await compileInLight(renderer, scene, camera, detail, meshes, (on) => {
       if (on) {
         sky = scene.environment;
         for (const { material } of meshes) if (material.isMeshStandardMaterial && material.envMap) own.set(material, material.envMap);
@@ -1062,6 +1073,7 @@ async function boot() {
       for (const [material, map] of own) material.envMap = on ? blank : map;
       if (!on) own.clear();
     });
+    for (const o of meshes) done[key].add(kindOf(o));
   };
   let wanted = look;
   const setLook = async (key) => {
@@ -1095,80 +1107,7 @@ async function boot() {
     setLook(LOOK_KEYS[(LOOK_KEYS.indexOf(wanted) + 1) % LOOK_KEYS.length]);
   });
   showLook();
-  // Graphics level. Textures and planting are fixed when the tour opens. Everything else
-  // here changes at once, so a visitor never waits for a reload.
-  const governor = new GraphicsGovernor({ level: q.tier, auto: !chosenGraphics, dpr: window.devicePixelRatio || 1 });
-  const graphicsButtons = [...document.querySelectorAll('[data-graphics]')], graphicsNow = $('graphics-now');
-  let graphics = q.tier, steady = 0, second = 0;
-  const showGraphics = () => {
-    status.graphics = document.body.dataset.graphics = graphics;
-    const pressed = governor.auto ? 'auto' : graphics;
-    for (const b of graphicsButtons) b.setAttribute('aria-pressed', String(b.dataset.graphics === pressed));
-    graphicsNow.textContent = `Graphics: ${governor.auto ? 'Auto, ' : ''}${LEVEL_NAMES[graphics]}${governor.fps ? `, ${Math.round(governor.fps)} fps` : ''}`;
-  };
-  const applyGraphics = ({ level, ratio }) => {
-    // Resizing the canvas clears it, so this frame has to draw.
-    redraw = 1;
-    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-    if (level === graphics) return;
-    graphics = level;
-    steady = 0;
-    const next = levelSettings(level);
-    setRange(next);
-    setBlades(next.blades);
-    renderCampus.setContact(next.contact);
-    if (sun.shadow.mapSize.x !== next.shadowMap) {
-      sun.shadow.mapSize.set(next.shadowMap, next.shadowMap);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
-      refreshShadow();
-    }
-    showGraphics();
-  };
-  for (const b of graphicsButtons) b.addEventListener('click', () => {
-    const pick = b.dataset.graphics;
-    governor.auto = pick === 'auto';
-    if (!governor.auto) governor.setLevel(pick);
-    governor.rest(1);
-    store('campus-graphics', pick);
-    applyGraphics(governor);
-    showGraphics();
-    if (LEVELS.indexOf(governor.level) > LEVELS.indexOf(q.tier)) showHint('The finest textures and planting load the next time you open the tour.', 5000);
-  });
-  setBlades(q.blades);
-  status.shaded = detail;
-  showGraphics();
-  // A tour that opened on a lighter level gets its contact shading later. The shaders for it
-  // are made in the background, so the change freezes nothing. Auto first has to stay on Ultra.
-  let shading = false;
-  const startShading = async () => {
-    if (detail || !canShade || shading || arriving || graphics !== 'high' || (governor.auto && steady < 10)) return;
-    shading = true;
-    try {
-      await compileInLight(renderer, scene, camera, true, [...arrived(), ...renderCampus.prepare()], () => {});
-      if (graphics !== 'high') return;
-      detail = true;
-      renderCampus.shade();
-      mirrorTarget.dispose();
-      mirrorTarget = makeMirror();
-      redraw = 1;
-      governor.rest(2);
-    } catch (error) {
-      console.warn('Contact shading could not be prepared', error);
-    } finally {
-      shading = false;
-      status.shaded = detail;
-    }
-  };
-  // Once a second: the readout, and the level that Auto will start from next time.
-  const everySecond = (now) => {
-    if (now - second < 1000) return;
-    second = now;
-    status.fps = Math.round(governor.fps);
-    if (++steady === 20 && governor.auto) store('campus-graphics-learned', graphics);
-    if (explorer.matches(':popover-open')) showGraphics();
-    startShading();
-  };
+  const governor = new FrameGovernor(q);
   const clock = new THREE.Clock();
   const proj = new THREE.Vector3();
   // Measured once per window size; the panels only have a size in aerial mode.
@@ -1276,21 +1215,6 @@ async function boot() {
     }
   }
 
-  // The lighter levels leave out the courtyards and rooms that the walls hide from a walker.
-  function hideInside() {
-    // The first frames show everything, so nothing waits for its shader later.
-    const all = levelSettings(graphics).inside || mode === 'aerial' || (status.frames || 0) < 4;
-    const seen = all ? { courts: true, rooms: true } : insideSeenFrom(camera.position.x, camera.position.y, camera.position.z);
-    interior.visible = seen.rooms && mode !== 'aerial' && mode !== 'intro';
-    if (courts[0].visible === seen.courts) return;
-    for (const court of courts) court.visible = seen.courts;
-    if (seen.courts) renderer.shadowMap.needsUpdate = true;
-  }
-
-  // Fixed frames are compared without waiting for a clock.
-  const SHADOW_PAUSE = COMPARE_FRAME ? 0 : 1500;
-  let shadowDue = Infinity;
-
   const dashCard = $('dash-card'), dash = createDashCard(dashCard), speed = $('speed').querySelector('b');
   const updateCarHud = (dt) => {
     // Phones show the speed alone. The dials would hide the road.
@@ -1306,25 +1230,23 @@ async function boot() {
 
   // Live rear-view mirror pass for 1st-person car driving (center + side mirrors share one light 256x112 target).
   let mirrorCam = null;
+  const mirrorTarget = new THREE.WebGLRenderTarget(256, 112, { depthBuffer: true, stencilBuffer: false });
   // The mirror has to draw with the shaders of the main view. Any other kind of target
   // makes the whole campus compile again, which froze the page on getting in.
-  const makeMirror = () => {
-    const target = new THREE.WebGLRenderTarget(256, 112, { depthBuffer: true, stencilBuffer: false });
-    return detail ? target : likeScreen(renderer, target);
-  };
-  let mirrorTarget = makeMirror();
+  if (!detail) likeScreen(renderer, mirrorTarget);
   const hangMirror = (mat) => {
     if (mat.map === mirrorTarget.texture) return;
     mat.map = mirrorTarget.texture;
-    mat.toneMapped = detail;
-    mat.onBeforeCompile = detail ? () => {} : (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv));');
-    };
+    if (!detail) {
+      mat.toneMapped = false;
+      mat.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv));');
+      };
+    }
     mat.needsUpdate = true;
   };
-  const mirrorRide = () => (mode === 'walk' && walk.ride?.spec.cabin && !walk.thirdPerson ? walk.ride : null);
   const updateCarMirrors = () => {
-    const ride = mirrorRide();
+    const ride = mode === 'walk' && walk.ride?.spec.cabin && !walk.thirdPerson ? walk.ride : null;
     if (ride) walk.mount?.setDriverGender?.(avatar.gender);
     const mat = ride && walk.mount?.mirrorMat;
     if (!mat) return;
@@ -1332,7 +1254,8 @@ async function boot() {
     hangMirror(mat);
     const sin = Math.sin(ride.heading), cos = Math.cos(ride.heading);
     const carGroup = walk.mount.group, pos = carGroup.position;
-    const px = pos.x + sin * 2.05, py = pos.y + 1.28, pz = pos.z + cos * 2.05;
+    const back = ride.spec.rearView?.back ?? 2.05;
+    const px = pos.x + sin * back, py = pos.y + (ride.spec.rearView?.height ?? 1.28), pz = pos.z + cos * back;
     mirrorCam.position.set(px, py, pz);
     mirrorCam.lookAt(px + sin * 30, py - 0.35, pz + cos * 30);
     const prevVis = carGroup.visible, prevShadow = renderer.shadowMap.needsUpdate, prevTarget = renderer.getRenderTarget();
@@ -1346,7 +1269,7 @@ async function boot() {
     carGroup.visible = prevVis;
   };
 
-  function frame(now = performance.now()) {
+  function frame() {
     // Compare the same instant even if a download spans hundreds of animation ticks.
     if (COMPARE_FRAME && opened && status.frames >= 4 && document.body.dataset.sharp !== '1') return;
     const dt = COMPARE_FRAME ? 1 / 60 : Math.min(clock.getDelta(), 0.1);
@@ -1399,24 +1322,15 @@ async function boot() {
       document.body.dataset.currentRoom = walk.room || '';
       status.room = walk.room;
     }
-    // A new level comes before the copies are chosen, because its shadows need them all.
-    // Frames wait while the campus arrives or shaders are made, which says nothing about the chip.
-    if (arriving || shading) governor.rest(2);
-    const next = COMPARE_FRAME ? null : governor.sample(now);
-    if (next) applyGraphics(next);
-    everySecond(now);
-    hideInside();
     updateLawn(camera.position);
-    specks.update(camera.position, viewSize().height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))), levelSettings(graphics).speck);
-    // A plant that changes detail keeps nearly the same shadow, so gather several changes
-    // into one redraw. Doing it at each one made walking stutter every few steps.
+    if (updateNearby(camera.position)) renderer.shadowMap.needsUpdate = true;
     followShadow();
-    if (now >= shadowDue) renderer.shadowMap.needsUpdate = true;
-    if (renderer.shadowMap.needsUpdate) shadowDue = Infinity;
-    // Shadows and the mirrors of a car also need what stands behind the camera.
-    if (updateNearby(camera.position, camera, renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate || Boolean(mirrorRide()))) shadowDue = Math.min(shadowDue, now + SHADOW_PAUSE);
     placeAnchor();
     if (settled()) return;
+    // Resizing the canvas clears it, so change the resolution before drawing.
+    // Otherwise the browser shows one blank frame and the page flashes.
+    const next = governor.sample(dt);
+    if (next) renderer.setPixelRatio(next);
     updateCarMirrors();
     renderCampus();
     captureReportView(canvas);
@@ -1434,6 +1348,11 @@ async function boot() {
       else leaveLoader();
       if (params.has('shot')) $('loader').remove();
       if (autowalk && mode === 'walk') {
+        document.body.dataset.startsThird = String(walk.thirdPerson && avatar.group.visible &&
+          cam3rdBtn.getAttribute('aria-pressed') === 'true' && cam1stBtn.getAttribute('aria-pressed') === 'false');
+        // The walks below measure eye positions.
+        cam1stBtn.click();
+        walk.update(0);
         if(params.has('jumpTest')){
           cam3rdBtn.click();
           const third = walk.thirdPerson && cam3rdBtn.getAttribute('aria-pressed') === 'true';
@@ -1721,7 +1640,6 @@ async function boot() {
           // A shadow comes with its mesh, not after it.
           if (o.castShadow) renderer.shadowMap.needsUpdate = true;
         }
-        specks.add(meshes);
         await nextDraw();
       },
       pause: breathe,
@@ -1754,6 +1672,8 @@ async function boot() {
   }
   // Phones prepare another light when it is asked for, to spare their memory.
   async function prepareLooks() {
+    // The light on screen got its shaders while the campus arrived.
+    for (const o of arrived()) done[look].add(kindOf(o));
     if (!mobile) for (const key of LOOK_KEYS) if (key !== look) await prepareLook(key);
     document.body.dataset.prepared = '1';
   }
@@ -1765,7 +1685,6 @@ async function boot() {
     scene.add(lookCtx.dome);
     photographDay(look, lookCtx);
     reflect();
-    governor.rest(3);
     status.photos = true;
   }).catch((error) => console.warn('Surface photos unavailable', error));
   if (opened) {
@@ -1785,9 +1704,6 @@ async function boot() {
     await photographed;
     if (!status.photos || look !== 'day') throw new Error('Save the campus by day and with its photographs');
     renderer.setAnimationLoop(null);
-    // The files hold every copy, also those outside this picture or too small for it.
-    updateNearby(camera.position);
-    specks.update(camera.position, 1, 0);
     return captureCampus({ campus: { group: campus, world: { ...world, circles: fixedCircles }, interior, ...built }, scene, renderer, sky: lookCtx.dome.material.uniforms.map.value, stamp, send: async (name, body) => {
       const { ok } = await fetch(`/save/${name}`, { method: 'POST', body });
       if (!ok) throw new Error(`Could not store ${name}`);
@@ -1799,8 +1715,7 @@ async function boot() {
     controlBoxes = null;
     const { width, height } = viewSize();
     camera.aspect = width / height;
-    camera.fov = viewFov(camera.aspect);
-    camera.updateProjectionMatrix();
+    syncFieldOfView();
     renderer.setSize(width, height);
     redraw = 1;
   };

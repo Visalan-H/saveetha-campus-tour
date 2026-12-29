@@ -5,9 +5,11 @@ import { Parts, fittingsMaterial } from './loft.js';
 import { bikePieces, BIKE_PIVOTS } from './bikes.js';
 import { carPieces } from './cars.js';
 import { pushOutOfObb } from './collision.js';
-import { SEC_CAR_WHEELS } from './site.js';
+import { BUS, BUS_BOX, SEC_CAR_WHEELS } from './site.js';
+import { movingCoach } from './coach.js';
+import { BUS_WHEEL } from './bus-cabin.js';
 
-// Parked motorcycles, scooters and cars that a visitor can take. Speeds and
+// Parked vehicles that a visitor can take. Speeds and
 // handling are chosen for the size of the campus and match no real model.
 const TWO_WHEELER = {
   fade: 0.6, brake: 8, coast: 1.4, back: 1.2, grip: 7.5, lock: 0.6, turn: 6, lean: 0.95,
@@ -37,6 +39,17 @@ export const VEHICLES = {
   },
   hatch: CAR,
   saloon: CAR,
+  bus: {
+    ...CAR, name: 'bus', cruise: 9, sprint: 13, push: 2.9, brake: 6, coast: 3, back: 2.5,
+    wheelbase: BUS.halfWheelbase * 2, wheel: 0.5, lock: 0.88, turn: 3, grip: 4.5,
+    box: BUS_BOX, radius: BUS_BOX.hu, reach: BUS_BOX.hv - BUS_BOX.hu, side: -BUS_BOX.hu - 0.55,
+    eye: { x: -BUS_WHEEL.x, y: 2.32, z: -4.13 }, look: -0.27, cabFov: 70, follow: { distance: 12, height: 4.8 },
+    rearView: { height: 2.65, back: BUS_BOX.hv + 0.1 },
+    seat: { ...CAR.seat, pivots: { steer: [0, BUS_WHEEL.y, BUS_WHEEL.z], rake: Math.PI / 2 - BUS_WHEEL.tilt }, hip: { y: 1.53, z: -4.2 },
+      grip: { x: BUS_WHEEL.radius, y: BUS_WHEEL.y, z: -BUS_WHEEL.z }, foot: { y: 1.1, z: -4.72 } },
+    lamps: { x: 0.94, r: 0.08, front: [0.89, BUS_BOX.hv], rear: [1.05, BUS_BOX.hv] },
+    motor: { idle: 19, top: 62, gears: [3, 6, 9, 14], volume: 0.14 },
+  },
 };
 
 const HAND_REACH = 1.25;
@@ -60,7 +73,7 @@ export function vehicleNear({ x, z }, list = parked) {
   let best = null, nearest = HAND_REACH;
   for (const v of list) {
     const dx = x - v.x, dz = z - v.z;
-    if (v.taken || dx * dx + dz * dz > 16) continue;
+    if (v.taken || dx * dx + dz * dz > (v.box.hu + v.box.hv + HAND_REACH) ** 2) continue;
     const { ux, uz, hu, hv } = v.box, u = Math.abs(dx * ux + dz * uz) - hu, w = Math.abs(-dx * uz + dz * ux) - hv;
     const d = Math.hypot(Math.max(0, u), Math.max(0, w));
     if (d < nearest) [best, nearest] = [v, d];
@@ -388,7 +401,7 @@ export function createGarage(parent, { onChange } = {}) {
   const rigs = {};
   const rigOf = (kind) => {
     if (rigs[kind]) return rigs[kind];
-    const rig = rigs[kind] = (VEHICLES[kind].cabin ? carRig : bikeRig)(kind);
+    const rig = rigs[kind] = kind === 'bus' ? movingCoach(parent) : VEHICLES[kind].cabin ? carRig(kind) : bikeRig(kind);
     rig.group.visible = false;
     parent.add(rig.group);
     return rig;
@@ -416,6 +429,7 @@ export function createGarage(parent, { onChange } = {}) {
       v.set.take(v.index);
       v.box.maxY = -Infinity;
       const rig = rigOf(v.kind);
+      rig.take?.(v.box);
       paint(rig, v.color);
       onChange?.();
       return {
@@ -435,7 +449,9 @@ export function createGarage(parent, { onChange } = {}) {
       v.taken = false;
       Object.assign(v, { x: place.x, z: place.z, heading: place.heading });
       Object.assign(v.box, vehicleBox(v.kind, place));
-      v.set.put(v.index, standMatrix(v.kind, place));
+      const matrix = standMatrix(v.kind, place);
+      v.set.put(v.index, matrix);
+      rigs[v.kind]?.leave?.(matrix);
       onChange?.();
     },
   };
