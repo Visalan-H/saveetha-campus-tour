@@ -186,6 +186,47 @@ export function createSounds(button) {
     for (let i = 0; i < notes; i++) tone(base, base * rise, volume * (0.5 + Math.random() * 0.5), 0.09 + Math.random() * 0.06, i * 0.14, pan);
   }
 
+  // A diesel knocks once for each firing, so its idle rattles instead of humming.
+  function dieselKnock(motor, tone, noise) {
+    const rate = ctx.createOscillator(), depth = ctx.createGain(), knock = ctx.createGain(), rattle = ctx.createBiquadFilter();
+    rattle.type = 'bandpass';
+    rattle.frequency.value = 1150;
+    rattle.Q.value = 0.9;
+    rate.type = 'sawtooth';
+    rate.frequency.value = motor.idle;
+    depth.gain.value = -0.5;
+    knock.gain.value = 0.42;
+    rate.connect(depth).connect(knock.gain);
+    noise.connect(rattle).connect(knock).connect(tone);
+    rate.start();
+    return { rate, knock };
+  }
+
+  // The door, starter and air brakes of a bus. Compressed air is a hiss that thins out.
+  function air(volume, seconds, delay = 0) {
+    burst({ frequency: 2600, q: 0.5, type: 'highpass', volume, seconds, delay });
+    burst({ frequency: 900, q: 0.8, volume: volume * 0.5, seconds: seconds * 0.5, delay });
+  }
+  const thud = (volume, delay) => {
+    tone(105, 48, volume, 0.16, delay);
+    burst({ frequency: 420, q: 0.9, volume: volume * 0.8, seconds: 0.08, delay });
+  };
+  const BUS = {
+    step() { thud(0.2, 0); },
+    open() { air(0.34, 0.55); thud(0.26, 0.05); thud(0.36, 0.56); },
+    shut() { air(0.26, 0.5); thud(0.5, 0.66); air(0.18, 0.25, 0.7); },
+    // The starter turns the engine over five times before it catches.
+    start() {
+      for (let i = 0; i < 5; i++) { tone(92, 58, 0.17, 0.11, i * 0.12); burst({ frequency: 760, q: 1.6, volume: 0.08, seconds: 0.09, delay: i * 0.12 }); }
+      tone(38, 74, 0.3, 0.5, 0.58);
+      burst({ frequency: 260, q: 0.7, volume: 0.3, seconds: 0.5, delay: 0.58 });
+    },
+    stop() { tone(46, 21, 0.26, 0.6); thud(0.16, 0.45); air(0.13, 0.7, 0.35); },
+    brake() { air(0.28, 0.8); },
+    release() { air(0.16, 0.35); },
+  };
+  let rolling = false;
+
   // Two rough tones and some hiss through one filter, which opens with the throttle.
   let engine = null;
   function startEngine(motor) {
@@ -206,18 +247,21 @@ export function createSounds(button) {
     breath.gain.value = 0.25;
     hiss.connect(breath).connect(tone);
     hiss.start();
-    engine = { motor, out, tone, pistons, hiss };
+    engine = { motor, out, tone, pistons, hiss, knock: motor.diesel ? dieselKnock(motor, tone, hiss) : null };
+    // The starter of a bus runs first.
+    engine.from = ctx.currentTime + (motor.diesel ? 0.55 : 0);
+    rolling = false;
   }
   function stopEngine() {
     if (!engine) return;
-    const { out, pistons, hiss } = engine;
+    const { out, pistons, hiss, knock } = engine;
     release(out, 0.12);
-    for (const source of [...pistons, hiss]) source.stop(ctx.currentTime + 0.9);
+    for (const source of [...pistons, hiss, ...(knock ? [knock.rate] : [])]) source.stop(ctx.currentTime + 0.9);
     engine = null;
   }
 
   // Electric horns hold two close notes.
-  const HORNS = { car: [415, 523, 0.42, 0.13], motorcycle: [430, 452, 0.3, 0.1], scooter: [520, 548, 0.24, 0.09] };
+  const HORNS = { bus: [277, 349, 0.75, 0.2], car: [415, 523, 0.42, 0.13], motorcycle: [430, 452, 0.3, 0.1], scooter: [520, 548, 0.24, 0.09] };
   function electricHorn([low, high, seconds, volume]) {
     const at = ctx.currentTime, reed = ctx.createBiquadFilter(), out = ctx.createGain();
     reed.type = 'lowpass';
@@ -317,7 +361,21 @@ export function createSounds(button) {
       engine.pistons[0].frequency.setTargetAtTime(note, at, 0.05);
       engine.pistons[1].frequency.setTargetAtTime(note / 2, at, 0.05);
       engine.tone.frequency.setTargetAtTime(170 + 900 * revs * (0.4 + 0.6 * load), at, 0.07);
-      engine.out.gain.setTargetAtTime(motor.volume * (0.55 + 0.45 * load) * (0.6 + 0.4 * revs), at, 0.08);
+      if (engine.knock) {
+        engine.knock.rate.frequency.setTargetAtTime(note, at, 0.05);
+        engine.knock.knock.gain.setTargetAtTime(0.42 * (1 - 0.6 * revs), at, 0.1);
+        // Air leaves the brakes as the bus comes to a stand, and as it moves off again.
+        const speed = Math.abs(ride.speed);
+        if (rolling && speed < 0.25) { rolling = false; BUS.brake(); }
+        else if (!rolling && speed > 1.2) { rolling = true; BUS.release(); }
+      }
+      if (at < engine.from) return;
+      const volume = ride.stalled && engine.knock ? 0 : motor.volume * (0.55 + 0.45 * load) * (0.6 + 0.4 * revs);
+      engine.out.gain.setTargetAtTime(volume, at, 0.08);
+    },
+    // The door, steps, starter and brakes of a bus.
+    bus(cue) {
+      if (audible()) BUS[cue]?.();
     },
     // Two toots of a rubber-bulb horn, or the electric horn of a vehicle.
     horn(kind) {
