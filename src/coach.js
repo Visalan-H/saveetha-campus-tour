@@ -489,9 +489,11 @@ function coachFittings(density, wheels) {
 }
 
 // In the distance one dark shell behind the glass stands in for the cabin. The
-// curtains lie on it.
+// curtains lie on it. It ends above the wheel arches, so the wheels stay in view.
 function distantFittings(shell) {
-  const cabin = new Parts().add(shell.clone().scale(0.98, 0.985, 0.99).translate(0, 0.03, 0), '#5f6c74', RUBBER);
+  const inside = shell.clone().scale(0.98, 0.985, 0.99).translate(0, 0.03, 0), { position } = inside.attributes;
+  for (let i = 0; i < position.count; i++) position.setY(i, Math.max(1.2, position.getY(i)));
+  const cabin = new Parts().add(inside, '#5f6c74', RUBBER);
   for (const [s, z, width] of curtains()) {
     const g = curtain(s, z, width, 0.92, 1, false), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setX(i, s * (1.244 - (p.getY(i) - 1.62) * 0.0345));

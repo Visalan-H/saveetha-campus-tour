@@ -42,7 +42,7 @@ import { TEMPLE, ENTRANCE_ARCH, templeHeight } from '../src/site.js';
 import { FRONT_WALK, onFrontStrip } from '../src/site.js';
 import { buildFrontWalk } from '../src/front-walk.js';
 import { buildTemple, buildEntranceArch } from '../src/temple.js';
-import { BUS_LOT, SEC_COURT, divider, treeBeds, GATE, busBays, secCars, secBikes, inBusLot, SEC_CAR_BOUNDS } from '../src/site.js';
+import { BUS, BUS_LOT, SEC_COURT, divider, treeBeds, GATE, busBays, secCars, secBikes, inBusLot, SEC_CAR_BOUNDS } from '../src/site.js';
 import { BUS_APRON, ENTRANCE_TREE, FOOTPATH, SIDE_ROAD, SIDE_WALL, bikeSlots } from '../src/site.js';
 import { FORK_END, ISLAND_PALMS, ISLAND_SHRUBS, SOUTH_ROAD, inPalmIsland, lotLocal, lotPoint, southRoadPoint } from '../src/site.js';
 import { carMeshes } from '../src/cars.js';
@@ -163,6 +163,19 @@ test('route boards lie on the front glass, ahead of the shell at every detail le
       ray.set(new THREE.Vector3(board.getX(i), board.getY(i), 9), new THREE.Vector3(0, 0, -1));
       const gap = board.getZ(i) - ray.intersectObject(shell)[0].point.z;
       assert.ok(gap > 0.004 && gap < 0.06, `level ${level} gap ${gap} at ${board.getX(i)}, ${board.getY(i)}`);
+    }
+  }
+});
+
+test('nothing covers the wheels of a bus at any detail level', () => {
+  const ray = new THREE.Raycaster();
+  for (const level of [0, 1, 2]) {
+    const fittings = new THREE.Mesh(coachMeshes(1, { level })[1].geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), { color } = fittings.geometry.attributes;
+    for (const s of [-1, 1]) for (const axle of [-BUS.halfWheelbase, BUS.halfWheelbase]) for (const [y, z] of [[0, 0], [0.2, 0.2], [0.2, -0.2], [0.38, 0], [0.45, 0]]) {
+      ray.set(new THREE.Vector3(s * 3, BUS_LOT.y + 0.5 + y, axle + z), new THREE.Vector3(-s, 0, 0));
+      // Tyres and rims are black, yellow or brown. The cabin behind the glass is the only blue part.
+      const { a } = ray.intersectObject(fittings)[0].face;
+      assert.ok(color.getZ(a) <= color.getX(a) + 1e-3, `level ${level}: the cabin covers a wheel at ${s}, ${axle + z}, ${y}`);
     }
   }
 });
