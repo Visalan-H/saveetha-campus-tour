@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SEC_CAR_WHEELS } from './site.js';
 import { cockpit, seatShapes } from './cockpit.js';
 import { cut, hitAlong, outline, sink, stack, whole } from './shell.js';
-import { clearGlass, curve, loft, pipe, turned, Parts, lacquer, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, ALLOY } from './loft.js';
+import { join, clearGlass, curve, loft, pipe, turned, Parts, lacquer, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, ALLOY } from './loft.js';
 
 // Two ordinary small cars of the size parked on campus: a hatchback and a
 // saloon. They copy no real model and carry no badge. Local +Z is the front and
@@ -187,7 +187,7 @@ function carWheel(parts, x, z, density) {
   put(turned([[0.056, 0.03], [0.054, 0.07], [0.034, 0.078], [0.03, 0.074], [0, 0.074]], 20), '#b3b7ba', ALLOY);
 }
 
-function fittings(shape, density, cutUp, { wheels, seats, mirrors = true }) {
+function fittings(shape, density, cutUp, { wheels, seats, mirrors = true, distant = false }) {
   const parts = new Parts(), near = density === NEAR, { black, frontLamp, tailLamp, mesh, glass, lower } = cutUp;
   const box = (w, h, d, x, y, z, colour, o = PLASTIC) => parts.add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour, o);
   const add = (soup, colour, finish) => soup.length && parts.add(whole(soup), colour, finish);
@@ -199,8 +199,9 @@ function fittings(shape, density, cutUp, { wheels, seats, mirrors = true }) {
   add(upperHalf, '#8d0a10', GLOSS);
   add(red, '#5f070b', GLOSS);
   const [amber, clear] = cut(strip, (x) => 0.7 - x);
-  add(amber, '#c4661a', GLOSS);
-  add(clear, '#d9d6d0', GLOSS);
+  // From far off the thin strips blend into the red.
+  add(amber, distant ? '#5f070b' : '#c4661a', GLOSS);
+  add(clear, distant ? '#5f070b' : '#d9d6d0', GLOSS);
   add(sink(frontLamp, near ? -0.05 : 0), near ? '#1c2023' : '#aeb9bf', near ? CHROME : GLOSS);
   if (!near) add(glass, '#11181a', GLOSS);
 
@@ -302,11 +303,11 @@ const materials = () => finishes ??= {
 const panes = ({ glass, frontLamp }) => whole([...glass, ...frontLamp]);
 
 // Returns the painted body first, because it takes the colour of each car.
-export function carMeshes(count, hatch, { far = false } = {}) {
-  const density = far ? FAR : NEAR, { shape, cutUp, paint } = build(hatch ? 'hatch' : 'saloon', density), { paint: coat, trim, glass } = materials();
-  const meshes = [[paint, coat], [fittings(shape, density, cutUp, { wheels: true, seats: true }), trim]];
+export function carMeshes(count, hatch, { level = 0 } = {}) {
+  const far = level > 0, distant = level > 1, density = far ? FAR : NEAR, { shape, cutUp, paint } = build(hatch ? 'hatch' : 'saloon', density), { paint: coat, trim, glass } = materials();
+  const meshes = [[paint, coat], [fittings(shape, density, cutUp, { wheels: true, seats: true, distant }), trim]];
   if (!far) meshes.push([panes(cutUp), glass]);
-  return meshes.map(([g, material]) => new THREE.InstancedMesh(g, material, count));
+  return meshes.map(([g, material]) => new THREE.InstancedMesh(join(g, distant ? 0.08 : 0), material, count));
 }
 
 // The same car in separate pieces, for driving. The wheels turn on their own

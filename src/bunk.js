@@ -133,5 +133,5 @@ export function buildBunk(scene, obbs, q = { tier: 'high' }) {
     coachPlace(obbs, { x: 75, z: -104, heading: -Math.PI / 2 }),
     coachPlace(obbs, { x: 90, z: -84, heading: -Math.PI / 2 }),
   ];
-  parkCoaches(scene, buses, 'bunk-coach', [q.tier === 'low']);
+  parkCoaches(scene, buses, 'bunk-coach', q.tier === 'low' ? [1, 2] : [0, 1, 2]);
 }

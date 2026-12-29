@@ -3,7 +3,7 @@ import { BUS, BUS_LOT, LOT, SEC_COURT, treeBeds, SEC_CAR_WHEELS, busBays, secCar
 import { coachMeshes, coachPosters, coachBoards } from './coach.js';
 import { parkedRoutes } from './bus-routes.js';
 import { parkVehicle, standMatrix, vehicleBox } from './vehicles.js';
-import { NearbyDetail, vehicleReach } from './nearby.js';
+import { NearbyDetail, vehicleLevels } from './nearby.js';
 import { makeCanvas, canvasTexture, valueNoise, rng } from './textures.js';
 
 function contact(ctx, x, z, width, depth, opacity) {
@@ -188,8 +188,8 @@ export function coachPlace(obbs, { x, z, heading, busIndex, color = new THREE.Co
   return { ...spot, box, matrix: standMatrix('bus', spot).clone(), color };
 }
 
-export function parkCoaches(scene, places, name, detail) {
-  const levels = detail.map((far) => ({ within: 26 * vehicleReach.value, meshes: coachMeshes(places.length, { far }) }));
+export function parkCoaches(scene, places, name, shapes) {
+  const levels = vehicleLevels(26, (level) => coachMeshes(places.length, { level }), shapes);
   for (const { meshes } of levels) for (const m of meshes) {
     m.castShadow = m.userData.cast !== false;
     m.receiveShadow = true;
@@ -215,7 +215,7 @@ export function addBusParking(scene, obbs) {
     if (!sections.has(key)) sections.set(key, []);
     sections.get(key).push(place);
   });
-  for (const list of sections.values()) parkCoaches(scene, list, 'coach', [false, true]);
+  for (const list of sections.values()) parkCoaches(scene, list, 'coach');
   if (places.length) scene.add(coachPosters(places), coachBoards(places, parkedRoutes(places.length)), coachShadows(places));
 }
 

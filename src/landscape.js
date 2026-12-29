@@ -1,6 +1,6 @@
 import { carMeshes } from './cars.js';
 import { windTime } from './wind.js';
-import { NearbyDetail, vehicleReach } from './nearby.js';
+import { NearbyDetail, vehicleLevels } from './nearby.js';
 import { weather } from './weather.js';
 import { parkVehicle, standMatrix, vehicleBox } from './vehicles.js';
 import { buildLawn, TURF_TONE, WATERED_AT } from './lawn.js';
@@ -459,7 +459,7 @@ export function parkCars(scene, parked, r, { y = 0, jitter = 0 }) {
     places[kind].push({ ...spot, matrix: standMatrix(kind, spot).clone(), color: new THREE.Color(s.colour ?? pick) });
   });
   for (const kind of ['hatch', 'saloon']) {
-    const list = places[kind], levels = [false, true].map((far) => ({ within: 24 * vehicleReach.value, meshes: carMeshes(list.length, kind === 'hatch', { far }) }));
+    const list = places[kind], levels = vehicleLevels(24, (level) => carMeshes(list.length, kind === 'hatch', { level }));
     for (const { meshes } of levels) for (const m of meshes) m.castShadow = m.receiveShadow = true;
     const set = new NearbyDetail(scene, levels, list);
     list.forEach((spot, i) => {

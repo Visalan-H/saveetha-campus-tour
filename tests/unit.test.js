@@ -47,6 +47,7 @@ import { BUS_APRON, ENTRANCE_TREE, FOOTPATH, SIDE_ROAD, SIDE_WALL, bikeSlots } f
 import { FORK_END, ISLAND_PALMS, ISLAND_SHRUBS, SOUTH_ROAD, inPalmIsland, lotLocal, lotPoint, southRoadPoint } from '../src/site.js';
 import { carMeshes } from '../src/cars.js';
 import { coachMeshes, routeBoardGeometry, boardLines } from '../src/coach.js';
+import { join } from '../src/loft.js';
 import { BUS_ROUTES, parkedRoutes } from '../src/bus-routes.js';
 import { addBusParking } from '../src/buses.js';
 import { bikeMeshes } from '../src/bikes.js';
@@ -126,9 +127,9 @@ test('SEC car mirrors and bumpers fit their collision boxes at both parking angl
 
 test('college buses stay inside their bay boxes and stand on the lot', () => {
   const { hu, hv } = busBays[0];
-  for (const far of [false, true]) {
+  for (const level of [0, 1, 2]) {
     const box = new THREE.Box3();
-    for (const { geometry } of coachMeshes(1, { far })) box.union(new THREE.Box3().setFromBufferAttribute(geometry.attributes.position));
+    for (const { geometry } of coachMeshes(1, { level })) box.union(new THREE.Box3().setFromBufferAttribute(geometry.attributes.position));
     assert.ok(Math.max(-box.min.x, box.max.x) <= hu, `width ${box.max.x}`);
     assert.ok(Math.max(-box.min.z, box.max.z) <= hv, `length ${box.min.z} ${box.max.z}`);
     assert.ok(Math.abs(box.min.y - BUS_LOT.y) < 0.02, `tyres at ${box.min.y}`);
@@ -154,24 +155,37 @@ test('parked buses carry routes from the college list of July 2026', () => {
   assert.deepEqual(boardLines('GRT MV - Nagar-2'), ['GRT MV - NAGAR-2']);
 });
 
-test('route boards lie on the front glass, ahead of the shell at both detail levels', () => {
+test('route boards lie on the front glass, ahead of the shell at every detail level', () => {
   const board = routeBoardGeometry().attributes.position, ray = new THREE.Raycaster();
-  for (const far of [false, true]) {
-    const shell = new THREE.Mesh(coachMeshes(1, { far })[0].geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  for (const level of [0, 1, 2]) {
+    const shell = new THREE.Mesh(coachMeshes(1, { level })[0].geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     for (let i = 0; i < board.count; i++) {
       ray.set(new THREE.Vector3(board.getX(i), board.getY(i), 9), new THREE.Vector3(0, 0, -1));
       const gap = board.getZ(i) - ray.intersectObject(shell)[0].point.z;
-      assert.ok(gap > 0.004 && gap < 0.06, `${far ? 'far' : 'near'} gap ${gap} at ${board.getX(i)}, ${board.getY(i)}`);
+      assert.ok(gap > 0.004 && gap < 0.06, `level ${level} gap ${gap} at ${board.getX(i)}, ${board.getY(i)}`);
     }
   }
+});
+
+test('sharing corners keeps every triangle of a shape, and a coarse cell only moves corners within it', () => {
+  const box = new THREE.BoxGeometry(2, 1, 1, 8, 4, 4), corners = (g) => { const f = g.index ? g.toNonIndexed() : g; return [...f.attributes.position.array, ...f.attributes.normal.array]; };
+  const same = join(box.toNonIndexed());
+  assert.deepEqual(corners(same), corners(box));
+  assert.equal(same.attributes.position.count, box.attributes.position.count);
+  const coarse = join(box, 0.5);
+  assert.ok(coarse.index.count * 2 <= box.index.count, `${coarse.index.count} of ${box.index.count}`);
+  coarse.computeBoundingBox();
+  for (const [a, b] of [[coarse.boundingBox.max, [1, 0.5, 0.5]], [coarse.boundingBox.min, [-1, -0.5, -0.5]]]) assert.ok(a.toArray().every((v, i) => Math.abs(v - b[i]) < 0.25), a.toArray().join());
 });
 
 test('distant vehicles and trees use far fewer triangles', () => {
   const triangles = (list) => list.reduce((n, g) => n + (g.index?.count ?? g.attributes.position.count) / 3, 0);
   const count = (meshes) => triangles(meshes.map((m) => m.geometry));
-  assert.ok(count(coachMeshes(1, { far: true })) * 4 < count(coachMeshes(1)));
-  assert.ok(count(carMeshes(1, true, { far: true })) * 3 < count(carMeshes(1, true)));
-  assert.ok(count(bikeMeshes('scooter', 1, { far: true })) * 3 < count(bikeMeshes('scooter', 1)));
+  for (const [build, far] of [[(level) => coachMeshes(1, { level }), 4], [(level) => carMeshes(1, true, { level }), 3], [(level) => bikeMeshes('scooter', 1, { level }), 3]]) {
+    const [near, middle, distant] = [0, 1, 2].map((level) => count(build(level)));
+    assert.ok(middle * far < near, `${middle} of ${near}`);
+    assert.ok(distant * 1.7 < middle, `${distant} of ${middle}`);
+  }
   const plan = treePlan(rng(5), TREES[0]), levels = [0, 1, 2, 3].map((level) => triangles(Object.values(treeGeometry(plan, level))));
   for (let i = 1; i < 4; i++) assert.ok(levels[i] < levels[i - 1] * 0.6, `level ${i}: ${levels}`);
 });

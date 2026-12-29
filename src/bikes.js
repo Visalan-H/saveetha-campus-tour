@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { skin, loft, pipe, turned, Parts, lacquer, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, ALLOY, STEEL } from './loft.js';
+import { join, skin, loft, pipe, turned, Parts, lacquer, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, ALLOY, STEEL } from './loft.js';
 
 // A commuter motorcycle and a step-through scooter, the two kinds that fill the
 // campus parking photographs. Local +Z is the front and all sizes are metres.
@@ -448,8 +448,8 @@ const materials = () => finishes ??= {
 };
 
 // Returns the painted panels first, because they take the colour of each bike.
-export function bikeMeshes(kind, count, { far = false } = {}) {
-  const shape = built[kind + far] ??= parkedBike(kind, far), { paint, trim } = materials();
+export function bikeMeshes(kind, count, { level = 0 } = {}) {
+  const shape = built[kind + level] ??= parkedBike(kind, level > 0).map((g) => join(g, level > 1 ? 0.1 : 0)), { paint, trim } = materials();
   return [new THREE.InstancedMesh(shape[0], paint, count), new THREE.InstancedMesh(shape[1], trim, count)];
 }
 

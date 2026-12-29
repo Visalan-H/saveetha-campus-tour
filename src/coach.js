@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { BUS, BUS_LOT } from './site.js';
 import { busCabin } from './bus-cabin.js';
 import { makeCanvas, canvasTexture, rng } from './textures.js';
-import { curve, spread, skin, smoothSeams, loft, pipe, turned, Parts, lacquer, clearGlass, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, STEEL } from './loft.js';
+import { join, curve, spread, skin, smoothSeams, loft, pipe, turned, Parts, lacquer, clearGlass, fittingsMaterial, RUBBER, PLASTIC, GLOSS, CHROME, STEEL } from './loft.js';
 
 // The yellow college coach. The yard and road photographs show a rounded shell
 // with a black window band, horn mirrors, roof pods and tall rear lamps. Fine
@@ -16,6 +16,7 @@ const YELLOW = '#f2c60e', BLACK = '#0d1012';
 const DENSITY = {
   near: { side: [1, 1, 2, 3, 3], roof: [2, 3, 3], along: 26, rings: 10, tyre: 32 },
   far: { side: [1, 1, 1, 1, 1], roof: [1, 1, 1], along: 5, rings: 5, tyre: 14 },
+  distant: { side: [1, 1, 1, 1, 1], roof: [1, 1, 1], along: 3, rings: 3, tyre: 14 },
 };
 
 // Paint sheet in pixels: two sides, the roof, then both ends at a finer scale.
@@ -337,17 +338,32 @@ function curtain(s, z, width, height, folds, near) {
   return g.translate(s * 1.155, 2.255, z);
 }
 
+// Pale blue curtains, gathered between the windows and drawn on some.
+function curtains() {
+  const r = rng(77), list = [];
+  for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
+    const z = -5.02 + i * 1.135;
+    if (r() < 0.3) list.push([s, z + 0.53, 1.04, 11]);
+    else list.push([s, z + 0.1, 0.24, 4], [s, z + 0.96, 0.18 + r() * 0.24, 4]);
+  }
+  return list;
+}
+
 function coachFittings(density, wheels) {
-  const parts = new Parts(), near = density === DENSITY.near, r = rng(77);
+  const parts = new Parts(), near = density === DENSITY.near, distant = density === DENSITY.distant;
   const box = (w, h, d, x, y, z, colour, o = PLASTIC, tilt = 0) => parts.add(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour, o);
   box(1.9, 0.26, BUS.length - 0.9, 0, 0.52, 0, '#0d0c0b', RUBBER);
   // Lining behind the paint, so the cabin has walls, floor and ceiling.
-  box(2.36, 0.06, 10.3, 0, 1.02, 0, '#4b4a46');
-  box(2.2, 0.03, 10, 0, 2.98, -0.1, '#c9c6bb');
+  if (!distant) {
+    box(2.36, 0.06, 10.3, 0, 1.02, 0, '#4b4a46');
+    box(2.2, 0.03, 10, 0, 2.98, -0.1, '#c9c6bb');
+  }
   for (const s of [-1, 1]) {
-    box(0.02, 0.8, s > 0 ? 9.2 : 10, s * 1.215, 1.36, s > 0 ? -0.55 : -0.1, '#8d8a80');
-    box(0.02, 0.2, 10, s * 1.165, 2.84, -0.1, '#b9b5a8');
-    box(0.26, 0.05, 9.2, s * 1.02, 2.7, -0.55, '#6c6b66');
+    if (!distant) {
+      box(0.02, 0.8, s > 0 ? 9.2 : 10, s * 1.215, 1.36, s > 0 ? -0.55 : -0.1, '#8d8a80');
+      box(0.02, 0.2, 10, s * 1.165, 2.84, -0.1, '#b9b5a8');
+      box(0.26, 0.05, 9.2, s * 1.02, 2.7, -0.55, '#6c6b66');
+    }
     for (const z of [-AXLE, AXLE]) {
       if (wheels) {
         const rim = new Parts();
@@ -366,31 +382,26 @@ function coachFittings(density, wheels) {
       box(0.34, 0.34, 0.015, s * 1.03, 0.4, z - 0.63, '#121110', RUBBER);
     }
   }
-  box(2.3, 0.75, 0.04, 0, 1.4, REAR + 0.06, '#77746b');
+  if (!distant) box(2.3, 0.75, 0.04, 0, 1.4, REAR + 0.06, '#77746b');
   // Roof pods and hatches sit in the photographed order, from rear to front.
   const pod = (z, length, w, h) => loft([[3.13, z - length / 2, w * 0.86, 0.02, 4], [3.16, z - length / 2 + 0.12, w * 0.97, h * 0.7, 4], [3.17, z - length / 4, w, h, 4], [3.17, z + length / 4, w, h, 4], [3.15, z + length / 2 - 0.2, w * 0.96, h * 0.66, 4], [3.12, z + length / 2, w * 0.84, 0.02, 4]], { sides: near ? 24 : 10, steps: near ? 4 : 1 });
   parts.add(pod(-1.9, 2.7, 0.93, 0.17), '#dcb21c', { rough: [0.4, 0] });
   parts.add(pod(-4.1, 1.2, 0.8, 0.12), '#dcb21c', { rough: [0.4, 0] });
   for (const z of [1.15, 2.95]) box(0.92, 0.07, 0.72, 0, 3.185, z, '#17191a', PLASTIC);
   // Driver's end.
-  box(2.16, 0.42, 0.5, 0, 1.34, 4.86, '#20272a');
-  if (!wheels) box(0.95, 0.12, 0.36, -0.62, 1.6, 4.78, '#171c1f', PLASTIC, 0.35);
+  if (!distant) box(2.16, 0.42, 0.5, 0, 1.34, 4.86, '#20272a');
+  if (!wheels && !distant) box(0.95, 0.12, 0.36, -0.62, 1.6, 4.78, '#171c1f', PLASTIC, 0.35);
   const seat = (x, z, colour) => {
     parts.add(loft([[1.42, z - 0.02, 0.2, 0.09, 3.4], [1.44, z + 0.2, 0.215, 0.085, 3.4], [1.42, z + 0.4, 0.2, 0.06, 3]], { sides: near ? 10 : 6, steps: near ? 2 : 1, x }), colour, RUBBER);
     const back = loft([[0, 1.46, 0.2, 0.05, 3.4], [0, 1.85, 0.215, 0.06, 3.4], [0, 2.2, 0.18, 0.045, 3]], { sides: near ? 10 : 6, steps: near ? 2 : 1 }).rotateX(-Math.PI / 2);
     parts.add(back.translate(x, 0, z - 0.06), colour, RUBBER);
     if (near) parts.add(loft([[0, 2.1, 0.185, 0.052, 3], [0, 2.22, 0.18, 0.05, 3]], { sides: 10, steps: 1 }).rotateX(-Math.PI / 2).translate(x, 0, z - 0.055), '#c8d3d8', RUBBER);
   };
-  if (!wheels) for (const z of PASSENGER_ROWS) for (const s of [-1, 1]) {
+  if (!wheels && !distant) for (const z of PASSENGER_ROWS) for (const s of [-1, 1]) {
     for (const x of near ? [0.52, 0.95] : [0.74]) seat(s * x, z, '#2c4a86');
   }
-  seat(-0.62, 4.05, '#23282c');
-  // Pale blue curtains, gathered between the windows and drawn on some.
-  for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
-    const z0 = -5.02 + i * 1.135, drawn = r();
-    if (drawn < 0.3) parts.add(curtain(s, z0 + 0.53, 1.04, 0.92, 11, near), '#8fb9d2', RUBBER);
-    else for (const [z, w] of [[z0 + 0.1, 0.24], [z0 + 0.96, 0.18 + r() * 0.24]]) parts.add(curtain(s, z, w, 0.92, 4, near), '#8fb9d2', RUBBER);
-  }
+  if (!distant) seat(-0.62, 4.05, '#23282c');
+  for (const [s, z, width, folds] of distant ? [] : curtains()) parts.add(curtain(s, z, width, 0.92, folds, near), '#8fb9d2', RUBBER);
   // Horn mirrors reach forward from the roof corners.
   for (const s of [-1, 1]) {
     const horn = [[s * 1.02, 2.93, 4.72], [s * 1.26, 3.0, 5.02], [s * 1.4, 2.98, 5.34], [s * 1.42, 2.82, 5.5], [s * 1.42, 2.72, 5.51]];
@@ -420,19 +431,31 @@ function coachFittings(density, wheels) {
   return parts.build();
 }
 
+// In the distance one dark shell behind the glass stands in for the cabin. The
+// curtains lie on it.
+function distantFittings(shell) {
+  const cabin = new Parts().add(shell.clone().scale(0.98, 0.985, 0.99).translate(0, 0.03, 0), '#5f6c74', RUBBER);
+  for (const [s, z, width] of curtains()) {
+    const g = curtain(s, z, width, 0.92, 1, false), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setX(i, s * (1.244 - (p.getY(i) - 1.62) * 0.0345));
+    cabin.add(g, '#7c9fb4', RUBBER);
+  }
+  return mergeGeometries([join(coachFittings(DENSITY.distant), 0.16), join(cabin.build())]);
+}
+
 let paint = null, tint = null;
-export function coachMeshes(count, { far = false, wheels } = {}) {
-  const density = far ? DENSITY.far : DENSITY.near;
+export function coachMeshes(count, { level = 0, wheels } = {}) {
+  const density = [DENSITY.near, DENSITY.far, DENSITY.distant][level];
   // Unit tests build the shapes without a page to paint on.
   if (typeof document !== 'undefined') paint ??= coachPaint();
   const coat = paint ?? new THREE.MeshStandardMaterial(), shell = coachShell(density);
   tint ??= clearGlass({ color: '#141c1d', opacity: 0.5 });
   coat.userData.parkingReflection = tint.userData.parkingReflection = 1;
   const inner = shell.clone().translate(0, -1.75, 0).scale(0.991, 0.993, 0.997).translate(0, 1.75, 0);
-  const glass = new THREE.InstancedMesh(inner, tint, count);
-  glass.userData.cast = false;
   const material = wheels?.material ?? fittingsMaterial({ side: THREE.DoubleSide });
-  return [new THREE.InstancedMesh(shell, coat, count), new THREE.InstancedMesh(coachFittings(density, wheels), material, count), glass];
+  const glass = new THREE.InstancedMesh(join(inner), tint, count);
+  glass.userData.cast = false;
+  return [new THREE.InstancedMesh(join(shell), coat, count), new THREE.InstancedMesh(level === 2 ? distantFittings(shell) : join(coachFittings(density, wheels)), material, count), glass];
 }
 
 export function movingCoach(parent) {

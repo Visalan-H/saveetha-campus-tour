@@ -133,6 +133,49 @@ export class Parts {
   }
 }
 
+// Shares corners between triangles, so a device works out each one once. With a
+// `cell` size in metres it also moves corners in the same cell together and drops
+// the triangles that leaves flat, which makes a shape for the distance.
+export function join(g, cell = 0) {
+  const from = g.index ? g.toNonIndexed() : g, names = Object.keys(from.attributes), count = from.attributes.position.count;
+  const { position: p, normal: n } = from.attributes, spots = new Map(), corners = new Map(), spotOf = [], cornerOf = [];
+  const group = (map, key, i) => {
+    if (!map.has(key)) map.set(key, { id: map.size, own: [] });
+    map.get(key).own.push(i);
+    return map.get(key).id;
+  };
+  const values = (name, i) => Array.from({ length: from.attributes[name].itemSize }, (_, k) => from.attributes[name].getComponent(i, k));
+  for (let i = 0; i < count; i++) {
+    const at = values('position', i), facing = values('normal', i), rest = names.filter((name) => name !== 'position' && name !== 'normal').map((name) => values(name, i));
+    spotOf.push(group(spots, (cell ? at.map((v) => Math.round(v / cell)) : at).join(), i));
+    // Corners with different colours or directions stay apart, so edges stay crisp.
+    const axis = facing.reduce((best, v, k) => (Math.abs(v) > Math.abs(facing[best]) + 1e-3 ? k : best), 0);
+    cornerOf.push(group(corners, [spotOf[i], cell ? [axis, facing[axis] > 0] : facing, rest].join(), i));
+  }
+  const index = [], seen = new Set();
+  for (let t = 0; t < count; t += 3) {
+    const [a, b, c] = [spotOf[t], spotOf[t + 1], spotOf[t + 2]], low = Math.min(a, b, c);
+    if (a === b || b === c || c === a) continue;
+    const key = (a === low ? [a, b, c] : b === low ? [b, c, a] : [c, a, b]).join();
+    if (cell && seen.has(key)) continue;
+    seen.add(key);
+    index.push(cornerOf[t], cornerOf[t + 1], cornerOf[t + 2]);
+  }
+  const middle = (attribute, own) => new THREE.Vector3(...[0, 1, 2].map((k) => own.reduce((sum, i) => sum + attribute.getComponent(i, k), 0) / own.length));
+  const places = [...spots.values()].map(({ own }) => middle(p, own)), used = [...new Set(index)], order = new Map(used.map((id, k) => [id, k])), kept = [...corners.values()], out = new THREE.BufferGeometry();
+  for (const name of names) {
+    const { itemSize } = from.attributes[name], data = new Float32Array(used.length * itemSize);
+    used.forEach((id, k) => {
+      const { own } = kept[id];
+      if (cell && name === 'position') places[spotOf[own[0]]].toArray(data, k * 3);
+      else if (cell && name === 'normal') middle(n, own).normalize().toArray(data, k * 3);
+      else data.set(values(name, own[0]), k * itemSize);
+    });
+    out.setAttribute(name, new THREE.BufferAttribute(data, itemSize));
+  }
+  return out.setIndex(index.map((id) => order.get(id)));
+}
+
 export const RUBBER = { rough: [0.82, 0] };
 export const PLASTIC = { rough: [0.5, 0] };
 export const GLOSS = { rough: [0.12, 0] };

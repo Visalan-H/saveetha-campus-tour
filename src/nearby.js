@@ -6,6 +6,11 @@ import * as THREE from 'three';
 const STEP = 3, GONE = 255;
 // Weaker devices swap vehicles to their simple shape sooner. Set before building.
 export const vehicleReach = { value: 1 };
+// Vehicles come in three shapes: 0 up close, 1 further off and 2 in the distance,
+// where a pixel covers more than the detail the last one leaves out.
+export const vehicleLevels = (near, build, shapes = [0, 1, 2]) => shapes.map((level) => ({
+  within: [near * vehicleReach.value, 60 * Math.max(0.6, vehicleReach.value), Infinity][level], meshes: build(level),
+}));
 export const sets = [];
 
 export class NearbyDetail {
