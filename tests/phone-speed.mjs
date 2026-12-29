@@ -154,15 +154,17 @@ window.__THREE_DEVTOOLS__ = { dispatchEvent({ detail }) { if (detail.isScene) __
       r.clear(); r.render(scene, camera); r.readRenderTargetPixels(target, 0, 0, w, h, pixels);
       for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3]) into[pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16] = 1;
     };
-    look(p.eye, seen);
+    const clock = [performance.now()];
+    look(p.eye, seen); clock.push(performance.now());
     const probe = p.eye.clone(), base = p.eye.getWorldPosition(p.eye.position.clone());
     probe.fov = 90; probe.aspect = 1; probe.updateProjectionMatrix();
     if (nearby) for (const [x, z] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [2.8, 2.8], [2.8, -2.8], [-2.8, 2.8], [-2.8, -2.8]]) for (let turn = 0; turn < 6; turn++) {
       probe.position.set(base.x + x, base.y, base.z + z);
       probe.rotation.set(turn < 4 ? 0 : turn === 4 ? Math.PI / 2 : -Math.PI / 2, turn < 4 ? turn * Math.PI / 2 : 0, 0, 'YXZ');
       probe.updateMatrixWorld(true);
-      look(probe, around);
+      look(probe, around); clock.push(performance.now());
     }
+    p.took = clock.slice(1).map((t, i) => Math.round(t - clock[i]));
     r.debug.onShaderError = null;
     const failed = solid.map((o) => [].concat(o.material).some((m) => refused.has(r.properties.get(m).currentProgram?.program)));
     r.setRenderTarget(before); r.setClearColor(clear, alpha);
@@ -301,7 +303,23 @@ async function pictures() {
   if (failed.length) process.exit(1);
 }
 
+// How long a build machine needs for one look.
+async function bakeTime() {
+  const { readFileSync } = await import('node:fs');
+  const { runPage } = await import('../tools/run-page.mjs');
+  const started = Date.now();
+  const info = await runPage({ html: readFileSync('index.html', 'utf8').replace('<head>', () => '<head>' + PROBE), query: 'intro=0&q=mid&capture=100000&' + Object.values(PLACES)[0], store: () => {}, script: `
+    const wait = async (ready) => { while (!ready()) await new Promise((r) => setTimeout(r, 200)); };
+    await wait(() => document.querySelector('script[src^=surface-photos]') && __campus.photos && __probe.campus());
+    __probe.lock(); await wait(() => __probe.eye); __probe.renderer.setAnimationLoop(null);
+    const ready = Math.round(performance.now() / 1000), gl = __probe.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    __probe.see(); const first = __probe.took; __probe.see();
+    return { gpu: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), ready, seen: __probe.seen, first, second: __probe.took };` });
+  console.log(JSON.stringify(info), Math.round((Date.now() - started) / 1000) + ' s in all');
+}
+
 if (import.meta.main) {
+  if (process.argv.includes('--bake-time')) { await bakeTime(); process.exit(0); }
   if (process.argv.includes('--pictures')) { await pictures(); process.exit(0); }
   const { api } = await import('./browserstack.mjs');
   if (process.argv.includes('--page')) { process.stdout.write((await import('node:fs')).readFileSync('index.html', 'utf8').replace('<head>', () => '<head>' + PROBE)); process.exit(0); }

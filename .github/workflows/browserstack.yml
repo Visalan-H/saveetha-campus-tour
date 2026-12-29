@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   speed:
-    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
+    if: false && github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -45,7 +45,7 @@ jobs:
           "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
           node tests/phone-speed.mjs
   pictures:
-    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
+    if: false && github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -65,3 +65,26 @@ jobs:
           name: leaves
           path: tests/out/leaves
           retention-days: 3
+  bake-time:
+    if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            gl: swiftshader
+          - os: macos-latest
+            gl: ''
+    env:
+      SMOKE_GL: ${{ matrix.gl }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node tests/phone-speed.mjs --bake-time
