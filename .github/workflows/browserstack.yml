@@ -5,11 +5,18 @@ on: push
 permissions:
   contents: read
 
+concurrency:
+  group: browserstack-student
+  queue: max
+
 jobs:
   campus:
     if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      matrix:
+        tier: [low, mid]
     env:
       SMOKE_GL: swiftshader
     steps:
@@ -20,21 +27,22 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run smoke:saved -- mid --prepare
+      - run: npm run smoke:saved -- ${{ matrix.tier }} --prepare
       - uses: actions/upload-artifact@v4
         with:
-          name: saved
-          path: campus/mid
+          name: saved-${{ matrix.tier }}
+          path: campus/${{ matrix.tier }}
           retention-days: 1
 
   lists:
     needs: campus
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        size: [4, 8]
+        tier: [mid, low]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,12 +52,113 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: saved
+          name: saved-${{ matrix.tier }}
+          path: campus/${{ matrix.tier }}
+      - run: npm ci
+      - run: node tools/save-seen.mjs ${{ matrix.tier }} ${{ matrix.part }} 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lists-${{ matrix.tier }}-${{ matrix.part }}
+          path: |
+            campus/${{ matrix.tier }}/walk*.seen
+            campus/${{ matrix.tier }}/part*.json
+          retention-days: 3
+
+  join:
+    needs: lists
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: saved-mid
+          path: campus/mid
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lists-mid-*
+          merge-multiple: true
+          path: campus/mid
+      - run: |
+          node tools/join-seen.mjs campus/mid
+          du -ch campus/mid/walk*.seen | tail -1
+          ls -lS campus/mid/walk*.seen | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listed-mid
+          path: campus/mid
+          retention-days: 3
+
+  look:
+    needs: join
+    if: ${{ !cancelled() && needs.join.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: listed-mid
           path: campus/mid
       - run: npm ci
-      - name: Try four places
+      - run: node tests/whole-pictures.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: whole-pictures
+          path: tests/out/walk
+          retention-days: 3
+
+  phone:
+    needs: join
+    if: ${{ !cancelled() && needs.join.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+      BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
+      TUNNEL_ID: walk-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tests/browserstack.mjs --preflight
+      - uses: actions/download-artifact@v4
+        with:
+          name: listed-mid
+          path: ready
+      - name: Serve this page with its campus
         run: |
-          for box in 320,-245,400,-165 400,-245,480,-165 0,-5,80,75 -160,-325,-80,-245; do
-            echo "PLACE $box size ${{ matrix.size }}"
-            node tools/save-seen.mjs mid 1 1 "{\"only\":[$box],\"size\":${{ matrix.size }}}" || echo FAILED
-          done
+          stamp=$(node -p "require('./ready/stamp.json').stamp")
+          mkdir -p "$RUNNER_TEMP/tour/campus/mid"
+          mv ready "$RUNNER_TEMP/tour/campus/mid/$stamp"
+          git archive HEAD index.html canteen-audio.js surface-photos.js surface-photos-lite.js | tar -x -C "$RUNNER_TEMP/tour"
+          live=https://visalan-h.github.io/saveetha-campus-tour/campus/
+          grep -q "$live" "$RUNNER_TEMP/tour/index.html"
+          sed -i "s|$live|campus/|g" "$RUNNER_TEMP/tour/index.html"
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour" &
+          curl -fsS --retry 3 --retry-connrefused http://127.0.0.1:8000/ -o /dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSLo local.zip https://local-downloads.browserstack.com/BrowserStackLocal-linux-x64.zip
+          unzip -q local.zip BrowserStackLocal
+      - name: Walk on a real phone
+        run: |
+          tunnel=("$RUNNER_TEMP/BrowserStackLocal" --key "$BROWSERSTACK_ACCESS_KEY" --local-identifier "$TUNNEL_ID")
+          trap '"${tunnel[@]}" --daemon stop' EXIT
+          "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
+          node tests/whole-speed.mjs
