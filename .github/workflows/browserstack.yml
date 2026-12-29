@@ -6,34 +6,50 @@ permissions:
   contents: read
 
 jobs:
-  look:
+  campus:
     if: github.repository == 'Visalan-H/saveetha-campus-tour' && !github.event.deleted
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SMOKE_GL: swiftshader
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: tests-here
-      - uses: actions/checkout@v4
-        with:
-          ref: e9d7d9223859f548f27f177d1e56b5084c93b8f2
-          persist-credentials: false
-          path: tour
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - working-directory: tour
-        run: |
-          git apply ../tests-here/tests/arch.patch
-          npm ci
-          npm run build
-          npm test
-          npm run smoke:saved -- mid --prepare
-          cp ../tests-here/tests/pr-pictures.mjs tests/
-          node tests/pr-pictures.mjs
+      - run: npm ci
+      - run: npm run smoke:saved -- mid --prepare
       - uses: actions/upload-artifact@v4
         with:
-          name: look-fix
-          path: tour/tests/out/walk
-          retention-days: 3
+          name: saved
+          path: campus/mid
+          retention-days: 1
+
+  lists:
+    needs: campus
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [4, 8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: saved
+          path: campus/mid
+      - run: npm ci
+      - name: Try four places
+        run: |
+          for box in 320,-245,400,-165 400,-245,480,-165 0,-5,80,75 -160,-325,-80,-245; do
+            echo "PLACE $box size ${{ matrix.size }}"
+            node tools/save-seen.mjs mid 1 1 "{\"only\":[$box],\"size\":${{ matrix.size }}}" || echo FAILED
+          done
