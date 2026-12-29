@@ -109,6 +109,7 @@ class Bike {
   }
 
   mirrors(x, y, z, bar) {
+    this.mirrorPos = [x, y, z];
     for (const s of [-1, 1]) {
       this.tube([[s * bar, y - 0.2, z], [s * (bar + 0.03), y - 0.08, z + 0.02], [s * x, y - 0.015, z + 0.01]], 0.005, BLACK, PLASTIC, 6);
       const shell = new THREE.SphereGeometry(1, this.sides(16), this.fine ? 8 : 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2);
@@ -475,5 +476,25 @@ export function bikePieces(kind) {
   const needle = new THREE.Mesh(pointer(), new THREE.MeshBasicMaterial({ color: '#ff4615' }));
   needle.name = 'speedometer';
   panel.add(needle);
-  return { pieces, pivots, panel, needle };
+  // Live 1st-person rear-view mirror panes sitting 2 mm in front of the static oval mirror glass.
+  const mirrorMat = new THREE.MeshBasicMaterial({ color: '#eef3f5' });
+  const mirrors = new THREE.Group();
+  mirrors.visible = false;
+  if (bike.mirrorPos) {
+    const [mx, my, mz] = bike.mirrorPos;
+    const [sx, sy, sz] = pivots.steer;
+    const mapUv = (g, u0, u1, v0, v1) => {
+      const { uv } = g.attributes;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+      return g;
+    };
+    for (const [s, u0, u1] of [[-1, 0.52, 0.02], [1, 0.98, 0.48]]) {
+      const pane = new THREE.Mesh(
+        mapUv(new THREE.CircleGeometry(1, 24).scale(0.06, 0.036, 1).rotateY(Math.PI).translate(s * mx - sx, my - sy, mz - 0.003 - sz), u0, u1, 0.18, 0.82),
+        mirrorMat,
+      );
+      mirrors.add(pane);
+    }
+  }
+  return { pieces, pivots, panel, needle, mirrors, mirrorMat };
 }

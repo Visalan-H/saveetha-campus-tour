@@ -19,6 +19,9 @@ export const BIKE_BUMP_COOLDOWN = 0.65;
 export const BIKE_HIGH_KERB_SPEED = 2.2;
 export const CAR_CRASH_COOLDOWN = 0.42;
 export const MIRROR_HIT_COOLDOWN = 0.55;
+export const BIKE_BRACE_DURATION = 0.85;
+export const BIKE_FALL_DURATION = 2.4;
+export const BIKE_OVERLEAN_LIMIT = 0.72;
 
 // How the bicycle rides. Every other vehicle fills in the same fields. Speeds
 // are m/s, pushes m/s2 and lengths metres. Rider positions have -Z in front.
@@ -41,7 +44,53 @@ export const newRide = (heading, spec = BICYCLE) => ({
   crashCooldown: 0, hoodAngle: 0, bootAngle: 0, smokeLevel: 0,
   mirrorL: 0, mirrorR: 0, mirrorCooldownL: 0, mirrorCooldownR: 0, mirrorJoltL: 0, mirrorJoltR: 0,
   driftAngle: 0, driftIntensity: 0, handbrake: false,
+  brace: 0, braceDuration: BIKE_BRACE_DURATION, braceSide: 1, braceStrength: 0,
+  fallen: false, fallTimer: 0, fallElapsed: 0, fallSide: 1, fallRoll: 0, fallDrop: 0, wheelSpin: 0, leanStrain: 0,
 });
+
+// Light two-wheeler bump: tips the bike sideways while the rider plants a foot to brace it back upright.
+export function triggerBikeBrace(ride, side = 1, strength = 0.75) {
+  if (!ride || ride.spec.cabin || ride.fallen || ride.brace > 0.35) return false;
+  ride.brace = BIKE_BRACE_DURATION;
+  ride.braceDuration = BIKE_BRACE_DURATION;
+  ride.braceSide = side >= 0 ? 1 : -1;
+  ride.braceStrength = THREE.MathUtils.clamp(strength, 0.35, 1);
+  ride.speed *= 0.32;
+  return true;
+}
+
+// High-speed impact or excessive sideways lean: drops the bike onto its side while the wheels keep free-spinning.
+export function triggerBikeFall(ride, side = 1, impactSpeed = 0) {
+  if (!ride || ride.spec.cabin || ride.fallen) return false;
+  const spinSpeed = Math.max(Math.abs(ride.speed), impactSpeed, 3.2);
+  ride.fallen = true;
+  ride.fallTimer = BIKE_FALL_DURATION;
+  ride.fallElapsed = 0;
+  ride.fallSide = side >= 0 ? 1 : -1;
+  ride.fallRoll = ride.lean || 0;
+  ride.fallDrop = 0;
+  ride.wheelSpin = THREE.MathUtils.clamp(spinSpeed / (ride.spec.wheel || 0.3), 10, 42);
+  ride.speed = 0;
+  ride.brace = 0;
+  ride.leanStrain = 0;
+  return true;
+}
+
+export function bikeBraceLean(ride) {
+  if (!ride || ride.brace <= 0) return 0;
+  const u = 1 - ride.brace / (ride.braceDuration || BIKE_BRACE_DURATION);
+  // Quick sideways tip, brief hold as the leg catches the weight, then smooth heave back upright.
+  const tip = u < 0.3 ? Math.sin((u / 0.3) * (Math.PI / 2)) : Math.cos(((u - 0.3) / 0.7) * (Math.PI / 2));
+  return tip * 0.44 * ride.braceStrength * ride.braceSide;
+}
+
+export function bikeFallRoll(ride) {
+  return ride?.fallRoll || 0;
+}
+
+export function bikeFallDrop(ride) {
+  return ride?.fallDrop || 0;
+}
 
 // Records a glancing scrape on the left ('L') or right ('R') side wing mirror.
 // Light hits bend the mirror inward; cumulative damage >= 1 breaks it off.
@@ -198,7 +247,7 @@ export function bikeBumpRoll(ride) {
 }
 
 // Advances the ride by one frame. Turning left is a negative steer input.
-export function stepRide(ride, { throttle, steer, sprint, handbrake = false, surface = 'asphalt' }, dt) {
+export function stepRide(ride, { throttle, steer, sprint, pushLean = Boolean(sprint), handbrake = false, surface = 'asphalt' }, dt) {
   const { spec, speed: before } = ride;
   if (ride.bump > 0) ride.bump = Math.max(0, ride.bump - dt);
   if (ride.bumpCooldown > 0) ride.bumpCooldown = Math.max(0, ride.bumpCooldown - dt);
@@ -209,6 +258,35 @@ export function stepRide(ride, { throttle, steer, sprint, handbrake = false, sur
   if (ride.mirrorCooldownR > 0) ride.mirrorCooldownR = Math.max(0, ride.mirrorCooldownR - dt);
   if (ride.mirrorJoltL > 0) ride.mirrorJoltL = Math.max(0, ride.mirrorJoltL - dt);
   if (ride.mirrorJoltR > 0) ride.mirrorJoltR = Math.max(0, ride.mirrorJoltR - dt);
+  if (ride.brace > 0) ride.brace = Math.max(0, ride.brace - dt);
+  if (!spec.cabin && ride.fallen) {
+    ride.speed = 0;
+    ride.pedalling = false;
+    ride.braking = false;
+    ride.reversing = false;
+    ride.surge *= Math.exp(-8 * dt);
+    ride.steer *= Math.exp(-6 * dt);
+    // Bike is stopped on the ground while the wheels continue free-spinning smoothly down.
+    ride.roll += ride.wheelSpin * dt;
+    ride.wheelSpin *= Math.exp(-0.95 * dt);
+    ride.fallElapsed += dt;
+    const recoverBoost = ride.fallElapsed > 0.95 && throttle > 0.2 ? 1.8 : 1;
+    ride.fallTimer = Math.max(0, ride.fallTimer - dt * recoverBoost);
+    const gettingUp = ride.fallTimer < 0.55;
+    const targetRoll = gettingUp ? 0 : ride.fallSide * 1.38;
+    const targetDrop = gettingUp ? 0 : 0.12;
+    const ease = 1 - Math.exp(-(gettingUp ? 7.5 : 10) * dt);
+    ride.fallRoll += (targetRoll - ride.fallRoll) * ease;
+    ride.fallDrop += (targetDrop - ride.fallDrop) * ease;
+    if (ride.fallTimer <= 0) {
+      ride.fallen = false;
+      ride.fallRoll = 0;
+      ride.fallDrop = 0;
+      ride.lean = 0;
+      ride.wheelSpin = 0;
+    }
+    return 0;
+  }
   if (spec.cabin) {
     const front = ride.frontDamage || 0;
     const rear = ride.rearDamage || 0;
@@ -245,7 +323,7 @@ export function stepRide(ride, { throttle, steer, sprint, handbrake = false, sur
   ride.throttle = throttle;
   ride.boosting = Boolean(sprint);
   const slow = (rate) => (Math.sign(ride.speed) * Math.max(0, Math.abs(ride.speed) - rate * dt)) || 0;
-  const ebrake = Boolean(spec.cabin && handbrake && !ride.stalled && !ride.stopping);
+  const ebrake = Boolean(handbrake && !ride.stalled && !ride.stopping && !ride.fallen);
   ride.handbrake = ebrake;
   ride.braking = Boolean((ride.stopping && ride.speed > 0.25) || (throttle < -0.1 && ride.speed > 0.25) || (throttle > 0.1 && ride.speed < -0.25) || (ebrake && ride.speed > 0.25));
   ride.pedalling = !ride.stopping && !ride.stalled && throttle > 0.1 && ride.speed < top + 0.2;
@@ -263,7 +341,8 @@ export function stepRide(ride, { throttle, steer, sprint, handbrake = false, sur
       if (ebrake && ride.speed > 4.5) ride.speed = Math.max(4.5, ride.speed - 2.6 * dt);
     }
   } else if (throttle < -0.1) {
-    ride.speed = ride.speed > 0 ? Math.max(0, ride.speed - spec.brake * dt) : Math.max(-spec.back, ride.speed - spec.push * dt);
+    const revPush = spec.cabin ? spec.push : spec.push * 0.45;
+    ride.speed = ride.speed > 0 ? Math.max(0, ride.speed - spec.brake * dt) : Math.max(-spec.back, ride.speed - revPush * dt);
   } else ride.speed = slow(ebrake ? spec.brake * 0.75 : spec.coast);
   ride.reversing = ride.speed < -0.15 || (throttle < -0.1 && ride.speed <= 0.1);
   if (spec.cabin) {
@@ -277,26 +356,27 @@ export function stepRide(ride, { throttle, steer, sprint, handbrake = false, sur
   }
   if (dt > 0) ride.surge += ((ride.speed - before) / dt - ride.surge) * (1 - Math.exp(-7 * dt));
 
-  // Surface-aware car drifting: handbrake kicks the rear out easily; fast cornering on sand/grass also slides.
+  // Surface-aware drifting: handbrake kicks the rear out on cars and two-wheelers; fast cornering on sand/grass also slides.
   let driftRateBoost = 1;
-  if (spec.cabin) {
+  {
     const surfaceGrip = surface === 'sand' ? 0.62 : surface === 'grass' ? 0.74 : 1;
     const absSpeed = Math.abs(ride.speed);
     const steering = Math.abs(steer) > 0.15;
-    const powerSlide = !ride.stalled && ride.speed > 7.8 * surfaceGrip && Math.abs(steer) > 0.5;
-    const drifting = !ride.stalled && ride.speed > 3.2 && ((ebrake && steering) || powerSlide);
+    const powerSlide = !ride.stalled && !ride.fallen && ride.speed > (spec.cabin ? 7.8 : 8.8) * surfaceGrip && Math.abs(steer) > 0.5;
+    const drifting = !ride.stalled && !ride.fallen && ride.speed > 3.2 && ((ebrake && steering) || powerSlide);
     let targetSlip = 0;
     if (drifting) {
       const speedNorm = THREE.MathUtils.clamp((absSpeed - 3) / 11, 0.25, 1);
-      const maxSlip = ebrake ? 0.56 : (surface === 'sand' ? 0.42 : surface === 'grass' ? 0.36 : 0.28);
+      const cap = spec.cabin ? 0.62 : 0.44;
+      const maxSlip = ebrake ? (spec.cabin ? 0.56 : 0.42) : (surface === 'sand' ? 0.4 : surface === 'grass' ? 0.34 : 0.26);
       targetSlip = -Math.sign(steer) * Math.min(1, Math.abs(steer)) * maxSlip * speedNorm / Math.sqrt(surfaceGrip);
-      targetSlip = THREE.MathUtils.clamp(targetSlip, -0.62, 0.62);
-      driftRateBoost = ebrake ? 1.34 : 1.14;
+      targetSlip = THREE.MathUtils.clamp(targetSlip, -cap, cap);
+      driftRateBoost = ebrake ? (spec.cabin ? 1.34 : 1.24) : 1.14;
     }
     const slipEase = 1 - Math.exp(-(drifting ? 6.2 : 5.4) * dt);
     ride.driftAngle = dt > 0 ? ride.driftAngle + (targetSlip - ride.driftAngle) * slipEase : targetSlip;
     if (Math.abs(ride.driftAngle) < 0.004 && !drifting) ride.driftAngle = 0;
-    ride.driftIntensity = THREE.MathUtils.clamp((Math.abs(ride.driftAngle) - 0.06) / 0.34, 0, 1) *
+    ride.driftIntensity = THREE.MathUtils.clamp((Math.abs(ride.driftAngle) - 0.06) / (spec.cabin ? 0.34 : 0.26), 0, 1) *
       THREE.MathUtils.clamp((absSpeed - 2.4) / 5.5, 0, 1);
   }
 
@@ -304,8 +384,31 @@ export function stepRide(ride, { throttle, steer, sprint, handbrake = false, sur
   ride.steer += (-steer * limit - ride.steer) * (1 - Math.exp(-spec.turn * dt));
   const rate = ((ride.speed * Math.tan(ride.steer)) / spec.wheelbase) * driftRateBoost;
   ride.heading += rate * dt;
+  let extraLean = 0;
+  let leanScale = spec.lean;
+  if (!spec.cabin) {
+    const steeringHard = Math.abs(steer) >= 0.65 && ride.speed > 4.5;
+    const hardTurn = Boolean(pushLean) && Math.abs(steer) >= 0.65 && ride.speed > spec.cruise * 1.04;
+    if (spec.motor) {
+      // Normal turns use a modest everyday lean; long-holding a turn leans deeper, and +Shift pushes to the limit.
+      leanScale = 0.48;
+      ride.turnHold = dt > 0
+        ? (steeringHard ? Math.min(1, (ride.turnHold || 0) + dt * 0.85) : Math.max(0, (ride.turnHold || 0) - dt * 2.8))
+        : (ride.turnHold || 0);
+      const longPress = Math.max(0, (ride.turnHold - 0.35) / 0.65);
+      extraLean += Math.sign(ride.lean || -steer || 1) * longPress * 0.18;
+    }
+    ride.leanStrain = dt > 0
+      ? (hardTurn ? Math.min(1, ride.leanStrain + dt * 0.42 * (ride.speed / spec.cruise)) : Math.max(0, ride.leanStrain - dt * 2.2))
+      : ride.leanStrain;
+    extraLean += Math.sign(ride.lean || -steer || 1) * ride.leanStrain * (spec.motor ? 0.5 : 0.36);
+  }
   const driftRoll = spec.cabin ? ride.driftAngle * 0.14 : 0;
-  ride.lean += ((Math.atan((ride.speed * rate) / 9.8) * spec.lean + driftRoll) - ride.lean) * (1 - Math.exp(-8 * dt));
+  ride.lean += ((Math.atan((ride.speed * rate) / 9.8) * leanScale + driftRoll + extraLean) - ride.lean) * (1 - Math.exp(-8 * dt));
+  if (!spec.cabin && Math.abs(ride.lean) >= BIKE_OVERLEAN_LIMIT && ride.speed > 4.5) {
+    triggerBikeFall(ride, Math.sign(ride.lean), ride.speed);
+    return 0;
+  }
   ride.roll += (ride.speed * dt) / spec.wheel;
   if (ride.pedalling) ride.crank += (Math.max(1.6, ride.speed) * dt * Math.PI * 2) / GEAR;
   return rate * dt;
@@ -430,8 +533,8 @@ export function createBicycle() {
     update(x, y, z, ride) {
       group.visible = true;
       stand.quaternion.copy(STAND_FOLDED);
-      group.position.set(x, y + bikeBumpLift(ride), z);
-      group.rotation.set(ride.tilt + bikeBumpPitch(ride), ride.heading, ride.lean + bikeBumpRoll(ride), 'YXZ');
+      group.position.set(x, y + bikeBumpLift(ride) + bikeFallDrop(ride), z);
+      group.rotation.set(ride.tilt + bikeBumpPitch(ride), ride.heading, ride.fallen ? bikeFallRoll(ride) : ride.lean + bikeBumpRoll(ride) + bikeBraceLean(ride), 'YXZ');
       steering.rotation.y = ride.steer;
       rearWheel.rotation.x = frontWheel.rotation.x = -ride.roll;
       // The left pedal is at the top when the rider's left foot is, crank angle 0.

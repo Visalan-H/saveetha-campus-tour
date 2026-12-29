@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { figureShapes } from './figure.js';
 import { moveBlend, movePose } from './moves.js';
-import { riderPose, bikeBumpLift, bikeBumpPitch, bikeBumpRoll } from './bicycle.js';
+import { riderPose, bikeBumpLift, bikeBumpPitch, bikeBumpRoll, bikeBraceLean, bikeFallRoll, bikeFallDrop } from './bicycle.js';
 
 const PALETTES = {
   male: {
@@ -342,8 +342,9 @@ export function createWalkerAvatar(initialGender = 'male', palette = null) {
       joints = null,
     } = state;
 
-    group.position.set(x, y + (ride ? bikeBumpLift(ride) : 0), z);
-    group.rotation.set(ride ? bikeBumpPitch(ride) : 0, yaw, ride ? ride.lean + bikeBumpRoll(ride) : 0, 'YXZ');
+    group.position.set(x, y + (ride ? bikeBumpLift(ride) + bikeFallDrop(ride) : 0), z);
+    const rideRoll = ride ? (ride.fallen ? bikeFallRoll(ride) : ride.lean + bikeBumpRoll(ride) + bikeBraceLean(ride)) : 0;
+    group.rotation.set(ride ? bikeBumpPitch(ride) : 0, yaw, rideRoll, 'YXZ');
 
     const step = dt > 0 ? Math.min(dt, 0.05) : 0;
     const damp = (rate) => (step > 0 ? 1 - Math.exp(-rate * step) : 1);
@@ -615,7 +616,58 @@ export function createWalkerAvatar(initialGender = 'male', palette = null) {
     // Joints the walk cycle leaves alone ease back to rest by themselves.
     for (const joint of ['hipZ', 'knees', 'lShYaw', 'rShYaw', 'headNod', 'headTilt']) pose[joint] = mix(pose[joint], 0, kLimb);
     // Damping would drag the shoes off the pedals, so a rider is posed directly.
-    if (ride) Object.assign(pose, riderPose(ride));
+    let braceSplayL = 0, braceSplayR = 0, braceTorsoRoll = 0;
+    if (ride) {
+      Object.assign(pose, riderPose(ride));
+      if (!ride.spec.cabin && ride.fallen) {
+        // Rider tumbles sideways off the seat onto the ground beside the fallen bike.
+        const down = Math.min(1, Math.abs(bikeFallRoll(ride)) / 1.25);
+        const s = ride.fallSide || 1;
+        pose.hipX -= s * down * 0.42;
+        pose.hipY -= down * 0.26;
+        pose.torsoTilt = mix(pose.torsoTilt, 0.25, down);
+        pose.torsoYaw = mix(pose.torsoYaw, -s * 0.5, down);
+        pose.lThigh = mix(pose.lThigh, 0.35 + s * 0.25, down);
+        pose.rThigh = mix(pose.rThigh, 0.35 - s * 0.25, down);
+        pose.lShin = mix(pose.lShin, -0.45, down);
+        pose.rShin = mix(pose.rShin, -0.45, down);
+        pose.lShPitch = mix(pose.lShPitch, 0.9, down);
+        pose.rShPitch = mix(pose.rShPitch, 0.85, down);
+        pose.lShRoll = mix(pose.lShRoll, -0.65, down);
+        pose.rShRoll = mix(pose.rShRoll, 0.65, down);
+        pose.lElbow = mix(pose.lElbow, 0.4, down);
+        pose.rElbow = mix(pose.rElbow, 0.4, down);
+      } else if (!ride.spec.cabin && ride.brace > 0) {
+        // Light bump save: extend the tipped-side leg down onto the ground to catch and push the bike upright.
+        const k = Math.min(1, Math.abs(bikeBraceLean(ride)) / 0.42);
+        const s = ride.braceSide || 1;
+        braceTorsoRoll = -s * k * 0.28;
+        if (s > 0) {
+          pose.lThigh = mix(pose.lThigh, 0.16, k);
+          pose.lShin = mix(pose.lShin, -0.18, k);
+          braceSplayL = -k * 0.46;
+        } else {
+          pose.rThigh = mix(pose.rThigh, 0.16, k);
+          pose.rShin = mix(pose.rShin, -0.18, k);
+          braceSplayR = k * 0.46;
+        }
+      } else if (!ride.spec.cabin && (ride.speed < -0.04 || (ride.reversing && ride.speed <= 0.05))) {
+        // Two-wheelers have no reverse gear: paddle backwards slowly with alternating legs on the ground.
+        const rev = Math.min(1, Math.max(Math.abs(ride.speed) / 0.35, ride.reversing ? 0.65 : 0));
+        const phase = ride.roll * 2.4;
+        const stepL = Math.sin(phase);
+        const stepR = -stepL;
+        const liftL = Math.max(0, Math.cos(phase));
+        const liftR = Math.max(0, -Math.cos(phase));
+        pose.lThigh = mix(pose.lThigh, 0.22 + stepL * 0.26, rev);
+        pose.rThigh = mix(pose.rThigh, 0.22 + stepR * 0.26, rev);
+        pose.lShin = mix(pose.lShin, -0.22 - liftL * 0.34, rev);
+        pose.rShin = mix(pose.rShin, -0.22 - liftR * 0.34, rev);
+        braceSplayL = -0.26 * rev;
+        braceSplayR = 0.26 * rev;
+        braceTorsoRoll = -stepL * 0.06 * rev;
+      }
+    }
     // A passer-by brings their own stride, with lFoot and rFoot as each shoe's pitch from level.
     if (joints) Object.assign(pose, joints);
     let spin = 0;
@@ -645,12 +697,12 @@ export function createWalkerAvatar(initialGender = 'male', palette = null) {
     pivot.rotation.set(bodyRoll, pose.torsoYaw * 0.35 + spin, 0);
     body.position.y = rollShiftY;
 
-    torso.rotation.set(pose.torsoTilt, pose.torsoYaw * 0.65, stunWobble * 0.45 + stumbleRoll);
-    leftLeg.hip.rotation.set(pose.lThigh, 0, -pose.knees);
+    torso.rotation.set(pose.torsoTilt, pose.torsoYaw * 0.65, stunWobble * 0.45 + stumbleRoll + braceTorsoRoll);
+    leftLeg.hip.rotation.set(pose.lThigh, 0, -pose.knees + braceSplayL);
     leftLeg.knee.rotation.x = pose.lShin;
-    rightLeg.hip.rotation.set(pose.rThigh, 0, pose.knees);
+    rightLeg.hip.rotation.set(pose.rThigh, 0, pose.knees + braceSplayR);
     rightLeg.knee.rotation.x = pose.rShin;
-    const onRest = ride?.spec?.seat?.foot;
+    const onRest = ride?.spec?.seat?.foot && !ride.fallen;
     leftLeg.ankle.rotation.x = onRest ? -pose.lThigh - pose.lShin : joints ? joints.lFoot - pose.lThigh - pose.lShin : 0;
     rightLeg.ankle.rotation.x = onRest ? -pose.rThigh - pose.rShin : joints ? joints.rFoot - pose.rThigh - pose.rShin : 0;
 

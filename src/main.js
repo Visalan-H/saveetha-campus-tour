@@ -330,23 +330,22 @@ async function boot() {
         $('ride-stop').textContent = engine ? 'Brake, then reverse' : 'Brake';
         $('ride-off').textContent = rideLabel.textContent;
       }
-      const driving = Boolean(riding && spec?.cabin);
       jumpLabel.textContent = riding ? 'Horn' : 'Jump';
-      jumpKey.textContent = driving ? 'H' : 'Space';
-      jumpBtnEl.setAttribute('aria-keyshortcuts', driving ? 'KeyH' : 'Space');
-      jumpBtnEl.title = driving ? 'Horn (H)' : riding ? 'Horn (Space)' : 'Jump (Space)';
+      jumpKey.textContent = riding ? 'H' : 'Space';
+      jumpBtnEl.setAttribute('aria-keyshortcuts', riding ? 'KeyH' : 'Space');
+      jumpBtnEl.title = riding ? 'Horn (H)' : 'Jump (Space)';
       strideBtn.hidden = rollBtn.hidden = movesBtn.hidden = riding || mode !== 'walk';
       syncRideBtn();
       if (mobile) {
         jumpBtn.hidden = riding || mode !== 'walk';
         for (const id of ['go', 'brake', 'horn', 'steer', 'speed']) $(id).hidden = !riding;
-        $('drift').hidden = !spec?.cabin;
+        $('drift').hidden = !spec?.motor;
         $('run').hidden = riding;
         setRunning(false);
         document.body.toggleAttribute('data-riding', riding);
       }
       closeMoves();
-      $('ride-keys').hidden = !riding || mobile || Boolean(spec?.cabin);
+      $('ride-keys').hidden = !riding || mobile || Boolean(spec?.motor);
       if (riding && mobile) showHint('Hold the right pedal to go. Steer with the arrows.', 5000);
       else hint.classList.remove('show');
     },
@@ -1236,9 +1235,12 @@ async function boot() {
       if (speed.textContent !== kmh) speed.textContent = kmh;
       return;
     }
-    const ride = mode === 'walk' && walk.ride?.spec.cabin && walk.thirdPerson ? walk.ride : null;
+    const ride = mode === 'walk' && walk.ride?.spec.motor && walk.thirdPerson ? walk.ride : null;
     dashCard.hidden = !ride;
-    if (ride) dash.update(ride, dt);
+    if (ride) {
+      dashCard.setAttribute('aria-label', ride.spec.cabin ? 'Car cockpit' : 'Two-wheeler dashboard');
+      dash.update(ride, dt);
+    }
   };
 
   // Live rear-view mirror pass for 1st-person car driving (center + side mirrors share one light 256x112 target).
@@ -1259,16 +1261,17 @@ async function boot() {
     mat.needsUpdate = true;
   };
   const updateCarMirrors = () => {
-    const ride = mode === 'walk' && walk.ride?.spec.cabin && !walk.thirdPerson ? walk.ride : null;
-    if (ride) walk.mount?.setDriverGender?.(avatar.gender);
+    const ride = mode === 'walk' && walk.ride && !walk.thirdPerson ? walk.ride : null;
+    if (ride?.spec.cabin) walk.mount?.setDriverGender?.(avatar.gender);
     const mat = ride && walk.mount?.mirrorMat;
     if (!mat) return;
     mirrorCam ??= new THREE.PerspectiveCamera(56, 256 / 112, 0.25, 220);
     hangMirror(mat);
     const sin = Math.sin(ride.heading), cos = Math.cos(ride.heading);
     const carGroup = walk.mount.group, pos = carGroup.position;
-    const back = ride.spec.rearView?.back ?? 2.05;
-    const px = pos.x + sin * back, py = pos.y + (ride.spec.rearView?.height ?? 1.28), pz = pos.z + cos * back;
+    const back = ride.spec.rearView?.back ?? (ride.spec.cabin ? 2.05 : 1.15);
+    const eyeY = ride.spec.rearView?.height ?? (ride.spec.cabin ? 1.28 : 1.38);
+    const px = pos.x + sin * back, py = pos.y + eyeY, pz = pos.z + cos * back;
     mirrorCam.position.set(px, py, pz);
     mirrorCam.lookAt(px + sin * 30, py - 0.35, pz + cos * 30);
     const prevVis = carGroup.visible, prevShadow = renderer.shadowMap.needsUpdate, prevTarget = renderer.getRenderTarget();
