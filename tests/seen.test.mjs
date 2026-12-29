@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { NearbyDetail, sets, updateNearby } from '../src/nearby.js';
 import { UNSEEN, Sight, around, hasBit, packSeen, patchAt, readSeen, rowBytes, setBit } from '../src/seen.js';
+import { judged } from '../src/seen-make.js';
 
 const head = { stamp: 'abc', size: 4, x0: 0, z0: 0, nx: 5, nz: 5, low: .8, high: 3.9, objects: 3, places: [3] };
 const lists = (marks) => {
@@ -71,6 +72,13 @@ test('a set with nothing to show costs no draw, and a moved vehicle always shows
   assert.equal(near.layers.mask, 1);
   assert.equal(draw(near), 1);
   assert.equal(near.instanceMatrix.array[12], 9);
+});
+
+test('soft shade under plants is never judged by what shows', () => {
+  const level = (...clear) => ({ meshes: clear.map((transparent) => ({ material: { transparent, depthWrite: true, depthTest: true, colorWrite: true } })) });
+  assert.equal(judged({ levels: [level(true)] }), false);
+  assert.equal(judged({ levels: [level(false, true), level(false)] }), true);
+  assert.equal(judged({ levels: [level(false), level(true)] }), false);
 });
 
 test('lists of another campus are refused', (t) => {
