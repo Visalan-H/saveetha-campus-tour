@@ -147,7 +147,7 @@ function shelter(scene, obbs) {
 // One car stands under the porch and two on the soil.
 function parkedCars(scene, obbs) {
   const list = [{ x: 124.6, z: -91.4, yaw: Math.PI, color: '#6a1f28' }, ...GROVE_CARS];
-  carMeshes(list.length, true, { far: true }).forEach((car, part) => {
+  carMeshes(list.length, true, { level: 1 }).forEach((car, part) => {
     list.forEach(({ x, z, yaw, color }, i) => {
       car.setMatrixAt(i, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, x < 130 ? .08 : .03, z));
       if (!part) car.setColorAt(i, new THREE.Color(color));
