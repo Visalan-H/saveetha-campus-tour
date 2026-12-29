@@ -193,8 +193,9 @@ function dashboard() {
   const box = (x, y, z, w, h, d, colour, tilt = 0) =>
     parts.add(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour, PLASTIC);
   // Padded dash and a recessed binnacle under a rolled sun hood.
-  parts.add(loft([[1.55, 4.77, 1.06, 0.035, 5], [1.59, 4.86, 1.13, 0.15, 5],
-    [1.62, 5.12, 1.14, 0.17, 5], [1.61, 5.3, 1.04, 0.09, 4]]), TRIM, PLASTIC);
+  // It ends beside the engine cover and leaves the entrance steps clear.
+  parts.add(loft([[1.55, 4.77, 0.76, 0.035, 5], [1.59, 4.86, 0.81, 0.15, 5],
+    [1.62, 5.12, 0.82, 0.17, 5], [1.61, 5.3, 0.74, 0.09, 4]], { x: -0.32 }), TRIM, PLASTIC);
   box(W.x, 1.78, 5.155, 0.69, 0.4, 0.24, CHARCOAL);
   box(W.x, 1.95, 5.036, 0.535, 0.192, 0.061, BLACK, 0.32);
   parts.add(loft([[2.025, 4.951, 0.27, 0.009, 5], [2.03, 5.03, 0.3, 0.03, 5],
@@ -216,7 +217,7 @@ function dashboard() {
     parts.add(pipe([[edge * 0.94, 1.66, 5.225], [edge * 0.94, 2.76, 5.1]], 0.016), BLACK, RUBBER);
     box(side * 1.175, 2.23, 4.06, 0.054, 1.35, 0.052, CHARCOAL);
     box(side * 1.168, 2.79, 4.55, 0.08, 0.21, 1.04, '#b4b1a4');
-    box(side * 1.18, 1.723, 4.55, 0.084, 0.048, 1.05, CHARCOAL);
+    if (side < 0) box(-1.18, 1.723, 4.55, 0.084, 0.048, 1.05, CHARCOAL);
     // Window frames, overhead handrails and stanchions down the aisle.
     for (let i = 0; i <= 8; i++) {
       box(side * 1.19, 2.245, -5.055 + i * 1.135, 0.052, 0.99, 0.06, '#797970');
@@ -248,8 +249,6 @@ function dashboard() {
   box(0.993, 2.797, 4.529, 0.007, 0.137, 0.137, '#207554');
   box(0.988, 2.797, 4.529, 0.006, 0.096, 0.03, '#f1f4ea');
   box(0.988, 2.797, 4.529, 0.006, 0.03, 0.096, '#f1f4ea');
-  box(1.188, 2.31, 4.595, 0.037, 0.027, 0.79, BLACK);
-  box(1.19, 1.355, 4.55, 0.046, 0.68, 0.95, TRIM);
   box(0, 1.355, 5.169, 2.33, 0.64, 0.075, CHARCOAL);
   // Keep the 1.8 m rear window open between its inner reveals.
   box(0, 1.97, -5.272, 2.35, 0.46, 0.057, '#b7bbb6');
@@ -272,11 +271,11 @@ function dashboard() {
   box(0.44, 2.782, 5.011, 0.42, 0.14, 0.04, BLACK);
   for (let i = 0; i < 6; i++) box(0.44, 2.73 + i * 0.021, 4.985, 0.39, 0.009, 0.021, '#929998', 0.38);
   // Passenger-side rail, engine cover, shifter and steering column.
-  parts.add(pipe([[0.974, 1.08, 4.1], [0.974, 1.7, 4.1], [0.974, 1.852, 4.195],
-    [0.965, 1.86, 4.719]], 0.022, 12), '#e1ac31');
-  for (const y of [1.13, 1.57]) box(1.068, y, 4.1, 0.212, 0.042, 0.046, CHARCOAL);
-  parts.add(pipe([[0.16, 1.55, 4.83], [0.16, 1.84, 4.76], [0.25, 1.89, 4.76],
-    [0.91, 1.89, 4.76], [0.96, 1.8, 4.78], [0.96, 1.54, 4.84]], 0.019, 12), '#d6a334');
+  parts.add(pipe([[0.974, 1.08, 4.08], [0.974, 1.7, 4.08], [0.974, 1.852, 4.02],
+    [0.965, 1.86, 3.72]], 0.022, 12), '#e1ac31');
+  for (const y of [1.13, 1.57]) box(1.068, y, 4.08, 0.212, 0.042, 0.046, CHARCOAL);
+  parts.add(pipe([[0.16, 1.55, 4.83], [0.16, 1.84, 4.76], [0.22, 1.89, 4.76],
+    [0.4, 1.89, 4.76], [0.46, 1.8, 4.78], [0.46, 1.54, 4.84]], 0.019, 12), '#d6a334');
   parts.add(loft([[1.21, 3.62, 0.28, 0.14, 4], [1.27, 3.82, 0.32, 0.24, 5],
     [1.29, 4.7, 0.33, 0.24, 5], [1.25, 4.95, 0.3, 0.18, 4]], { x: 0.14 }), '#555853', RUBBER);
   parts.add(pipe([[-0.21, 1.23, 4.55], [-0.23, 1.55, 4.48], [-0.26, 1.64, 4.4]], 0.015), '#999a96', STEEL);
@@ -367,8 +366,9 @@ export function busCabin(body, rows) {
   body.add(panel, gauges.face, steering.column, mirror, driver);
   return {
     mirrorMat,
-    inside(on) {
-      fan.visible = driver.visible = steering.hands.visible = mirror.visible = gauges.face.visible = on;
+    inside(on, seated = on) {
+      fan.visible = mirror.visible = gauges.face.visible = on;
+      driver.visible = steering.hands.visible = seated;
     },
     update(ride, dt) {
       steering.update(ride);

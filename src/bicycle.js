@@ -415,7 +415,7 @@ export function stepRide(ride, { throttle, steer, sprint, pushLean = Boolean(spr
 }
 
 // Angles of a two-part limb hanging from a joint so its end reaches (dy, dz).
-function reach(dy, dz, upper, lower, bend) {
+export function reach(dy, dz, upper, lower, bend) {
   const d = Math.min(upper + lower - 0.002, Math.hypot(dy, dz)), aim = Math.atan2(-dz, -dy);
   const a = Math.acos(Math.min(1, (upper * upper + d * d - lower * lower) / (2 * upper * d)));
   const b = Math.PI - Math.acos(Math.max(-1, Math.min(1, (upper * upper + lower * lower - d * d) / (2 * upper * lower))));

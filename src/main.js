@@ -23,6 +23,9 @@ import { windowDepth } from './window-depth.js';
 import { setupReport } from './report.js';
 import { WalkControls, floorAt, STUN_DURATION } from './walk.js';
 import { createWalkerAvatar } from './avatar.js';
+import { createBoarding } from './boarding.js';
+import { wearIdCard } from './id-card.js';
+import { parkedRoutes } from './bus-routes.js';
 import { createDropWalker } from './drop.js';
 import { createBicycle } from './bicycle.js';
 import { createDriftEffects } from './car-drift.js';
@@ -39,7 +42,7 @@ import { TOUR_STOPS, createGuidedTour } from './guided-tour.js';
 import { benchLane } from './bench-works.js';
 import { canStand } from './stand.js';
 import { pickQuality, FrameGovernor } from './quality.js';
-import { YARD_LINK, BOUND, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, blockToWorld, worldToBlock, interiorAt, ROADS, SIDE_ROAD, WALK, walkPoint, pavingRise } from './site.js';
+import { YARD_LINK, BOUND, busBays, DOOR_ROUTE, SPAWN, BLOCK, DRIVE, drivePoint, COLLEGE_ENTRY, blockToWorld, worldToBlock, interiorAt, ROADS, SIDE_ROAD, WALK, walkPoint, pavingRise } from './site.js';
 import { move, resolve } from './collision.js';
 import { bendGround, hitOnGround, projectOnGround } from './terrain.js';
 import { createPhoneView, holdButtons, viewBox, viewSize } from './phone-view.js';
@@ -221,6 +224,7 @@ async function boot() {
   orbit.addEventListener('end', () => { orbiting = false; });
 
   const avatar = createWalkerAvatar('male');
+  wearIdCard(avatar);
   // The moving shadow covers the walker. The campus map would leave a stale one.
   avatar.group.traverse((o) => { o.castShadow = false; });
   scene.add(avatar.group);
@@ -242,6 +246,7 @@ async function boot() {
   const dizzyStars = [...dizzyEl.querySelectorAll('svg')];
 
   const syncFieldOfView = () => {
+    if (walk.boarding) return;
     camera.fov = (!walk.thirdPerson && walk.ride?.spec.cabFov) || viewFov(camera.aspect);
     camera.updateProjectionMatrix();
   };
@@ -292,6 +297,19 @@ async function boot() {
   };
 
   const rideLabel = rideBtn.querySelector('span');
+  // The number and name on the front of a bus, such as "9 Kanchipuram-1".
+  let routes = null;
+  const routeOf = (vehicle) => {
+    routes ??= parkedRoutes(busBays.length);
+    const { number, name } = routes[vehicle?.box.busIndex] ?? {};
+    return name ? `${number} ${name}`.trim() : '';
+  };
+  const routeSign = $('bus-route'), skipBoarding = $('skip-boarding');
+  const syncRouteSign = () => {
+    const riding = Boolean(walk.ride) && mode === 'walk';
+    routeSign.textContent = riding ? routeOf(walk.vehicle) : '';
+    routeSign.hidden = !routeSign.textContent;
+  };
   const verb = (vehicle) => (vehicle?.spec.cabin ? 'Drive' : vehicle || !mobile ? 'Ride' : 'Cycle');
   // Naming the first few is enough. After that the button alone says it.
   let introduced = 0;
@@ -308,10 +326,12 @@ async function boot() {
     onNearVehicle: (vehicle) => {
       syncRideBtn();
       if (walk.ride) return;
-      rideBtn.title = `${vehicle ? `${verb(vehicle)} this ${vehicle.spec.name}` : 'Bicycle'} (B)`;
-      if (!vehicle || introduced >= 3) return;
+      const route = routeOf(vehicle), called = route ? `bus ${route}` : `this ${vehicle?.spec.name}`;
+      rideBtn.title = `${vehicle ? `${verb(vehicle)} ${called}` : 'Bicycle'} (B)`;
+      // Every bus has its own name, so each one is worth a line.
+      if (!vehicle || (introduced >= 3 && !route)) return;
       introduced++;
-      showHint(`${mobile ? `Tap ${verb(vehicle)}` : 'Press B'} to ${verb(vehicle).toLowerCase()} this ${vehicle.spec.name}.`, 3500);
+      showHint(`${mobile ? `Tap ${verb(vehicle)}` : 'Press B'} to ${verb(vehicle).toLowerCase()} ${called}.`, 3500);
     },
     onStep: (running) => sounds.step(running, Boolean(walk.room) || view === 'solai'),
     onHorn: () => {
@@ -319,11 +339,21 @@ async function boot() {
       sounds.horn(walk.ride?.spec.name);
       animals.honk();
     },
+    onBoarding: (on) => {
+      document.body.classList.toggle('filming', on);
+      skipBoarding.hidden = !on;
+      syncRouteSign();
+      if (!on) {
+        syncFieldOfView();
+        if (skipBoarding === document.activeElement) canvas.focus({ preventScroll: true });
+      }
+    },
     onNoExit: () => showHint('There is no room to get off here. Move a little first.', 3500),
     onRide: (riding, refused) => {
       if (refused) { showHint('The bicycle stays outdoors. Step outside to ride.', 3500); return; }
       rideBtn.setAttribute('aria-pressed', String(riding));
       syncFieldOfView();
+      syncRouteSign();
       const spec = riding ? walk.ride.spec : null, engine = Boolean(spec?.motor);
       if (riding) {
         rideLabel.textContent = spec.cabin ? 'Get out' : 'Get off';
@@ -363,6 +393,10 @@ async function boot() {
       else if (evt.type === 'rustle') foliageDisturb.value.set(evt.x, evt.intensity, evt.z, 0);
     },
   });
+  walk.walkFov = () => viewFov(camera.aspect);
+  // Visitors who ask for less motion get in and out at once.
+  if (!reduceMotion) walk.boardBus = createBoarding({ avatar, onCue: (cue) => sounds.bus(cue) });
+  skipBoarding.addEventListener('click', () => { if (walk.boarding) walk.endBoarding(); });
   sitBtn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -1177,7 +1211,7 @@ async function boot() {
     const { ride, mount } = walk, box = ride?.spec.box;
     casters.length = 0;
     if (ride) casters.push(mount.group);
-    if (!ride?.spec.cabin) casters.push(avatar.group);
+    if (!ride?.spec.cabin || walk.boarding) casters.push(avatar.group);
     const paving = pavingRise(walk.pos.x, walk.pos.z);
     if (box) {
       footprint.heading = ride.heading;
@@ -1254,7 +1288,7 @@ async function boot() {
     mat.needsUpdate = true;
   };
   const updateCarMirrors = () => {
-    const ride = mode === 'walk' && walk.ride && !walk.thirdPerson ? walk.ride : null;
+    const ride = mode === 'walk' && walk.ride && (!walk.thirdPerson || walk.boarding?.cab) ? walk.ride : null;
     if (ride?.spec.cabin) walk.mount?.setDriverGender?.(avatar.gender);
     const mat = ride && walk.mount?.mirrorMat;
     if (!mat) return;
@@ -1316,9 +1350,14 @@ async function boot() {
         if (coasted > 0.45) { coasted = 0; sounds.freewheel(); }
       }
     }
-    sounds.engine(mode === 'walk' ? walk.ride : null);
+    const driving = mode === 'walk' && !walk.boarding ? walk.ride : null;
+    sounds.engine(driving);
+    if (walk.vehicle?.kind === 'bus' && driving?.stalled && !driving.told) {
+      driving.told = true;
+      showHint('The bus has stopped. Get out and back in to start it again.', 6000);
+    }
     updateCarHud(dt);
-    headlight.update(mode === 'walk' ? walk.ride : null, walk.mount?.group);
+    headlight.update(driving, walk.mount?.group);
     castMovingShadow();
     if (mode === 'walk') for (const turn of world.rotors) turn.update(dt, walk.pos);
     updateTourControls();

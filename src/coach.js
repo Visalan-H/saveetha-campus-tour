@@ -11,6 +11,9 @@ import { curve, spread, skin, smoothSeams, loft, pipe, turned, Parts, lacquer, c
 const HALF = BUS.length / 2, FRONT = 5.22, REAR = -5.35, AXLE = BUS.halfWheelbase, HUB = BUS_LOT.y + 0.5, ARCH = 0.575;
 const SECTION = [[1.2, 0.4], [1.255, 0.58], [1.26, 1], [1.26, 1.62], [1.222, 2.72], [1.15, 2.93], [0.95, 3.07], [0.5, 3.135], [0, 3.16]];
 const SIDE = 5;
+// The passenger door, painted on the shell. The coach in use opens it for real.
+const DOOR = { z0: 4.16, z1: 5.03, y0: 0.5, y1: 2.8 }, DOOR_MIDDLE = (DOOR.z0 + DOOR.z1) / 2;
+const DOOR_SWING = 1.42;
 const PASSENGER_ROWS = Array.from({ length: 10 }, (_, row) => -4.75 + row * 0.86);
 const YELLOW = '#f2c60e', BLACK = '#0d1012';
 const DENSITY = {
@@ -32,10 +35,26 @@ function warp(g) {
   return g;
 }
 
-function coachShell(density) {
-  const side = spread(SECTION.slice(0, SIDE + 1), density.side), roof = spread(SECTION.slice(SIDE), density.roof), parts = [], zs = [];
+// Adds a point where the outline crosses each height, so that a cut can follow it.
+function crossing(line, heights) {
+  const out = [...line];
+  for (const y of heights) {
+    const i = out.findIndex((p, k) => k && out[k - 1][1] < y && p[1] > y);
+    if (i < 0) continue;
+    const a = out[i - 1], b = out[i], t = (y - a[1]) / (b[1] - a[1]);
+    out.splice(i, 0, a.map((v, k) => v + (b[k] - v) * t));
+  }
+  return out;
+}
+
+function coachShell(density, { door = false } = {}) {
+  let side = spread(SECTION.slice(0, SIDE + 1), density.side);
+  if (door) side = crossing(side, [DOOR.y0, DOOR.y1]);
+  const roof = spread(SECTION.slice(SIDE), density.roof), parts = [], zs = [];
   // Rows gather towards the front, where the body curves.
   for (let i = 0; i <= density.along; i++) zs.push(REAR + (FRONT - REAR) * (1 - (1 - i / density.along) ** 1.35));
+  if (door) zs.push(DOOR.z0, DOOR_MIDDLE, DOOR.z1);
+  zs.sort((a, b) => a - b);
   const px = (v) => v / SHEET, down = (v) => 1 - v / SHEET;
   [1, -1].forEach((s, k) => parts.push(skin(zs.map((z) => side.map(([x, y]) => [s * x, y, z])),
     (i, j, p) => [px((HALF - s * p[2]) * SCALE), down(k * SIDE_H + (SIDE_TOP - p[1]) * SCALE)], s > 0)));
@@ -70,7 +89,7 @@ const PAINT = 'rgb(255,105,255)', SATIN = 'rgb(60,110,0)', FILM = 'rgb(255,20,0)
 
 // The Saveetha Engineering College seal, drawn 200 units wide about the origin:
 // a toothed ring, an open book with four science marks and a flame on its spine.
-function collegeSeal(ctx) {
+export function collegeSeal(ctx) {
   const shape = (colour, pts) => { ctx.fillStyle = colour; ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); };
   const gear = (colour, tip, root, half) => {
     const pts = [];
@@ -309,6 +328,24 @@ function coachPaint() {
   });
 }
 
+// Splits a shell into the body and the two door leaves, rear one first. All three
+// share their points, so the shut door looks exactly like the painted one.
+function cutDoor(shell) {
+  const { uv } = shell.attributes, index = shell.index.array, sides = [[], [], []];
+  for (let i = 0; i < index.length; i += 3) {
+    let u = 0, v = 0;
+    for (let k = 0; k < 3; k++) { u += uv.getX(index[i + k]) / 3; v += uv.getY(index[i + k]) / 3; }
+    const z = HALF - u * SHEET / SCALE, y = SIDE_TOP - (1 - v) * SHEET / SCALE;
+    const inDoor = z > DOOR.z0 && z < DOOR.z1 && y > DOOR.y0 && y < DOOR.y1;
+    sides[inDoor ? (z < DOOR_MIDDLE ? 1 : 2) : 0].push(index[i], index[i + 1], index[i + 2]);
+  }
+  return sides.map((triangles) => {
+    const part = new THREE.BufferGeometry();
+    for (const name in shell.attributes) part.setAttribute(name, shell.attributes[name]);
+    return part.setIndex(triangles);
+  });
+}
+
 function coachWheel(parts, s, z, density) {
   const near = density === DENSITY.near, rear = z < 0;
   const put = (g, colour, o) => parts.add((s < 0 ? g.rotateY(Math.PI) : g).translate(s * (BUS.halfTrack - 0.08), HUB, z), colour, o);
@@ -337,12 +374,31 @@ function curtain(s, z, width, height, folds, near) {
   return g.translate(s * 1.155, 2.255, z);
 }
 
+// The well inside the door. The photographs only show it shut, so the two treads
+// split the height from the sill to the cabin floor evenly.
+export const TREADS = [[1.08, 0.52], [0.83, 0.78]];
+function entranceSteps(box) {
+  const z = 4.6, length = 0.96;
+  for (const [i, [x, y]] of TREADS.entries()) {
+    const width = i ? 0.24 : 0.28;
+    box(width, 0.04, length, x, y - 0.02, z, '#3b3e3d', RUBBER);
+    box(0.02, 0.24, length, x - width / 2, y + 0.1, z, '#77756c');
+    box(0.022, 0.03, length, x + width / 2 - 0.012, y - 0.012, z, '#d9a92b');
+  }
+  for (const end of [4.15, 5.09]) box(0.52, 1.3, 0.02, 0.95, 1.13, end, '#77756c');
+}
+
 function coachFittings(density, wheels) {
   const parts = new Parts(), near = density === DENSITY.near, r = rng(77);
   const box = (w, h, d, x, y, z, colour, o = PLASTIC, tilt = 0) => parts.add(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour, o);
-  box(1.9, 0.26, BUS.length - 0.9, 0, 0.52, 0, '#0d0c0b', RUBBER);
+  // Narrower under a real entrance, so it stays behind the first step.
+  box(wheels ? 1.84 : 1.9, 0.26, BUS.length - 0.9, 0, 0.52, 0, '#0d0c0b', RUBBER);
   // Lining behind the paint, so the cabin has walls, floor and ceiling.
-  box(2.36, 0.06, 10.3, 0, 1.02, 0, '#4b4a46');
+  if (wheels) {
+    box(2.36, 0.06, 9.25, 0, 1.02, -0.525, '#4b4a46');
+    box(1.89, 0.06, 1.05, -0.235, 1.02, 4.625, '#4b4a46');
+    entranceSteps(box);
+  } else box(2.36, 0.06, 10.3, 0, 1.02, 0, '#4b4a46');
   box(2.2, 0.03, 10, 0, 2.98, -0.1, '#c9c6bb');
   for (const s of [-1, 1]) {
     box(0.02, 0.8, s > 0 ? 9.2 : 10, s * 1.215, 1.36, s > 0 ? -0.55 : -0.1, '#8d8a80');
@@ -373,13 +429,14 @@ function coachFittings(density, wheels) {
   parts.add(pod(-4.1, 1.2, 0.8, 0.12), '#dcb21c', { rough: [0.4, 0] });
   for (const z of [1.15, 2.95]) box(0.92, 0.07, 0.72, 0, 3.185, z, '#17191a', PLASTIC);
   // Driver's end.
-  box(2.16, 0.42, 0.5, 0, 1.34, 4.86, '#20272a');
+  if (wheels) box(1.52, 0.42, 0.5, -0.32, 1.34, 4.86, '#20272a');
+  else box(2.16, 0.42, 0.5, 0, 1.34, 4.86, '#20272a');
   if (!wheels) box(0.95, 0.12, 0.36, -0.62, 1.6, 4.78, '#171c1f', PLASTIC, 0.35);
   const seat = (x, z, colour) => {
     parts.add(loft([[1.42, z - 0.02, 0.2, 0.09, 3.4], [1.44, z + 0.2, 0.215, 0.085, 3.4], [1.42, z + 0.4, 0.2, 0.06, 3]], { sides: near ? 10 : 6, steps: near ? 2 : 1, x }), colour, RUBBER);
     const back = loft([[0, 1.46, 0.2, 0.05, 3.4], [0, 1.85, 0.215, 0.06, 3.4], [0, 2.2, 0.18, 0.045, 3]], { sides: near ? 10 : 6, steps: near ? 2 : 1 }).rotateX(-Math.PI / 2);
     parts.add(back.translate(x, 0, z - 0.06), colour, RUBBER);
-    if (near) parts.add(loft([[0, 2.1, 0.185, 0.052, 3], [0, 2.22, 0.18, 0.05, 3]], { sides: 10, steps: 1 }).rotateX(-Math.PI / 2).translate(x, 0, z - 0.055), '#c8d3d8', RUBBER);
+    if (near && z < 4) parts.add(loft([[0, 2.1, 0.185, 0.052, 3], [0, 2.22, 0.18, 0.05, 3]], { sides: 10, steps: 1 }).rotateX(-Math.PI / 2).translate(x, 0, z - 0.055), '#c8d3d8', RUBBER);
   };
   if (!wheels) for (const z of PASSENGER_ROWS) for (const s of [-1, 1]) {
     for (const x of near ? [0.52, 0.95] : [0.74]) seat(s * x, z, '#2c4a86');
@@ -422,17 +479,54 @@ function coachFittings(density, wheels) {
 
 let paint = null, tint = null;
 export function coachMeshes(count, { far = false, wheels } = {}) {
-  const density = far ? DENSITY.far : DENSITY.near;
+  const density = far ? DENSITY.far : DENSITY.near, door = Boolean(wheels);
   // Unit tests build the shapes without a page to paint on.
   if (typeof document !== 'undefined') paint ??= coachPaint();
-  const coat = paint ?? new THREE.MeshStandardMaterial(), shell = coachShell(density);
+  const coat = paint ?? new THREE.MeshStandardMaterial(), shell = coachShell(density, { door });
   tint ??= clearGlass({ color: '#141c1d', opacity: 0.5 });
   coat.userData.parkingReflection = tint.userData.parkingReflection = 1;
   const inner = shell.clone().translate(0, -1.75, 0).scale(0.991, 0.993, 0.997).translate(0, 1.75, 0);
-  const glass = new THREE.InstancedMesh(inner, tint, count);
+  const [body, ...leaves] = door ? cutDoor(shell) : [shell], [pane, ...panes] = door ? cutDoor(inner) : [inner];
+  const glass = new THREE.InstancedMesh(pane, tint, count);
   glass.userData.cast = false;
   const material = wheels?.material ?? fittingsMaterial({ side: THREE.DoubleSide });
-  return [new THREE.InstancedMesh(shell, coat, count), new THREE.InstancedMesh(coachFittings(density, wheels), material, count), glass];
+  const meshes = [new THREE.InstancedMesh(body, coat, count), new THREE.InstancedMesh(coachFittings(density, wheels), material, count), glass];
+  if (door) meshes.leaves = leaves.map((leaf, i) => [new THREE.InstancedMesh(leaf, coat, 1), new THREE.InstancedMesh(doorLining(i), material, 1), new THREE.InstancedMesh(panes[i], tint, 1)]);
+  return meshes;
+}
+
+// The inner frame and lower panel of one leaf, in the place where it is shut.
+function doorLining(front) {
+  const parts = new Parts(), z = (DOOR.z0 + DOOR.z1) / 2 + (front ? 1 : -1) * (DOOR.z1 - DOOR.z0) / 4, length = (DOOR.z1 - DOOR.z0) / 2;
+  const box = (y0, y1, x, from, to, colour) => parts.add(new THREE.BoxGeometry(0.026, y1 - y0, to - from).translate(x, (y0 + y1) / 2, (from + to) / 2), colour, PLASTIC);
+  box(0.53, 1.6, 1.222, z - length / 2 + 0.01, z + length / 2 - 0.01, '#3c4244');
+  for (const [y0, y1] of [[1.58, 1.7], [2.3, 2.33], [2.62, 2.78]]) box(y0, y1, 1.232 - 0.024 * (y0 - 1.6), z - length / 2 + 0.01, z + length / 2 - 0.01, BLACK);
+  for (const s of [-1, 1]) {
+    const edge = z + s * (length / 2 - 0.018);
+    box(1.6, 2.78, 1.212, edge - 0.012, edge + 0.012, BLACK);
+  }
+  parts.add(pipe([[1.2, 1.2, z], [1.155, 1.24, z], [1.155, 1.96, z], [1.19, 2, z]], 0.012, 8, 14), '#c9ccca', STEEL);
+  return parts.build();
+}
+
+// Two hinged leaves that fold outwards against the rear of the doorway.
+function coachDoor(leaves) {
+  const hinge = new THREE.Group(), outer = new THREE.Group();
+  hinge.name = 'bus-door';
+  hinge.position.set(1.25, 0, DOOR.z0);
+  outer.position.z = DOOR_MIDDLE - DOOR.z0;
+  for (const mesh of leaves[0]) mesh.position.set(-1.25, 0, -DOOR.z0);
+  for (const mesh of leaves[1]) mesh.position.set(-1.25, 0, -DOOR_MIDDLE);
+  hinge.add(...leaves[0], outer);
+  outer.add(...leaves[1]);
+  return {
+    hinge,
+    // 0 is shut and 1 is folded away.
+    open(amount) {
+      hinge.rotation.y = DOOR_SWING * amount;
+      outer.rotation.y = -2 * DOOR_SWING * amount;
+    },
+  };
 }
 
 export function movingCoach(parent) {
@@ -440,10 +534,12 @@ export function movingCoach(parent) {
   const meshes = coachMeshes(1, { wheels: { group: wheels, material: fittingsMaterial({ side: THREE.DoubleSide }) } });
   body.rotation.y = Math.PI;
   body.updateMatrix();
-  body.add(...meshes, wheels);
+  const door = coachDoor(meshes.leaves), fixed = new THREE.Matrix4();
+  for (const mesh of meshes.leaves.flat()) mesh.setMatrixAt(0, fixed);
+  body.add(...meshes, wheels, door.hinge);
   const cabin = busCabin(body, PASSENGER_ROWS);
   group.add(body);
-  for (const mesh of [...meshes, ...wheels.children]) mesh.receiveShadow = true;
+  for (const mesh of [...meshes, ...meshes.leaves.flat(), ...wheels.children]) mesh.receiveShadow = true;
   // Notices and contact shadows keep their fleet index across detail changes.
   const signs = ['coach-posters', 'coach-boards'].map((name) => parent.getObjectByName(name)).filter(Boolean);
   const shadow = parent.getObjectByName('coach-shadows');
@@ -455,7 +551,7 @@ export function movingCoach(parent) {
     mesh.instanceMatrix.needsUpdate = true;
   }
   return {
-    group, painted: [meshes[0]], inside: cabin.inside, mirrorMat: cabin.mirrorMat,
+    group, door: door.open, painted: [meshes[0], ...meshes.leaves.map(([coat]) => coat)], inside: cabin.inside, mirrorMat: cabin.mirrorMat,
     take({ busIndex }) {
       index = busIndex;
       if (index === undefined) return;

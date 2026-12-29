@@ -329,7 +329,11 @@
   #student-bubble.show { opacity: 1; }
   #student-bubble p { margin: 2px 0 0; font: 13px/1.4 var(--font); }
   #student-bubble p[lang="ta"] { margin: 0; font: 600 17px/1.45 'Nirmala UI', 'Noto Sans Tamil', 'Tamil Sangam MN', var(--font); }
-  body.filming :is(.tour, #map-near, #hint, #ride-keys, #dash-card, #stick, #student-bubble) { visibility: hidden; }
+  #bus-route { position: fixed; z-index: 2; top: 62px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 180px); margin: 0; padding: 7px 16px 8px; border-radius: 6px; background: #14171ae6; color: #ffc94a; font: 700 17px/1.2 var(--font); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  #skip-boarding { position: fixed; z-index: 3; right: 18px; bottom: 22px; min-width: 76px; min-height: 44px; padding: 0 18px; border: 1px solid #ffffff4d; border-radius: 10px; background: #07100eb3; color: white; font: 600 15px var(--font); cursor: pointer; }
+  #skip-boarding:focus-visible { outline: 2px solid #f3c969; outline-offset: 2px; }
+  #bus-route[hidden], #skip-boarding[hidden] { display: none; }
+  body.filming :is(.tour, #map-near, #hint, #ride-keys, #dash-card, #stick, #student-bubble, #bus-route) { visibility: hidden; }
   .menu-find { display: flex; gap: 8px; }
   .menu-find input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #b9c6bf; border-radius: 8px; background: white; color: inherit; font: 16px var(--font); }
   .menu-find button { padding: 0 14px; border: 1px solid #b9c6bf; border-radius: 8px; background: transparent; color: inherit; font: 500 14px var(--font); cursor: pointer; }
@@ -730,6 +734,8 @@
     </div>
     <p id="hint" role="status" aria-live="polite"></p>
   </div>
+  <p id="bus-route" aria-label="Bus route" hidden></p>
+  <button id="skip-boarding" type="button" title="Skip (Space)" hidden>Skip</button>
   <button id="map-near" type="button" aria-label="Open the campus map" aria-keyshortcuts="KeyM" title="Campus map (M)" hidden><canvas width="120" height="120"></canvas></button>
   <div id="student-bubble" role="status"><p lang="ta"></p><p data-line="en"></p></div>
   <dialog id="map-dialog" aria-labelledby="map-heading">

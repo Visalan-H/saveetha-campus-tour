@@ -12,7 +12,7 @@ const AROUND = [[0, 0], [0, 1], [0, 2], [0, 3]], EVERY = [...AROUND, [1, 0], [-1
 // Neighbours see what lies right above and below a patch, so its own looks go around only.
 
 // This many looks may wait for the graphics card at once.
-const WAITING = 12;
+const WAITING = 4;
 
 // Glass, water and moving things hide nothing and are never left out.
 const solid = (m) => !m.transparent && m.depthWrite && m.depthTest && m.colorWrite && !m.isShaderMaterial && !(m.transmission > 0);
@@ -41,7 +41,8 @@ function numbered(material, first) {
   return m;
 }
 
-// The patches a walker's camera can come to, each with a spot to look from. Someone walks
+// The patches a walker's camera can come to, each with spots to look from: the one nearest
+// its middle, then the one furthest from that, which may lie behind a hedge. Someone walks
 // a metre at a time from `start` wherever nothing is in the way, and the camera may stand
 // one patch further.
 export function walkable({ world, start, floorAt, head }) {
@@ -65,8 +66,9 @@ export function walkable({ world, start, floorAt, head }) {
   }
   const out = new Map();
   for (const [patch, { open }] of spots) if (open.length) {
-    const [i, k] = patch.split(',').map(Number), [x, z] = middle(i, k), away = (p) => Math.hypot(p[0] - x, p[1] - z);
-    out.set(patch, { i, k, open, at: open.reduce((a, b) => (away(b) < away(a) ? b : a)) });
+    const [i, k] = patch.split(',').map(Number), [x, z] = middle(i, k), away = (p, from) => Math.hypot(p[0] - from[0], p[1] - from[1]);
+    const at = open.reduce((a, b) => (away(b, [x, z]) < away(a, [x, z]) ? b : a));
+    out.set(patch, { i, k, open, at, corner: open.reduce((a, b) => (away(b, at) > away(a, at) ? b : a)) });
   }
   for (const { i, k } of [...out.values()]) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) {
     const patch = `${i + a},${k + b}`;
@@ -173,12 +175,14 @@ export async function makeSeen({ renderer, scene, objects, world, start, floorAt
   objects.forEach((_, n) => { if (!known.has(n)) setBit(always, n); });
   sets.forEach((s, n) => { if (!judged(s)) s.places.forEach((_, p) => setBit(always, starts[n] + p)); });
   const rows = new Map(), held = [];
-  const rowOf = async ({ i, k, at: [x, z] }) => {
+  const rowOf = async ({ i, k, at, corner }) => {
     const name = `${i},${k}`;
     if (rows.has(name)) return;
     const row = always.slice();
     rows.set(name, row);
-    for (const h of ABOVE) counting.push((await look(x, floorAt(x, z) + h, z, 0, AROUND, (bit) => setBit(row, bit))).counted);
+    for (const [[x, z], h] of [...ABOVE.map((above) => [at, above]), ...(corner ? [[corner, ABOVE[0]]] : [])]) {
+      counting.push((await look(x, floorAt(x, z) + h, z, 0, AROUND, (bit) => setBit(row, bit))).counted);
+    }
   };
   let counting = [];
   const wide = head.tile + 2;

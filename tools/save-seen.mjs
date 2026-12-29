@@ -15,9 +15,9 @@ const LIMIT = 1e-4;
 if (staleTiers([tier]).length) throw new Error(`Missing or stale saved campus: ${tier}`);
 const tiles = {};
 let bytes = 0;
-// The browser sometimes stops answering during so much work. The next try goes on from the
-// tiles that are done.
-const TRIES = 4, QUIET = 240000;
+// The browser or the graphics card sometimes stops during so much work. The next try waits
+// for the card to recover and goes on from the tiles that are done.
+const TRIES = 5, QUIET = 240000, REST = 60000;
 async function make(left = TRIES) {
   try {
     return await runPage({
@@ -34,11 +34,13 @@ async function make(left = TRIES) {
           if (document.body.dataset.whole !== '1' && !window.__makeSeen && performance.now() > 200000) throw Error('The saved campus did not open');
           await new Promise((r) => setTimeout(r, 100));
         }
-        return window.__makeSeen({ part: [${n} - 1, ${of}], skip: ${JSON.stringify(Object.keys(tiles))}, ...${more}, save: (name, body) => fetch('/save/' + name, { method: 'POST', body }) });`,
+        const dropped = new Promise((_, fail) => document.getElementById('scene').addEventListener('webglcontextlost', () => fail(Error('The graphics card dropped out'))));
+        return Promise.race([dropped, window.__makeSeen({ part: [${n} - 1, ${of}], skip: ${JSON.stringify(Object.keys(tiles))}, ...${more}, save: (name, body) => fetch('/save/' + name, { method: 'POST', body }) })]);`,
     });
   } catch (error) {
     if (left <= 1) throw error;
     console.log(`Trying again with ${Object.keys(tiles).length} tiles done: ${error.message}`);
+    await new Promise((done) => setTimeout(done, REST));
     return make(left - 1);
   }
 }
