@@ -1015,6 +1015,19 @@ async function boot() {
 
   // Day, golden hour and night. A short fade hides the light rebake.
   const fade = $('fade');
+  // The choice stays in the address and is not remembered, so a level that is too
+  // heavy for a phone cannot keep it out of the tour.
+  for (const button of document.querySelectorAll('[data-graphics]')) {
+    const level = button.dataset.graphics, chosen = params.get('q') || '';
+    button.setAttribute('aria-pressed', String(level === chosen));
+    button.addEventListener('click', () => {
+      if (level === chosen) return;
+      const again = new URL(location.href);
+      if (level) again.searchParams.set('q', level);
+      else again.searchParams.delete('q');
+      location.assign(again);
+    });
+  }
   const lookButtons = [...document.querySelectorAll('[data-look]')];
   const showLook = () => {
     status.look = look;
