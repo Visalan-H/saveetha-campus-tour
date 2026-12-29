@@ -31,9 +31,11 @@ for (const side of ['0', '1']) {
       await call('POST', path + '/url', { url: `http://bs-local.com:8000/?${START}${at}&hide=${side}` });
       await until("return document.body.dataset.sharp === '1';", 200);
       await wait(8000);
-      await run(MEASURE, false, 9000);
-      await wait(9000);
-      console.log(`${name} ${side} ${spot} ${JSON.stringify(await until('return window.__speed;', 30))}`);
+      for (const walk of [false, true]) {
+        await run(MEASURE, walk, 9000);
+        await wait(9000);
+        console.log(`${name} ${side} ${spot} ${walk ? 'walking' : 'standing'} ${JSON.stringify(await until('return window.__speed;', 30))}`);
+      }
     }
   } catch (error) { failed = true; console.error(`stopped: ${error.message}`); } finally { await call('DELETE', path); }
 }
