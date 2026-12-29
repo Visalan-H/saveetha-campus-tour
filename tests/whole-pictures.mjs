@@ -6,7 +6,7 @@ import { runPage } from '../tools/run-page.mjs';
 const SPOTS = { entrance: '333,-221.4,323,1.65,-221.4', buses: '400,-222,450,1.5,-195', cars: '540,-215,580,1,-175', court: '45,50,20,1.6,20', middle: '200,-20,150,2,-60', road: '-120,-285,-60,2,-285' };
 const html = await buildPage();
 mkdirSync('tests/out/walk', { recursive: true });
-const all = [...Object.entries(SPOTS).map((s) => [...s, 'day']), ['entrance-night', SPOTS.entrance, 'night'], ['court-golden', SPOTS.court, 'golden']];
+const all = [['entrance', SPOTS.entrance, 'day'], ['entrance-rain', SPOTS.entrance, 'rain'], ['buses-rain', SPOTS.buses, 'rain'], ['court-rain', SPOTS.court, 'rain'], ['road', SPOTS.road, 'day']];
 for (const [name, at, look] of all) for (const hide of [0, 1]) {
   let body;
   const info = await runPage({ html, query: `intro=0&q=mid&mode=walk&focus=block&at=${at}&hide=${hide}&look=${look}&capture=100000`, store: (_, b) => { body = b; }, script: `

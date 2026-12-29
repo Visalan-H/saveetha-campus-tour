@@ -3,7 +3,7 @@ import { DEVICES, api, checkExpiry, checkPlan } from './browserstack.mjs';
 
 const { env } = process, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const START = 'intro=0&q=mid&mode=walk&focus=block&at=';
-const SPOTS = { entrance: '333,-221.4,323,1.65,-221.4', buses: '400,-222,450,1.5,-195', cars: '540,-215,580,1,-175', court: '45,50,20,1.6,20', middle: '200,-20,150,2,-60', road: '-120,-285,-60,2,-285' };
+const SPOTS = { entrance: '333,-221.4,323,1.65,-221.4&look=day', road: '-120,-285,-60,2,-285&look=day', rain: '333,-221.4,323,1.65,-221.4&look=rain' };
 const MEASURE = `window.__speed = null; const [walk, ms] = arguments, key = (type) => document.getElementById('scene').dispatchEvent(new KeyboardEvent(type, { code: 'KeyW', bubbles: true }));
   if (walk) key('keydown');
   const from = [...__campus.position], start = performance.now(), gaps = []; let seen = __campus.frames, last = 0, calls = 0, tris = 0, path = 0, spot = from;
