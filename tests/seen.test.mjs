@@ -91,8 +91,8 @@ test('everything is drawn too high up, off the lists, and where a tile cannot be
 
 test('tiles arrive before they are needed and far ones are let go', async (t) => {
   const { set, objects } = campus(t), asked = [], sight = new Sight(head, async (name) => { asked.push(name); return tile(0, {}); }, objects, [set]);
-  await stand(sight, 6);
-  assert.deepEqual(asked, ['walk0x0', 'walk1x0']);
+  await stand(sight, -16);
+  assert.deepEqual(asked, ['walk1x0']);
   await stand(sight, 500);
   assert.equal(sight.tiles.size, 0);
 });

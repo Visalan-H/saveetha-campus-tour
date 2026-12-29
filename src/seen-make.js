@@ -6,8 +6,9 @@ import { renderOnGround } from './terrain.js';
 
 // Looks around from every patch of walking ground and writes down what shows. It draws the
 // saved campus with each object in a colour of its own and reads the picture back.
-const WIDE = 1400, ABOVE = [1.4, 3.2], REACH = [.8, 3.9];
+const WIDE = 1400, ABOVE = [1.4, 3.2], REACH = [.8, 3.5];
 const AROUND = [[0, 0], [0, 1], [0, 2], [0, 3]], EVERY = [...AROUND, [1, 0], [-1, 0]];
+// Above that reach the camera can look over the upper corridor floors.
 // Neighbours see what lies right above and below a patch, so its own looks go around only.
 
 // This many looks may wait for the graphics card at once.
@@ -45,19 +46,25 @@ function numbered(material, first) {
 // one patch further.
 export function walkable({ world, start, floorAt, head }) {
   const { minX, maxX, minZ, maxZ } = world.bound, wide = maxX - minX + 1, tried = new Set(), spots = new Map(), todo = [[Math.round(start.x), Math.round(start.z)]];
+  const middle = (i, k) => [head.x0 + (i + .5) * head.size, head.z0 + (k + .5) * head.size];
+  // Only the few things that reach into a patch can be in the way there.
+  const near = (i, k) => {
+    const [x, z] = middle(i, k), none = { circles: [], boxes: [] };
+    return Object.fromEntries(['circles', 'boxes', 'obbs', 'arcs', 'polygons'].map((kind) => [kind, (world[kind] || []).filter((c) => resolveHit({ x, z }, head.size * .71 + .3, { ...none, [kind]: [c] }))]));
+  };
   while (todo.length) {
     const [x, z] = todo.pop(), key = (z - minZ) * wide + x - minX;
     if (x < minX || x > maxX || z < minZ || z > maxZ || tried.has(key)) continue;
     tried.add(key);
-    const floor = floorAt(x, z);
-    if (resolveHit({ x, z }, .3, world, { minY: floor + .7, maxY: floor + 1.7 })) continue;
-    const patch = patchAt(head, x, z).join();
-    if (!spots.has(patch)) spots.set(patch, []);
-    spots.get(patch).push([x, z]);
+    const [i, k] = patchAt(head, x, z), patch = `${i},${k}`, floor = floorAt(x, z);
+    if (!spots.has(patch)) spots.set(patch, { open: [], things: near(i, k) });
+    const { open, things } = spots.get(patch);
+    if (resolveHit({ x, z }, .3, things, { minY: floor + .7, maxY: floor + 1.7 })) continue;
+    open.push([x, z]);
     todo.push([x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]);
   }
-  const middle = (i, k) => [head.x0 + (i + .5) * head.size, head.z0 + (k + .5) * head.size], out = new Map();
-  for (const [patch, open] of spots) {
+  const out = new Map();
+  for (const [patch, { open }] of spots) if (open.length) {
     const [i, k] = patch.split(',').map(Number), [x, z] = middle(i, k), away = (p) => Math.hypot(p[0] - x, p[1] - z);
     out.set(patch, { i, k, open, at: open.reduce((a, b) => (away(b) < away(a) ? b : a)) });
   }
@@ -86,11 +93,11 @@ export function share(patches, head, [n, of], only) {
 
 // Machine `part` = [n, of] makes its share of the tiles and hands each to `save(name, bytes)`.
 // `tries` random spots then test the lists.
-export async function makeSeen({ renderer, scene, objects, world, start, floorAt, stamp, save, part = [0, 1], size = 4, metres = 80, only, tries = 60 }) {
+export async function makeSeen({ renderer, scene, objects, world, start, floorAt, stamp, save, part = [0, 1], size = 8, metres = 80, only, skip = [], tries = 60 }) {
   const setOf = new Map(sets.flatMap((s, k) => s.levels.flatMap((l, level) => l.meshes.map((m) => [m, [k, level]]))));
   const places = sets.map((s) => s.places.length), starts = places.map((_, k) => objects.length + places.slice(0, k).reduce((a, b) => a + b, 0));
   const head = { stamp, size, tile: metres / size, x0: world.bound.minX, z0: world.bound.minZ, low: REACH[0], high: REACH[1], objects: objects.length, places };
-  const begun = performance.now(), patches = walkable({ world, start, floorAt, head }), names = share(patches, head, part, only), found = performance.now();
+  const begun = performance.now(), patches = walkable({ world, start, floorAt, head }), names = share(patches, head, part, only).filter((name) => !skip.includes(name)), found = performance.now();
   const index = new Map(objects.map((o, i) => [o, i])), drawn = [], hidden = [], known = new Set();
   let next = 1;
   scene.traverseVisible((o) => {
@@ -133,6 +140,7 @@ export async function makeSeen({ renderer, scene, objects, world, start, floorAt
   const buffer = () => (spare.length ? spare.pop() : new Promise((done) => free.push(done)));
   // Calls `found(bit, pixels)` for all that shows from a spot, with `turn` for test views.
   // Resolves once everything is drawn, to a promise of the finished counts.
+  let failed = null;
   const look = async (x, y, z, turn, sides, found) => {
     const counting = [];
     for (const [up, side] of sides) {
@@ -149,11 +157,13 @@ export async function makeSeen({ renderer, scene, objects, world, start, floorAt
         const colours = new Uint32Array(pixels.buffer);
         counts.fill(0);
         for (let i = 0; i < colours.length; i++) counts[colours[i] & 0xffffff]++;
+        for (let i = 1; i < next; i++) if (counts[i]) found(means[i], counts[i]);
+      }).catch((error) => { failed ??= error; }).finally(() => {
         if (free.length) free.shift()(pixels);
         else spare.push(pixels);
-        for (let i = 1; i < next; i++) if (counts[i]) found(means[i], counts[i]);
       }));
     }
+    if (failed) throw new Error(`The graphics card gave no picture: ${failed}`);
     if (refused.size) throw new Error(`The graphics card refused a shader: ${[...refused][0].slice(0, 500)}`);
     return { counted: Promise.all(counting) };
   };
@@ -176,6 +186,7 @@ export async function makeSeen({ renderer, scene, objects, world, start, floorAt
     const [a, b] = name.slice(4).split('x').map(Number), inTile = Array.from({ length: wide * wide }, (_, n) => patches.get(`${a * head.tile + n % wide - 1},${b * head.tile + Math.floor(n / wide) - 1}`));
     for (const patch of inTile) if (patch) await rowOf(patch);
     await Promise.all(counting);
+    if (failed) throw new Error(`The graphics card gave no picture: ${failed}`);
     counting = [];
     await save(name, packTile(inTile.map((patch) => (patch ? rows.get(`${patch.i},${patch.k}`) : null))));
     held.push(...inTile.filter((patch) => patch?.open.length && placeIn(head, patch.i, patch.k).name === name));
