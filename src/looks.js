@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { sunDirection, bakeEnvironment, HAZE } from './daylight.js';
 import { setNight } from './materials.js';
 import { leafGlow } from './vegetation.js';
+import { dampGround } from './rain.js';
 
-// Three times of day over Thandalam. The sun path is the late-year Chennai
-// one: mid-morning in the south-east, setting in the west-south-west. The
-// moon stands where it would on a clear night a few days after full.
+// Three times of day over Thandalam, and the hour after a shower. The sun path is
+// the late-year Chennai one: mid-morning in the south-east, setting in the
+// west-south-west. The moon stands where it would on a clear night a few days after full.
 export const LOOKS = {
   // Day is the light set in setupDaylight, untouched.
   day: { label: 'Day', haze: 1, night: 0, lamps: 0, rooms: 0 },
@@ -42,6 +43,30 @@ export const LOOKS = {
     lamps: 1,
     rooms: 1,
     post: { ao: 0.7, cap: 32, bloom: [0.55, 0.55, 0.85], tint: [0.94, 0.98, 1.06], saturation: 1.05, contrast: 1.06, lift: [0, 0.004, 0.012], vignette: 0.36, grain: 0.02 },
+  },
+  // Late afternoon as the clouds break. No lamps, so it shares the material shaders of the day.
+  // The wet ground and puddles are for the look only and follow no survey.
+  rain: {
+    label: 'After rain',
+    sun: { azimuth: 236, elevation: 27 },
+    sunColor: '#ffd3a0',
+    sunIntensity: 5.4,
+    fill: ['#dfe0de', '#a8987a', 0.62],
+    env: 0.2,
+    ground: '#4a463a',
+    sky: { turbidity: 7, rayleigh: 1.5, mie: 0.005, g: 0.8, clouds: 0.62, density: 0.6 },
+    // Between the sky at the horizon beside the sun and away from it. High quality goes by direction.
+    fog: new THREE.Color().setRGB(1.4, 1.53, 1.6),
+    haze: 1,
+    exposure: 0.62,
+    toneMapping: THREE.ACESFilmicToneMapping,
+    night: 0,
+    lamps: 0,
+    rooms: 0,
+    post: {
+      ao: 1, cap: 8, bloom: [0.07, 0.35, 2.6], tint: [1.03, 1, 0.96], saturation: 1.12, contrast: 1.08, lift: [0, 0.003, 0.008], vignette: 0.3, grain: 0.012,
+      rain: { mist: 0.003, sky: '#93a5b6' },
+    },
   },
 };
 
@@ -99,7 +124,7 @@ export function applyLook(key, ctx, reflections = null) {
   const u = sky.material.uniforms;
   dayLight(ctx);
   const light = isDay ? day : look;
-  renderer.toneMapping = isDay ? day.toneMapping : THREE.AgXToneMapping;
+  renderer.toneMapping = isDay ? day.toneMapping : look.toneMapping ?? THREE.AgXToneMapping;
   renderer.toneMappingExposure = light.exposure;
   sunDir.copy(isDay ? day.sunDir : sunDirection(look.sun));
   sun.color.set(light.sunColor);
@@ -127,5 +152,6 @@ export function applyLook(key, ctx, reflections = null) {
   leafGlow.value.fromArray(night ? [.05, .06, .035] : isDay && dome ? [.6, .66, .2] : [.2, .22, .1]);
   pool.setAnchors(anchors, { street: look.lamps, room: look.rooms, porch: look.lamps });
   headlight.setNight(night);
-  photo.setLook(look.post, isDay ? day.grade : undefined);
+  photo.setLook(look.post, isDay ? day.grade : undefined, { sun, sunDir, sky });
+  dampGround(scene, key === 'rain' && !photo.wets);
 }

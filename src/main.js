@@ -1052,7 +1052,7 @@ async function boot() {
   // While parts arrive, reflections of a new light miss them and need another take.
   let arriving = Boolean(opened), relit = look !== 'day', redraw = 0;
 
-  // Day, golden hour and night. A short fade hides the light rebake.
+  // Day, golden hour, night and after rain. A short fade hides the light rebake.
   const fade = $('fade');
   const lookButtons = [...document.querySelectorAll('[data-look]')];
   const showLook = () => {
@@ -1697,8 +1697,11 @@ async function boot() {
     if (relit) reflect();
     arriving = false;
     if (!opened.has(orbit.target, Infinity)) console.error('Parts of the saved campus could not be loaded');
-    if (params.get('hide') !== '0' && opened.has(orbit.target, Infinity)) sight = await opened.sight();
-    document.body.dataset.sight = sight ? '1' : '0';
+    // Nothing waits for these lists.
+    if (params.get('hide') !== '0' && opened.has(orbit.target, Infinity)) opened.sight().then((found) => {
+      sight = found;
+      document.body.dataset.sight = found ? '1' : '0';
+    });
     document.body.dataset.whole = '1';
     // A capture compares fixed frames and must not change meanwhile.
     if (captureAt < 0) await prepareRides();
