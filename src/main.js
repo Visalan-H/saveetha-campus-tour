@@ -1046,7 +1046,7 @@ async function boot() {
   // While parts arrive, reflections of a new light miss them and need another take.
   let arriving = Boolean(opened), relit = look !== 'day', redraw = 0;
 
-  // Day, golden hour and night. A short fade hides the light rebake.
+  // Day, golden hour, night and after rain. A short fade hides the light rebake.
   const fade = $('fade');
   const lookButtons = [...document.querySelectorAll('[data-look]')];
   const showLook = () => {

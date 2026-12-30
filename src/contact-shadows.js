@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { renderOnGround } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { createRain } from './rain.js';
+import { windTime } from './wind.js';
 
 // Contact shading at half size. Each pixel looks in its own direction, so the
 // result is grainy until SOFT_CONTACT averages a 4 by 4 tile of the same surface.
@@ -177,21 +179,23 @@ export function campusRenderer(renderer, scene, camera, enabled) {
     composite.render(renderer);
   };
   // Day has no post settings and keeps the plain path above, with a light grade.
-  render.setLook = (post, { saturation = 1, contrast = 1 } = {}) => {
+  render.setLook = (post, { saturation = 1, contrast = 1 } = {}, light = null) => {
     graded = Boolean(post);
     uniforms.saturation.value = saturation;
     uniforms.contrast.value = contrast;
     if (!post) return;
     photo ??= photographic(renderer, scene, camera);
-    photo.setLook(post);
+    photo.setLook(post, light);
   };
-  // One mesh for each step that only golden hour and night draw, to compile ahead.
+  // The effects after rain wet the ground, so its materials stay dry.
+  render.wets = true;
+  // One mesh for each step that only the other looks draw, to compile ahead.
   render.passes = () => (photo ??= photographic(renderer, scene, camera)).passes();
   return render;
 }
 
-// Golden hour and night on the high tier: a multisampled HDR scene, contact
-// shading, bloom from bright lamps and sky, then a colour grade.
+// Golden hour, night and after rain on the high tier: a multisampled HDR scene, contact
+// shading, water and mist after rain, bloom from bright lamps and sky, then a colour grade.
 function photographic(renderer, scene, camera) {
   const size = new THREE.Vector2();
   const target = new THREE.WebGLRenderTarget(1, 1, {
@@ -318,17 +322,23 @@ function photographic(renderer, scene, camera) {
       hdr.setSize(size.x, size.y);
       bloom.setSize(size.x, size.y);
     }
+    if (wet) rain.prepare(size);
     renderer.setRenderTarget(target);
     renderOnGround(renderer, scene, camera);
     contact.render(renderer, size);
     renderer.setRenderTarget(hdr);
     composite.render(renderer);
-    if (bloom.strength > 0) bloom.render(renderer, null, hdr, 0, false);
+    const lit = wet ? rain.render({ image: hdr.texture, depth: target.depthTexture }, size, windTime.value) : hdr;
+    if (bloom.strength > 0) bloom.render(renderer, null, lit, 0, false);
+    graded.image.value = lit.texture;
     graded.time.value = (graded.time.value + 1.618) % 1000;
     renderer.setRenderTarget(null);
     grade.render(renderer);
   };
-  const setLook = (look) => {
+  let rain = null, wet = false;
+  const setLook = (look, light) => {
+    wet = Boolean(look.rain);
+    if (wet) (rain ??= createRain(renderer, scene, camera)).setLight(light, look.rain);
     uniforms.strength.value = look.ao;
     uniforms.cap.value = look.cap;
     [bloom.strength, bloom.radius, bloom.threshold] = look.bloom;
@@ -342,7 +352,7 @@ function photographic(renderer, scene, camera) {
   // three.js counts the attributes of a shape towards its shader. A full screen quad has these two.
   const sheet = new THREE.PlaneGeometry().deleteAttribute('normal');
   let sheets = null;
-  const passes = () => sheets ??= [contact.material, composite.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial, grade.material].map((material) => {
+  const passes = () => sheets ??= [...(rain ??= createRain(renderer, scene, camera)).materials, contact.material, composite.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial, grade.material].map((material) => {
     const pass = new THREE.Mesh(sheet, material);
     pass.userData.pass = material === grade.material ? 'screen' : 'target';
     return pass;
