@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mesh } from './materials.js';
+import { gritAndLeaves, GRIT_TILE } from './roadside-textures.js';
 import { onRoad } from './site.js';
 import { SHOP_ROAD, PORCH_LANE, CHAIR_COURT, BENCH_WALK, PORCH, rowPoint, onShopRoad, onNursingSide } from './nursing-site.js';
 import { buildNalli, plantNalli } from './nalli.js';
@@ -11,7 +12,7 @@ import { buildChairCourt, plantChairCourt } from './chair-court.js';
 import { buildBenchWalk, plantBenchWalk } from './bench-walk.js';
 import { buildBikeYard, plantBikeYard } from './bike-yard.js';
 
-const at = (s) => { const p = rowPoint(s, 3.7); return [p.x, p.z]; };
+const doorAt = (s) => { const p = rowPoint(s, 3.7); return [p.x, p.z]; };
 
 // A flat strip along `line`, with mitred bends and texture in metres.
 function ribbon({ line, half }) {
@@ -33,9 +34,9 @@ function ribbon({ line, half }) {
   return g;
 }
 
-// Kerb openings: the college porch, the way into the chair court, the bare edge by the
-// raised pole, and the doors of Nalli Arangam and the canteen.
-const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 76, 1.6], [...at(19.5), 1.6], [...at(46.7), 1.7]];
+// Kerb openings: the college porch, the way into the chair court, and the doors of Nalli
+// Arangam and the canteen.
+const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 76, 1.6], [...doorAt(19.5), 1.6], [...doorAt(46.7), 1.7]];
 
 function kerbStones(scene, kerbs) {
   const stones = [];
@@ -62,12 +63,18 @@ function kerbStones(scene, kerbs) {
   scene.add(m);
 }
 
+// Bare earth and dry leaves under the trees, where the day photos show no lawn.
+const EARTH = [[-262, 30], [-181, 30], [-181, 106], [-190, 106], [-190, 171], [-182, 178], [-190, 188], [-262, 188]];
+
 function ground(scene, tex) {
   const flat = { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 };
+  const earth = new THREE.ShapeGeometry(new THREE.Shape(EARTH.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .015, 0), at = earth.attributes.position;
+  for (let i = 0; i < at.count; i++) earth.attributes.uv.setXY(i, at.getX(i) / GRIT_TILE, at.getZ(i) / GRIT_TILE);
+  scene.add(mesh(earth, new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: '#c9a988', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { cast: false, name: 'nursing-side-earth' }));
   for (const [name, road] of [['shop-road', SHOP_ROAD], ['porch-lane', PORCH_LANE]]) {
     scene.add(mesh(ribbon(road), new THREE.MeshStandardMaterial({ map: tex.drive, roughness: .94, ...flat }), { cast: false, name }));
   }
-  const pavers = new THREE.MeshStandardMaterial({ map: tex.courtPavers ?? null, color: '#f1ebe0', roughness: .97, ...flat });
+  const pavers = new THREE.MeshStandardMaterial({ map: tex.courtPavers ?? null, color: new THREE.Color(1.02, 1.1, 1.24), roughness: .97, ...flat });
   for (const [name, { x0, x1, z0, z1 }] of [['chair-court-paving', CHAIR_COURT], ['bench-walk-paving', BENCH_WALK]]) {
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, .05, (z0 + z1) / 2), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) g.attributes.uv.setXY(i, p.getX(i) / 2, p.getZ(i) / 2);
