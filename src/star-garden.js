@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concreteMaterial, glowAtNight, mesh } from './materials.js';
 import { weather } from './weather.js';
 import { valueNoise, fbm, canvasTexture, makeCanvas } from './textures.js';
@@ -8,23 +8,26 @@ import { rng } from './rng.js';
 import { BARE, BEDS, BED_RIM, BENCHES, BINS, HEDGE, HEDGES, PLANTERS, POSTS, STAR, TALL, gardenHeight, inside, moundHeight, toEdge } from './garden-site.js';
 
 // Cuts a polygon into small tiles, so it can carry a mound or a change of colour.
-function tiles(points, size, height, tone) {
+function tiles(points, size, height, tone, flat = false) {
   const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]), position = [], color = [];
+  let shade;
   const put = ([x, z]) => {
     position.push(x, height(x, z), z);
-    color.push(...tone(x, z));
+    color.push(...shade ?? tone(x, z));
   };
   const cut = (shape, axis, limit, sign) => shape.flatMap((a, i) => {
     const b = shape[(i + 1) % shape.length], da = (a[axis] - limit) * sign, db = (b[axis] - limit) * sign, out = da >= 0 ? [a] : [];
     if (da >= 0 !== db >= 0) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
     return out;
   });
-  for (let x = Math.min(...xs); x < Math.max(...xs); x += size) {
+  const first = (list) => Math.floor(Math.min(...list) / size) * size;
+  for (let x = first(xs); x < Math.max(...xs); x += size) {
     const strip = cut(cut(points, 0, x, 1), 0, x + size, -1);
     if (strip.length < 3) continue;
-    for (let z = Math.min(...zs); z < Math.max(...zs); z += size) {
+    for (let z = first(zs); z < Math.max(...zs); z += size) {
       const cell = cut(cut(strip, 1, z, 1), 1, z + size, -1);
       if (cell.length < 3) continue;
+      if (flat) shade = tone(x + size / 2, z + size / 2);
       const faces = THREE.ShapeUtils.triangulateShape(cell.map((p) => new THREE.Vector2(...p)), []);
       for (const [a, b, c] of faces) {
         const [p, q, r] = [cell[a], cell[b], cell[c]], turn = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
@@ -56,40 +59,71 @@ const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const linear = (hex) => new THREE.Color(hex).toArray();
 
-// Square ribbed tiles, eight by eight in one drawing, each with its own shade.
+// Square ribbed tiles, eight by eight in one drawing, each with its own slight shade.
 function tilePicture() {
   const c = makeCanvas(256, 256), pen = c.getContext('2d'), random = rng(7719);
-  pen.fillStyle = '#8f8a86';
+  pen.fillStyle = '#b4aeaa';
   pen.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 64; i++) {
-    const x = (i % 8) * 32, y = Math.floor(i / 8) * 32, v = Math.round(222 + random() * 33);
+    const x = (i % 8) * 32, y = Math.floor(i / 8) * 32, v = Math.round(238 + random() * 14);
     pen.fillStyle = `rgb(${v},${v},${v})`;
     pen.fillRect(x + 1, y + 1, 31, 31);
-    pen.fillStyle = 'rgba(60,50,45,.13)';
-    for (let k = 4; k < 30; k += 5) pen.fillRect(x + k, y + 3, 2, 27);
+    pen.fillStyle = 'rgba(70,55,50,.1)';
+    for (let k = 3; k < 30; k += 4) pen.fillRect(x + k, y + 2, 1, 29);
   }
   return c;
 }
 
-// Pinkish red tiles, worn to grey cream mostly in the east, damp and dark along the walls.
+const RED = linear('#e0968e'), CREAM = linear('#ddd4c3');
+// Where the tiles are cream grey: x, z, radius (drone film and imagery of March 2026).
+const WORN = [[-112, 27, 7.5], [-128, 34, 5], [-126.5, 50, 4.5], [-125, 61, 4.5], [-139, 62, 3]];
+const tileColour = (x, z) => (WORN.some(([a, b, r]) => Math.hypot(x - a, z - b) < r * (.75 + .5 * drift(x, z, 6))) ? CREAM : RED);
+
+// A thin, ragged water stain on the paving along the foot of each bed wall.
+function stains() {
+  const position = [], color = [], uv = [];
+  for (const { points } of BEDS) {
+    const line = points.flatMap((a, i) => {
+      const b = points[(i + 1) % points.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .6);
+      return Array.from({ length: n }, (_, k) => [a, b, k / n, (k + 1) / n]);
+    });
+    for (const [a, b, from, to] of line) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      let nx = (b[1] - a[1]) / length, nz = -(b[0] - a[0]) / length;
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      if (inside(points, mx + nx * .2, mz + nz * .2)) { nx = -nx; nz = -nz; }
+      const corner = (t, out) => {
+        const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, wide = out && .12 + .45 * smooth(.35, .68, drift(x, z, 4));
+        return { p: [x + nx * (.08 + wide), .053, z + nz * (.08 + wide)], c: tileColour(x, z).map((v) => v * (out ? .82 : .4)) };
+      };
+      const [p, q, r, t] = [corner(from, false), corner(to, false), corner(to, true), corner(from, true)];
+      if (!inside(STAR, r.p[0], r.p[2]) || !inside(STAR, t.p[0], t.p[2])) continue;
+      const up = (q.p[2] - p.p[2]) * (r.p[0] - p.p[0]) - (q.p[0] - p.p[0]) * (r.p[2] - p.p[2]) > 0;
+      for (const v of up ? [p, q, r, p, r, t] : [p, r, q, p, t, r]) { position.push(...v.p); color.push(...v.c); uv.push(v.p[0], -v.p[2]); }
+    }
+  }
+  const g = new THREE.BufferGeometry(), normal = new Float32Array(position.length);
+  for (let i = 1; i < normal.length; i += 3) normal[i] = 1;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  return g;
+}
+
+// Dusty pinkish brick red tiles with whole areas worn to cream grey.
 function paving(tex, q) {
-  const g = tiles(STAR, q.tier === 'low' ? 1.3 : .65, () => .05, (x, z) => {
-    const wear = drift(x + 31, z - 17, 11) + .2 * smooth(-138, -112, x) + (drift(x, z, 3) - .5) * .25;
-    const edge = Math.min(toEdge(STAR, x, z), ...BEDS.map((bed) => toEdge(bed.points, x, z)));
-    const damp = smooth(.52, .66, drift(x - 8, z + 40, 14)) * .8 + (1 - smooth(.1, 1.1, edge)) * (.45 + drift(x, z + 9, 6));
-    const tile = mix(linear('#c96b5f'), linear('#cfc3b0'), smooth(.65, .73, wear));
-    return mix(tile, linear('#4a3a34'), Math.min(.6, damp * .5)).map((v) => v * (.96 + .28 * drift(x + 5, z + 5, 2.2)));
-  });
+  const g = mergeGeometries([tiles(STAR, q.tier === 'low' ? 1.6 : .8, () => .05, tileColour, true), stains()]);
   // One drawing covers 3.2 m, so a tile is 40 cm.
   const map = canvasTexture(tilePicture(), { aniso: tex.paving.map.anisotropy });
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .85, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 });
-  return mesh(scaleUV(g, 1 / 3.2), weather(material, { dust: 1.2 }), { name: 'star-garden-paving', cast: false });
+  return mesh(scaleUV(g, 1 / 3.2), weather(material, { dust: .6 }), { name: 'star-garden-paving', cast: false });
 }
 
 // Dry leaves from the trees around, thickest along the kerbs.
 function leaves(q) {
-  const random = rng(4417), leaf = new THREE.PlaneGeometry(.1, .046, 2, 1).rotateX(-Math.PI / 2), spots = [], total = q.tier === 'low' ? 400 : 2200;
-  for (const i of [1, 4]) leaf.attributes.position.setY(i, .012);
+  const random = rng(4417), leaf = new THREE.PlaneGeometry(.07, .034, 2, 1).rotateX(-Math.PI / 2), spots = [], total = q.tier === 'low' ? 400 : 2200;
+  for (const i of [1, 4]) leaf.attributes.position.setY(i, .009);
   leaf.computeVertexNormals();
   while (spots.length < total) {
     const x = -178 + random() * 72, z = 11 + random() * 68, near = BEDS.reduce((d, bed) => Math.min(d, toEdge(bed.points, x, z)), toEdge(STAR, x, z));
@@ -99,7 +133,7 @@ function leaves(q) {
   spots.forEach(([x, z], i) => {
     at.position.set(x, .075, z);
     at.rotation.set((random() - .5) * .3, random() * 6.283, 0);
-    at.scale.setScalar(.7 + random() * .9);
+    at.scale.setScalar(.75 + random() * .65);
     at.updateMatrix();
     m.setMatrixAt(i, at.matrix);
     m.setColorAt(i, new THREE.Color(['#8a6a3a', '#6e4f2c', '#a58845', '#59452c', '#7c7440'][i % 5]));
@@ -186,43 +220,55 @@ const rod = (from, to, thick, thin, colour, sides = 6) => {
   return solid(g, colour);
 };
 
-// A lumpy stone or clipped crown: a ball pushed in and out, one facet at a time.
-function lump(x, y, z, sx, sy, sz, detail, rough, colours, seed) {
-  const g = new THREE.IcosahedronGeometry(1, detail), at = g.attributes.position, bump = valueNoise(seed), values = [];
-  const v = new THREE.Vector3();
+// A boulder or clipped crown: a ball pushed in and out, smooth but rough, with flattened
+// sides and dark cracks.
+function lump([sx, sy, sz], detail, rough, sides, colour, seed) {
+  const ball = new THREE.IcosahedronGeometry(1, detail);
+  ball.deleteAttribute('uv');
+  ball.deleteAttribute('normal');
+  const g = mergeVertices(ball), at = g.attributes.position, bump = valueNoise(seed), random = rng(seed), values = [];
+  const grain = (v, k) => (fbm(bump, ((v.x * .23 + v.y * .31) * k + 9) % 1, ((v.z * .29 - v.y * .17) * k + 9) % 1, 6, 6, 3) - .5);
+  const flats = Array.from({ length: sides }, () => ({ n: new THREE.Vector3(random() - .5, random() - .5, random() - .5).normalize(), d: .66 + random() * .2 }));
+  const v = new THREE.Vector3(), base = linear(colour);
   for (let i = 0; i < at.count; i++) {
     v.fromBufferAttribute(at, i);
-    const n = fbm(bump, (v.x * .37 + v.y * .21 + 2) % 1, (v.z * .37 - v.y * .29 + 2) % 1, 6, 6, 3);
-    v.multiplyScalar(1 + (n - .5) * rough * 2);
-    at.setXYZ(i, v.x, v.y, v.z);
+    for (const { n, d } of flats) v.addScaledVector(n, -Math.max(0, v.dot(n) - d) * .9);
+    const crack = sides && smooth(.05, 0, Math.abs(grain(v, 1.7))), mottle = 1 + grain(v, 3.1) * .9;
+    v.multiplyScalar(1 + grain(v, 1) * rough + grain(v, 3.7) * rough * .35 - crack * .05);
+    at.setXYZ(i, v.x * sx, v.y * sy, v.z * sz);
+    values.push(...base.map((c) => c * mottle * (1 - crack * .6)));
   }
-  const random = rng(seed);
-  for (let face = 0; face < at.count / 3; face++) {
-    const c = linear(colours[Math.floor(random() * colours.length)]);
-    for (let k = 0; k < 3; k++) values.push(...c);
-  }
-  g.computeVertexNormals();
   g.setAttribute('color', new THREE.Float32BufferAttribute(values, 3));
-  g.scale(sx, sy, sz).translate(x, y, z);
-  return g;
+  g.computeVertexNormals();
+  return g.toNonIndexed();
 }
 
 const round = BEDS.find((bed) => bed.id === 'round'), island = BEDS.find((bed) => bed.id === 'island');
 const centre = ({ points }) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
-const BARK = '#958f82', ROCKS = ['#5c5952', '#6a665d', '#514f4a', '#777267'], CLIPPED = ['#3f6a2e', '#4d7a34', '#355a28', '#5a8a3c'];
+const BARK = '#857f75';
+// Half sizes, offset from the middle of the round bed, how far each sinks, its lean and its tone.
+const BOULDERS = [
+  [[.8, .72, .55], 0, -.1, .62, .18, -.22, '#5e5349'],
+  [[.66, .46, .5], .95, .35, .38, -.1, .55, '#524941'],
+  [[.68, .66, .5], .15, 1.3, .52, .12, -.5, '#6b6056'],
+  [[.56, .5, .46], .45, -1.2, .42, -.35, .12, '#584e45'],
+];
 
-// A frangipani: a short thick trunk that forks twice into bare blunt limbs. Returns the tips
-// where the leaf rosettes sit.
+// A frangipani: a short thick trunk that forks three times into blunt grey limbs. Returns
+// the tips where the leaf rosettes sit.
 function frangipani(parts, x, z, size, seed) {
-  const random = rng(seed), base = gardenHeight(x, z) - .05, fork = [x, base + .7 * size, z], tips = [];
-  parts.push(rod([x, base, z], fork, .13 * size, .1 * size, BARK, 8));
+  const random = rng(seed), base = gardenHeight(x, z) - .05, fork = [x, base + .6 * size, z], tips = [];
+  parts.push(rod([x, base, z], fork, .15 * size, .11 * size, BARK, 7));
+  const grow = (from, turn, reach, rise, thick) => {
+    const to = [from[0] + Math.sin(turn) * reach * size, from[1] + rise * size, from[2] + Math.cos(turn) * reach * size];
+    parts.push(rod(from, to, thick * size, thick * .78 * size, BARK));
+    return to;
+  };
   for (let i = 0; i < 3; i++) {
-    const turn = i * 2.094 + random(), mid = [x + Math.sin(turn) * .55 * size, fork[1] + (.45 + random() * .3) * size, z + Math.cos(turn) * .55 * size];
-    parts.push(rod(fork, mid, .085 * size, .062 * size, BARK));
-    for (const side of [-.7, .7]) {
-      const tip = [mid[0] + Math.sin(turn + side) * .42 * size, mid[1] + (.35 + random() * .35) * size, mid[2] + Math.cos(turn + side) * .42 * size];
-      parts.push(rod(mid, tip, .056 * size, .042 * size, BARK));
-      tips.push(tip, mid.map((v, k) => v + (tip[k] - v) * .55));
+    const turn = i * 2.094 + random(), limb = grow(fork, turn, .36 + random() * .22, .3 + random() * .4, .098);
+    for (const side of [-.75, .75]) {
+      const branch = grow(limb, turn + side, .26 + random() * .2, .18 + random() * .4, .07);
+      for (const split of [-.9, .9]) tips.push(grow(branch, turn + side + split, .16 + random() * .18, .1 + random() * .34, .05));
     }
   }
   return tips;
@@ -232,14 +278,14 @@ function frangipani(parts, x, z, size, seed) {
 function furnishings(q) {
   const parts = [], rosettes = [], low = q.tier === 'low', [cx, cz] = centre(round), soil = gardenHeight(cx, cz);
   // Large dark rough boulders in the middle of the round bed.
-  [[0, .1, 1.15, .9, .8], [1.25, -.35, .7, .62, .75], [-1.15, .35, .8, .55, .6], [.15, -1.2, .6, .42, .5], [-.5, 1.25, .5, .34, .55]].forEach(([dx, dz, sx, sy, sz], i) =>
-    parts.push(lump(cx + dx, soil + sy * .55, cz + dz, sx, sy, sz, low ? 1 : 3, .6, ROCKS, 601 + i)));
-  for (const [dx, dz, size, seed] of [[-.9, -1, 1.35, 31], [1.5, .8, 1.15, 47], [-1.6, 1.1, .9, 53]]) rosettes.push(...frangipani(parts, cx + dx, cz + dz, size, seed));
+  BOULDERS.forEach(([half, dx, dz, up, leanX, leanZ, colour], i) =>
+    parts.push(lump(half, low ? 3 : 7, .55, 6, colour, 601 + i).rotateX(leanX).rotateZ(leanZ).rotateY(i * 1.7).translate(cx + dx, soil + up, cz + dz)));
+  for (const [dx, dz, size, seed] of [[-1.2, -1.45, 1.35, 31], [-.3, 1.9, 1.15, 47], [-1.9, .9, .9, 53]]) rosettes.push(...frangipani(parts, cx + dx, cz + dz, size, seed));
   const [ix, iz] = centre(island);
   for (const [dx, dz, size, seed] of [[-4.6, -5, 1.1, 61], [1.4, 4.2, 1.2, 67]]) rosettes.push(...frangipani(parts, ix + dx, iz + dz, size, seed));
   PLANTERS.forEach(({ x, z, turn }, i) => {
     const box = [block(.86, .62, .86, 0, .31, 0, '#8f8b83'), block(.98, .08, .98, 0, .65, 0, '#a19d94'), block(.9, .1, .9, 0, .05, 0, '#5d594f'),
-      lump(0, 1, 0, .34, .36, .34, low ? 1 : 3, .55, CLIPPED, 701 + i)];
+      lump([.25, .28, .25], low ? 1 : 3, .7, 0, '#33572a', 701 + i).translate(0, 1, 0)];
     parts.push(...box.map((g) => g.rotateY(turn).translate(x, 0, z)));
   });
   for (const { x, z, turn } of BENCHES) {
@@ -263,45 +309,79 @@ function furnishings(q) {
   return { rosettes, body: mesh(mergeGeometries(parts), weather(material), { name: 'star-garden-furnishings' }) };
 }
 
-// A tuft of bent strap leaves: the rosette of a frangipani, or a plant on the rim.
-function tuft(blades) {
-  const random = rng(911), position = [];
-  for (let i = 0; i < blades; i++) {
-    const turn = i * 2.4, lift = .25 + random() * .9, long = .75 + random() * .35, x = Math.sin(turn), z = Math.cos(turn), w = .12;
-    const mid = [x * .55 * long, lift * .62 * long, z * .55 * long], end = [x * long, (lift * .9 - .3) * long, z * long];
-    const left = [mid[0] + z * w, mid[1], mid[2] - x * w], right = [mid[0] - z * w, mid[1], mid[2] + x * w];
-    position.push(0, 0, 0, ...right, ...left, ...left, ...right, ...end);
-  }
+// Triangles with a shade each corner, multiplied by the colour of each instance.
+function blades(build) {
+  const position = [], color = [];
+  build((...corners) => { for (const [p, shade] of corners) { position.push(...p); color.push(...shade); } });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   g.computeVertexNormals();
   return g;
 }
 
-function foliage(q, rosettes) {
-  const random = rng(2903), [cx, cz] = centre(round), low = q.tier === 'low';
-  const spots = rosettes.map(([x, y, z]) => ({ x, y, z, s: .55 + random() * .18, colour: ['#3b6e30', '#4c8038', '#5d8f3e'][Math.floor(random() * 3)] }));
-  const rim = low ? 18 : 46;
-  for (let i = 0; i < rim; i++) {
-    const turn = (i + random() * .5) / rim * 6.283, r = 2.55 + random() * .65, x = cx + Math.sin(turn) * r, z = cz + Math.cos(turn) * r;
-    spots.push({ x, y: gardenHeight(x, z), z, s: .42 + random() * .2, colour: ['#aab878', '#97a963', '#bdc593', '#7f9650'][i % 4] });
+// A frangipani rosette: long leaves folded along a pale middle rib, drooping at the tip.
+const rosette = (count) => blades((tri) => {
+  const random = rng(911), dark = [.85, .85, .85], edge = [1.1, 1.1, 1.05], pale = [2.6, 2.1, 1.7];
+  for (let i = 0; i < count; i++) {
+    const turn = i * 2.4, lift = .55 - i / count * .7 + random() * .2, long = .8 + random() * .3, x = Math.sin(turn), z = Math.cos(turn);
+    const at = (out, up, side = 0) => [(x * out + z * side) * long, up * long, (z * out - x * side) * long];
+    const root = at(0, 0), mid = at(.55, lift * .55), tip = at(1, lift * .9 - .38), left = at(.56, lift * .55 + .07, -.14), right = at(.56, lift * .55 + .07, .14);
+    tri([root, dark], [mid, edge], [left, dark]);
+    tri([root, dark], [right, dark], [mid, edge]);
+    tri([left, dark], [mid, edge], [tip, dark]);
+    tri([mid, edge], [right, dark], [tip, dark]);
+    tri([at(.08, .02, -.012), pale], [at(.08, .02, .012), pale], [at(.55, lift * .55 + .012), pale]);
+    tri([at(.55, lift * .55 + .012, -.012), pale], [at(.55, lift * .55 + .012, .012), pale], [at(.94, lift * .86 - .33), pale]);
   }
-  PLANTERS.forEach(({ x, z }) => {
-    for (let i = 0; i < (low ? 4 : 11); i++) {
-      const turn = i * 2.4, up = random() - .35, r = .24 * Math.sqrt(1 - up * up);
-      spots.push({ x: x + Math.sin(turn) * r, y: 1 + up * .34, z: z + Math.cos(turn) * r, s: .2, colour: ['#3f6a2e', '#4d7a34', '#5a8a3c'][i % 3] });
+});
+
+// A tuft of thin arching strap leaves with pale edges.
+const straps = (count) => blades((tri) => {
+  const random = rng(577), green = [.8, .85, .7], pale = [1.45, 1.4, 1.15];
+  for (let i = 0; i < count; i++) {
+    const turn = i * 2.4 + random() * .4, lift = .5 + random() * .9, long = .7 + random() * .45, x = Math.sin(turn), z = Math.cos(turn);
+    const at = (t, side) => [(x * t * .9 + z * side) * long, (lift * t - lift * .85 * t * t) * long * 1.5, (z * t * .9 - x * side) * long];
+    let last = [at(0, -.025), at(0, 0), at(0, .025)];
+    for (const [t, wide] of [[.35, .04], [.7, .032], [1, .002]]) {
+      const next = [at(t, -wide), at(t, 0), at(t, wide)];
+      for (const k of [0, 1]) {
+        const a = k ? green : pale, b = k ? pale : green;
+        tri([last[k], a], [last[k + 1], b], [next[k + 1], b]);
+        tri([last[k], a], [next[k + 1], b], [next[k], a]);
+      }
+      last = next;
     }
-  });
-  const m = new THREE.InstancedMesh(tuft(low ? 9 : 16), new THREE.MeshStandardMaterial({ roughness: .75, side: THREE.DoubleSide }), spots.length), at = new THREE.Object3D();
+  }
+});
+
+function leafy(name, geometry, spots, random) {
+  const m = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, side: THREE.DoubleSide }), spots.length), at = new THREE.Object3D();
   spots.forEach(({ x, y, z, s, colour }, i) => {
     at.position.set(x, y, z);
-    at.rotation.set(0, random() * 6.283, 0);
+    at.rotation.set((random() - .5) * .3, random() * 6.283, (random() - .5) * .3);
     at.scale.setScalar(s);
     at.updateMatrix();
     m.setMatrixAt(i, at.matrix);
     m.setColorAt(i, new THREE.Color(colour));
   });
-  return Object.assign(m, { name: 'star-garden-foliage', castShadow: true, receiveShadow: true });
+  return Object.assign(m, { name, castShadow: true, receiveShadow: true });
+}
+
+function foliage(q, rosettes) {
+  const random = rng(2903), [cx, cz] = centre(round), low = q.tier === 'low';
+  const crowns = rosettes.map(([x, y, z]) => ({ x, y, z, s: .5 + random() * .16, colour: ['#305a2c', '#3c6a30', '#4a7836'][Math.floor(random() * 3)] }));
+  PLANTERS.forEach(({ x, z }) => {
+    for (let i = 0; i < (low ? 3 : 14); i++) {
+      const turn = i * 2.4, up = random() - .35, r = .25 * Math.sqrt(1 - up * up);
+      crowns.push({ x: x + Math.sin(turn) * r, y: 1 + up * .34, z: z + Math.cos(turn) * r, s: .22, colour: ['#3f6a2e', '#4d7a34', '#5a8a3c'][i % 3] });
+    }
+  });
+  const rim = low ? 18 : 46, tufts = Array.from({ length: rim }, (_, i) => {
+    const turn = (i + random() * .5) / rim * 6.283, r = 2.55 + random() * .65, x = cx + Math.sin(turn) * r, z = cz + Math.cos(turn) * r;
+    return { x, y: gardenHeight(x, z), z, s: .55 + random() * .22, colour: ['#9fb04a', '#8a9e3e', '#b4bf5c', '#76903a'][i % 4] };
+  });
+  return [leafy('star-garden-rosettes', rosette(low ? 8 : 12), crowns, random), leafy('star-garden-straps', straps(low ? 9 : 16), tufts, random)];
 }
 
 function lampHeads() {
@@ -345,7 +425,7 @@ export const gardenColliders = () => ({
 // Returns the lamp heads for the light pool.
 export function buildStarGarden(scene, tex, q, obbs, kerbs) {
   const { body, rosettes } = furnishings(q);
-  scene.add(paving(tex, q), leaves(q), lawns(tex), walls(tex, q), body, foliage(q, rosettes), lampHeads());
+  scene.add(paving(tex, q), leaves(q), lawns(tex), walls(tex, q), body, ...foliage(q, rosettes), lampHeads());
   const colliders = gardenColliders();
   obbs.push(...colliders.obbs);
   kerbs.push(...colliders.kerbs);

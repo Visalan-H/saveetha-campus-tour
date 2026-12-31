@@ -31,7 +31,7 @@ test('the star garden builds within its meshes and triangles, with fewer on low'
 });
 
 test('a tall bed wall stops a walker on the paving', () => {
-  const round = BEDS.find((bed) => bed.id === 'round'), [ax, az] = round.points[0], [bx, bz] = round.points[9];
+  const round = BEDS.find((bed) => bed.id === 'round'), [ax, az] = round.points[0], [bx, bz] = round.points[round.points.length / 2];
   const x = (ax + bx) / 2, z = (az + bz) / 2, start = { x: x + 5, z };
   assert.ok(onStar(start.x, start.z) && !gardenHeight(start.x, start.z));
   const stop = move({ ...start }, -5, 0, .35, world(), .25, { minY: 0, maxY: 1.7 });

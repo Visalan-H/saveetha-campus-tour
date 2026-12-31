@@ -42,7 +42,7 @@ export const BEDS = [
   { id: 'west', rise: .8, points: beside(64, 74, [-161.8, 62.4]),
     walls: [[[-153.6, 31.6], [-150.6, 34.6], [-150.3, 42], [-152.4, 47.6], [-154.4, 50.8], [-157.4, 55.6], [-158.2, 58.6]], [[-156.2, 33.6], [-153.4, 37], [-153.2, 42.6], [-155.4, 48.6], [-158.6, 53.6]]] },
   { id: 'island', rise: .45, rim: TALL.soil, planted: true, points: [[-135, 41], [-132.5, 39], [-129.6, 38.7], [-128, 40], [-123, 41], [-120, 42.5], [-118.3, 45], [-118.6, 50], [-118.8, 56], [-120.2, 58.6], [-122.2, 58.2], [-125, 55.3], [-128, 50.5], [-130, 48], [-133, 47], [-135.2, 45]].map(at) },
-  { id: 'round', rise: .2, rim: TALL.soil, planted: true, points: round(-104.6, 69.4, 3.6).map(at) },
+  { id: 'round', rise: .2, rim: TALL.soil, planted: true, points: round(-104.6, 69.4, 3.6, 40).map(at) },
 ].map(({ walls = [], tall = [], rim = BED_RIM, ...bed }) => ({ ...bed, tall, rim, walls: walls.map((line) => line.map(at)) }));
 
 // Bare soil and sand on the lawns: x, z, radius.
