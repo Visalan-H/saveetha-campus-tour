@@ -1,4 +1,5 @@
 import { BEDS, STAR } from './garden-site.js';
+import { COLLEGE, PORCH_LANE, ROW_BOXES, SHOP_ROAD } from './nursing-site.js';
 import { AHS, BANK, BLOCK, BOUND, CONTEXT, LAKE_ROAD, PARKING, PAVED, HOSPITAL, hospitalRoad, porchDriveOutline, entranceBedOutline, MEDICAL, RING, ROADS, ROAD_W, SPAWN, headOutline, blockObb, blockToWorld, contextObb, ringWingObb } from './site.js';
 import { FOOD_FOOTPRINTS } from './food-sites.js';
 import { toView, viewBox } from './phone-view.js';
@@ -141,9 +142,16 @@ function drawCampus() {
   g.beginPath();
   for (const [x, z] of LAKE_ROAD.line) g.lineTo(x, z);
   g.stroke();
+  for (const { line, half } of [SHOP_ROAD, PORCH_LANE]) {
+    g.lineWidth = half * 2;
+    g.beginPath();
+    for (const [x, z] of line) g.lineTo(x, z);
+    g.stroke();
+  }
   g.fillStyle = '#b9b3a4';
   for (const b of CONTEXT) if (!b.gone) obb(contextObb(b));
-  for (const pts of [...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex, ...HOSPITAL.masses.map((m) => m.pts), HOSPITAL.awning]) {
+  ROW_BOXES.forEach(obb);
+  for (const pts of [COLLEGE, ...MEDICAL.wings, MEDICAL.front.outline, MEDICAL.hall, MEDICAL.annex, ...HOSPITAL.masses.map((m) => m.pts), HOSPITAL.awning]) {
     g.beginPath();
     for (const [x, z] of pts) g.lineTo(x, z);
     g.fill();

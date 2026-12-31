@@ -23,23 +23,27 @@ export const STAR = [
 
 const round = (x, z, r, n = 18) => Array.from({ length: n }, (_, i) => [x + r * Math.sin(i * 2 * Math.PI / n), z + r * Math.cos(i * 2 * Math.PI / n)]);
 
+// Grey cemented walls stand beside the paths at the island, the round bed and three bed
+// corners (night photos of December 2026). `top` and the soil behind are estimates.
+export const TALL = { top: .82, soil: .72 };
+
 // Raised beds share their path side with the paving, as numbered points of STAR, and add
 // corners on the hedge side. `rise` is how far the middle stands above the kerb. `walls`
 // are the low white edges that cross the lawns, parallel to the paths.
 const beside = (from, to, ...corners) => [...STAR.slice(from, to + 1), ...corners.map(at)];
 export const BED_RIM = .26;
 export const BEDS = [
-  { id: 'north', rise: .5, points: beside(3, 15) },
+  { id: 'north', rise: .5, points: beside(3, 15), tall: [STAR.slice(9, 12)] },
   { id: 'small', rise: .2, points: beside(23, 29) },
-  { id: 'east', rise: .55, points: beside(36, 43, [-106.5, 59.1]),
+  { id: 'east', rise: .55, points: beside(36, 43, [-106.5, 59.1]), tall: [[...STAR.slice(41, 44), at([-106.5, 59.1])]],
     walls: [[[-106.6, 39.2], [-108.6, 43], [-110, 46], [-110.1, 51], [-109.2, 54.2]]] },
-  { id: 'south', rise: .8, points: beside(53, 64, [-161.4, 62.9]),
+  { id: 'south', rise: .8, points: beside(53, 64, [-161.4, 62.9]), tall: [STAR.slice(59, 62)],
     walls: [[[-150, 62.6], [-143.4, 60.2], [-138.4, 57.4], [-135.7, 56.4], [-132, 60], [-127.8, 62.8], [-123.8, 64.8]], [[-143.6, 62.4], [-137.6, 60.2], [-135, 60.6], [-131, 63.6], [-126, 66.2]]] },
   { id: 'west', rise: .8, points: beside(64, 74, [-161.8, 62.4]),
     walls: [[[-153.6, 31.6], [-150.6, 34.6], [-150.3, 42], [-152.4, 47.6], [-154.4, 50.8], [-157.4, 55.6], [-158.2, 58.6]], [[-156.2, 33.6], [-153.4, 37], [-153.2, 42.6], [-155.4, 48.6], [-158.6, 53.6]]] },
-  { id: 'island', rise: .45, planted: true, points: [[-135, 41], [-132.5, 39], [-129.6, 38.7], [-128, 40], [-123, 41], [-120, 42.5], [-118.3, 45], [-118.6, 50], [-118.8, 56], [-120.2, 58.6], [-122.2, 58.2], [-125, 55.3], [-128, 50.5], [-130, 48], [-133, 47], [-135.2, 45]].map(at) },
-  { id: 'round', rise: .3, planted: true, points: round(-104.6, 69.4, 3.6).map(at) },
-].map(({ walls = [], ...bed }) => ({ ...bed, walls: walls.map((line) => line.map(at)) }));
+  { id: 'island', rise: .45, rim: TALL.soil, planted: true, points: [[-135, 41], [-132.5, 39], [-129.6, 38.7], [-128, 40], [-123, 41], [-120, 42.5], [-118.3, 45], [-118.6, 50], [-118.8, 56], [-120.2, 58.6], [-122.2, 58.2], [-125, 55.3], [-128, 50.5], [-130, 48], [-133, 47], [-135.2, 45]].map(at) },
+  { id: 'round', rise: .2, rim: TALL.soil, planted: true, points: round(-104.6, 69.4, 3.6, 40).map(at) },
+].map(({ walls = [], tall = [], rim = BED_RIM, ...bed }) => ({ ...bed, tall, rim, walls: walls.map((line) => line.map(at)) }));
 
 // Bare soil and sand on the lawns: x, z, radius.
 export const BARE = [[-155.5, 39, 2.6], [-157.4, 46.6, 1.7], [-137, 59, 3.4], [-128.6, 63.4, 2], [-109.4, 49, 1.7], [-131.6, 42.4, 1.8], [-124.4, 49, 2.2]].map(at);
@@ -65,7 +69,7 @@ export const GARDEN_SHRUBS = [
   [-126.4, 43, 1.7], [-124.2, 44, 1.9], [-122, 45.6, 1.6], [-126.6, 46, 1.8], [-124.8, 47, 1.5], [-121.4, 49, 1.7], [-122.4, 52.4, 1.8], [-121.4, 55.4, 1.6], [-120.6, 57.2, 1.1],
   [-133.4, 43.8, 1.5], [-131, 45, 1.3], [-128.4, 42, 1.4],
   [-133.6, 41.4, .9], [-126, 49.4, 1.2], [-124.2, 50.6, 1.5], [-123.4, 54.4, 1.2], [-119.8, 47, 1.2], [-119.8, 51.4, 1.3], [-125.6, 41.8, 1.1],
-  [-104.6, 69.4, 1.7], [-106, 68, 1.3], [-103.2, 70.6, 1.4], [-104, 67.4, 1.2], [-105.8, 71, 1.3],
+  [-104.6, 71.6, .7], [-106.6, 68, .6], [-102.6, 70.8, .6], [-104, 67.2, .6], [-106.2, 71, .6],
 ].map(at);
 
 export const ISLAND_TREES = [[-124.6, 45.4, .5], [-122, 50.6, .56], [-131.8, 43.4, .4]].map(at);
@@ -91,9 +95,9 @@ export function inside(points, x, z) {
   return odd;
 }
 
-export function toEdge(points, x, z) {
+export function toEdge(points, x, z, closed = true) {
   let best = Infinity;
-  for (let i = 0; i < points.length; i++) {
+  for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
     const [ax, az] = points[i], [bx, bz] = points[(i + 1) % points.length], ex = bx - ax, ez = bz - az;
     const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
     best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t));
@@ -114,10 +118,11 @@ export const onStar = (x, z, pad = 0) => inBox(starBox, x, z) && (inside(STAR, x
 export const gardenBare = (x, z, pad = 0) => onStar(x, z, pad) &&
   !BEDS.some((bed, i) => !bed.planted && inBox(bedBoxes[i], x, z) && inside(bed.points, x, z) && toEdge(bed.points, x, z) > pad);
 
-// Smooth mound with a level rim.
+// Smooth mound over a level rim. Behind a tall wall the soil banks up to it and falls away.
 export const moundHeight = (bed, x, z) => {
   const t = Math.min(1, toEdge(bed.points, x, z) / 4.5);
-  return BED_RIM + bed.rise * t * t * (3 - 2 * t);
+  const bank = bed.tall.map((line) => TALL.soil - Math.max(0, toEdge(line, x, z, false) - .5) * .45);
+  return Math.max(bed.rim + bed.rise * t * t * (3 - 2 * t), ...bank);
 };
 
 // Height of the bed under a point, or 0 beside it.
@@ -138,3 +143,20 @@ export function alongLine([...points], step) {
     return Array.from({ length: n }, (_, k) => ({ x: ax + (bx - ax) * (k + .5) / n, z: az + (bz - az) * (k + .5) / n, s: 1, rot: -Math.atan2(bz - az, bx - ax) }));
   });
 }
+
+// A spot beside one edge of an outline, `off` metres out on the paving side. `turn` faces
+// local +z away from the edge.
+export function besideEdge(points, i, t, off) {
+  const [ax, az] = points[i], [bx, bz] = points[(i + 1) % points.length], length = Math.hypot(bx - ax, bz - az);
+  let nx = (bz - az) / length, nz = -(bx - ax) / length;
+  const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+  if (inside(points, x + nx * .3, z + nz * .3) === (points !== STAR)) { nx = -nx; nz = -nz; }
+  return { x: x + nx * off, z: z + nz * off, turn: Math.atan2(nx, nz) };
+}
+
+// Furniture seen in the photos. Each spot is an estimate.
+export const PLANTERS = [[10, .5], [44, .5], [61, .45], [71, .55], [25, .5]].map(([i, t]) => besideEdge(STAR, i, t, .62));
+export const BENCHES = [[4, .5], [38, .6], [58, .5], [68, .5]].map(([i, t]) => besideEdge(STAR, i, t, .5));
+export const BINS = [besideEdge(STAR, 58, .95, .42), besideEdge(STAR, 4, .1, .42)];
+// Twin-head posts about 7 m high, standing in the beds.
+export const POSTS = [[-151, 27], [-117.8, 45], [-134, 65.5], [-163, 46], [-137.5, 45]].map(([x, z]) => ({ x, z }));

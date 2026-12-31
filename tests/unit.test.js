@@ -23,7 +23,7 @@ import { buildBenchPath, shadeNetGeometry, NET_RUNS, BENCH, PORCH_SEAT, BENCH_S,
 import { roadsideApproachGeometry } from '../src/landscape.js';
 import { GRATE_S, benchLane, CONCRETE_RING, RING_STACKS, INSPECTION_BOXES, HEAPS, WORKS_TAPE } from '../src/bench-works.js';
 import { blocked, WALK, WALK_BANDS, WALK_LIFT, CROSS_DRIVE, FACTORY_WALL, FORECOURT_EDGE, GARDEN_TREES, BED_PALMS, BED_BORDER, onRoadsideApproach, DOOR_ROUTE, entranceBedOutline, inEntranceBed, walkPoint, walkLocal, walkObb, onRoadsideWalk } from '../src/site.js';
-import { BEDS, BED_RIM, HEDGE, HEDGES, STAR, gardenHeight, inside, onStar, toEdge } from '../src/garden-site.js';
+import { BEDS, BED_RIM, HEDGE, HEDGES, STAR, TALL, gardenHeight, inside, onStar, toEdge } from '../src/garden-site.js';
 import { gardenColliders } from '../src/star-garden.js';
 import { STRIP_TABLES, ROUND_TABLE, roundTableColliders, roundTableSet } from '../src/round-tables.js';
 import { diningPoint, treePoint, inFoodSite, FOOD_FOOTPRINTS } from '../src/food-sites.js';
@@ -574,7 +574,7 @@ test('surrounding blocks stay off roads, water, paving, the yard and the main bu
     return null;
   };
   for (const b of CONTEXT) {
-    for (const p of footprintPoints(b)) assert.equal(clash(p.x, p.z), null, `block ${b.id} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+    for (const p of b.gone ? [] : footprintPoints(b)) assert.equal(clash(p.x, p.z), null, `block ${b.id} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
     for (const [name, s] of Object.entries(SPAWN)) assert.ok(!inBox(s.x, s.z, contextObb(b), 3), `spawn ${name} inside block ${b.id}`);
   }
   assert.equal(new Set(CONTEXT.map((b) => b.id)).size, CONTEXT.length, 'block ids are unique');
@@ -1339,7 +1339,7 @@ const PLANT_HASHES = {
     grass: '36b13165c2883401',
     columns: '089cb16748b3138d',
     far: '9a4584970b7ef16a',
-    trunks: '0cdf4629d9f78057',
+    trunks: 'a9a8d786e1f5b666',
   },
   mid: {
     palms: '6b727c651a19cf99',
@@ -1349,7 +1349,7 @@ const PLANT_HASHES = {
     grass: '8ea534809d41cf35',
     columns: '089cb16748b3138d',
     far: '9614bde730c82719',
-    trunks: 'd301f2b8c7828534',
+    trunks: '84d6481c3c1f201e',
   },
   high: {
     palms: '4e7bb4539830c6fa',
@@ -1359,7 +1359,7 @@ const PLANT_HASHES = {
     grass: 'ee04e61c4ed1dad8',
     columns: '089cb16748b3138d',
     far: '2b0294b76b898550',
-    trunks: 'f30421cab043990f',
+    trunks: 'e4b0c2f8c1dc67a6',
   },
 };
 
@@ -4056,11 +4056,11 @@ test('the star garden lawns rise from their kerbs and carry the walker', () => {
       const px = Math.min(...xs) + (i % 20 + .5) / 20 * (Math.max(...xs) - Math.min(...xs)), pz = Math.min(...zs) + (Math.floor(i / 20) + .5) / 20 * (Math.max(...zs) - Math.min(...zs));
       if (!inside(bed.points, px, pz)) continue;
       const h = gardenHeight(px, pz);
-      assert.ok(h >= BED_RIM && h <= BED_RIM + bed.rise);
+      assert.ok(h >= BED_RIM && h <= Math.max(bed.rim + bed.rise, TALL.soil));
       top = Math.max(top, h);
       assert.equal(floorAt(px, pz), h);
     }
-    assert.ok(top > BED_RIM + bed.rise * .4, `${bed.id} is flat`);
+    assert.ok(top > bed.rim + bed.rise * .4, `${bed.id} is flat`);
     assert.ok(toEdge(bed.points, x, z) < 1e-9);
   }
 });
