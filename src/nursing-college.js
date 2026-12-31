@@ -271,7 +271,7 @@ function glassRoom(c, r) {
   }
 }
 
-// The paving of the lane carried on to the porch: pale dust, sun patches, tyre lines
+// The paving of the lane carried on to the porch: pale dust, tyre lines
 // and leaf litter. It is drawn in world metres and frays out at its edges.
 function forecourt(c, r, w, h) {
   const { x0, x1, z0, z1 } = APRON;
@@ -293,8 +293,6 @@ function forecourt(c, r, w, h) {
   for (let i = 0; i < 2600; i++) dot(x0 + 1 + r() * (x1 - x0 - 2.4), z0 + 2.5 + r() * (z1 - z0 - 5), .012 + r() * .025, .012 + r() * .02);
   c.fillStyle = 'rgba(208,198,176,.4)';
   for (let i = 0; i < 1400; i++) dot(x0 + 1 + r() * (x1 - x0 - 2.4), z0 + 2.5 + r() * (z1 - z0 - 5), .012 + r() * .02, .012 + r() * .016);
-  // Sun through the leaves.
-  for (let i = 0; i < 230; i++) soft(c, x0 + 2 + r() * (x1 - x0 - 3.5), z0 + 4 + r() * (z1 - z0 - 7), .12 + r() * .34, .09 + r() * .24, '242,220,174', .28 + r() * .42);
   // Two pairs of worn wheel tracks swinging in from the lane.
   for (const [from, bend, to] of [[[-212.4, 58], [-217.5, 66], [-214, 78.5]], [[-212.6, 61], [-216, 69], [-212.4, 76]]]) for (const off of [-.62, .62]) {
     for (const [width, rgba] of [[.34, 'rgba(96,86,70,.07)'], [.16, 'rgba(82,72,58,.09)']]) {
@@ -361,21 +359,26 @@ function fascia(c, r) {
   c.fillRect(0, 0, 2048, 256);
   for (let i = 0; i < 60; i++) soft(c, r() * 2048, r() * 256, 40 + r() * 130, 20 + r() * 60, r() > .5 ? '190,232,222' : '20,70,64', .05 + r() * .08);
   portraits(c);
-  // Two curled flames on a green leaf.
-  c.fillStyle = '#e8892c';
+  // An orange bud with two pale curved veins, on a green leaf.
+  const bud = c.createLinearGradient(490, 200, 620, 60);
+  bud.addColorStop(0, '#f6b04c');
+  bud.addColorStop(.35, '#ee9a3a');
+  bud.addColorStop(1, '#c97a30');
+  c.fillStyle = bud;
   c.beginPath();
-  c.moveTo(556, 22);
-  c.bezierCurveTo(652, 70, 660, 190, 570, 208);
-  c.bezierCurveTo(470, 206, 462, 108, 530, 66);
-  c.bezierCurveTo(506, 128, 520, 172, 562, 182);
-  c.bezierCurveTo(612, 140, 600, 70, 556, 22);
+  c.moveTo(536, 18);
+  c.bezierCurveTo(612, 44, 640, 104, 626, 156);
+  c.bezierCurveTo(616, 192, 588, 208, 562, 208);
+  c.bezierCurveTo(516, 200, 494, 156, 500, 104);
+  c.quadraticCurveTo(502, 88, 512, 82);
+  c.quadraticCurveTo(510, 46, 536, 18);
   c.fill();
-  c.fillStyle = '#f4b44a';
+  c.strokeStyle = '#f4e3bd';
+  c.lineWidth = 4;
   c.beginPath();
-  c.moveTo(560, 78);
-  c.bezierCurveTo(606, 112, 604, 160, 566, 180);
-  c.bezierCurveTo(530, 160, 530, 118, 560, 78);
-  c.fill();
+  c.moveTo(536, 18); c.bezierCurveTo(534, 74, 588, 92, 584, 156);
+  c.moveTo(512, 82); c.quadraticCurveTo(516, 120, 542, 142);
+  c.stroke();
   c.fillStyle = '#8fc43f';
   c.beginPath();
   c.moveTo(512, 214); c.quadraticCurveTo(560, 204, 612, 214); c.quadraticCurveTo(562, 250, 512, 214);
@@ -421,18 +424,11 @@ function sign(c, r) {
     fascia(c, rng(202));
     c.restore();
   }
-  // The side face as a walk film shows it, with a square "29" mark.
+  // The plain side face.
   c.translate(0, 768);
   c.fillStyle = TEAL;
   c.fillRect(0, 0, 1024, 256);
   for (let i = 0; i < 30; i++) soft(c, r() * 1024, r() * 256, 40 + r() * 100, 20 + r() * 60, r() > .5 ? '190,232,222' : '20,70,64', .05 + r() * .08);
-  c.fillStyle = '#f2f4f1';
-  c.fillRect(110, 46, 150, 150);
-  c.fillStyle = TEAL;
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  c.font = `bold 96px ${SIGN_FACE}`;
-  c.fillText('29', 185, 154, 130);
   for (let x = 6; x < 1024; x += 9 + r() * 22) soft(c, x, 254, 9 + r() * 20, 5 + r() * r() * 30, '74,70,52', .1 + r() * .2);
   c.fillStyle = '#b9bcba';
   for (const [x, y, w, h] of [[0, 0, 1024, 5], [0, 251, 1024, 5], [0, 0, 6, 256], [1018, 0, 6, 256]]) c.fillRect(x, y, w, h);
