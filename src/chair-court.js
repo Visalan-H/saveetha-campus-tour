@@ -5,6 +5,7 @@ import { mesh, glowAtNight } from './materials.js';
 import { canvasMap } from './roadside-textures.js';
 import { corrugated, scatter } from './slope-foot.js';
 import { rng } from './rng.js';
+import { wornKerbs } from './worn-kerb.js';
 
 // The shaded court of yellow chairs, from a night photo of December 2026 and public walk
 // films. Every size and spot is an estimate. Walkways stay clear along x = -193.5 and from
@@ -467,7 +468,8 @@ function buildings(scene, parts, detail, { obbs, lamps }) {
 }
 
 // White cone bollards, and the yellow and black kerb along the road side.
-function edge(parts, detail, { obbs, kerbs }) {
+function edge(scene, parts, detail, { obbs, kerbs }) {
+  const stones = [];
   for (const [x, z] of BOLLARDS) {
     parts.push(tube(.085, .15, .55, x, .325, z, '#dcdbd3', detail ? 10 : 6), tube(.17, .18, .07, x, .085, z, '#bcbab2', detail ? 10 : 6));
     if (detail) parts.push(tube(.1, .112, .08, x, .42, z, '#55585a', 10));
@@ -475,9 +477,10 @@ function edge(parts, detail, { obbs, kerbs }) {
   }
   for (let x = -204.5, i = 0; x < -182.4; x += 1, i++) {
     if (Math.abs(x + 193.5) < 1.6) continue;
-    parts.push(box(.98, .17, .24, x, .085, KERB_Z, i % 2 ? '#202122' : '#e8b52a'));
-    kerbs.push({ x, z: KERB_Z, hu: .49, hv: .12, ux: 1, uz: 0, maxY: .17 });
+    stones.push({ x, z: KERB_Z, yaw: 0, dark: i % 2 === 1 });
+    kerbs.push({ x, z: KERB_Z, hu: .49, hv: .12, ux: 1, uz: 0, maxY: .2 });
   }
+  wornKerbs(scene, stones, 'chair-court-kerbs');
 }
 
 // Fallen leaves, thickest round the trees.
@@ -578,7 +581,7 @@ export function buildChairCourt(scene, tex, q, site) {
   umbrella(parts, site.obbs);
   planters(scene, parts, detail, site.obbs);
   buildings(scene, parts, detail, site);
-  edge(parts, detail, site);
+  edge(scene, parts, detail, site);
   for (const g of parts) if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   scene.add(mesh(mergeGeometries(parts), painted, { name: 'chair-court-fittings' }));
   leaves(scene, !detail);

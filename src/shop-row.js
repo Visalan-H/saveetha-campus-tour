@@ -75,10 +75,10 @@ export function plasterMaterial(low) {
       c.fill();
     }
     for (let i = 0; i < 260; i++) blob('#8f5f42', .1, r() * 1024, y(r() ** 2 * .6), 4 + r() * 12, 2 + r() * 5);
-    c.globalAlpha = .4;
+    c.globalAlpha = .2;
     c.strokeStyle = '#6d6a62';
-    c.lineWidth = 1.2;
-    for (let i = 0; i < 26; i++) {
+    c.lineWidth = .9;
+    for (let i = 0; i < 8; i++) {
       let x = r() * 1024, at = y(.4 + r() * 8);
       c.beginPath();
       c.moveTo(x, at);
@@ -423,7 +423,10 @@ function signSheet() {
   });
   cell('food', (w, h) => {
     fill('#cfcabd', 0, 0, w, h);
-    for (let i = 0; i < 70; i++) dot(['#c9892f', '#8a4a22', '#e8e2cf', '#5f7d32', '#b23b28'][i % 5], 90 + random() * (w - 180), 18 + random() * (h - 36), 8 + random() * 18);
+    // A sun-bleached photo of dishes, too faint to make out.
+    c.globalAlpha = .16;
+    for (let i = 0; i < 260; i++) dot(['#c9892f', '#8a4a22', '#e8e2cf', '#5f7d32', '#b23b28'][i % 5], 70 + random() * (w - 140), 14 + random() * (h - 28), 6 + random() * 26);
+    c.globalAlpha = 1;
   });
   cell('red', (w, h) => {
     fill('#c4151c', 0, 0, w, h);
@@ -450,14 +453,12 @@ function signSheet() {
     text('SENTHIL XEROX', 'bold 44px Arial, sans-serif', '#1c2455', w * .73, h / 2 + 2);
   });
   cell('veeraDoor', (w, h) => {
-    // The back of the canteen room: a lit wall, a steel counter and a server behind it.
+    // The back of the canteen room: a lit wall, and a steel counter.
     fill('#8f897a', 0, 0, w, h);
     fill('#b3ad9a', 0, 20, w, h * .5);
     fill('#f4f7e8', 40, 34, w - 90, 9);
     fill('#7e3a2c', 26, 62, 82, 40);
     for (let y = 68; y < 98; y += 8) fill('#e8dcc0', 34, y, 62, 3);
-    dot('#4a3326', 168, 100, 17);
-    fill('#b08a2c', 146, 114, 46, 60);
     fill('#aeb4b3', 0, h * .6, w, 14);
     fill('#636a6a', 0, h * .6 + 14, w, h * .2);
     for (const x of [30, 92]) fill('#cfd3d0', x, h * .53, 34, 20);
