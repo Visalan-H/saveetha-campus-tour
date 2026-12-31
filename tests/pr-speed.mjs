@@ -1,4 +1,4 @@
-// A one-off phone test of drawing only what shows. It never goes to main.
+// A one-off phone test of simpler far vehicles, on top of drawing only what shows. It never goes to main.
 import { DEVICES, api, checkExpiry, checkPlan } from './browserstack.mjs';
 
 const { env } = process, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,7 +21,7 @@ checkExpiry(env.BROWSERSTACK_STUDENT_UNTIL);
 checkPlan(await api('https://api.browserstack.com/automate/plan.json', 'GET'));
 const { browserName, tiers, name, ...device } = DEVICES.find((d) => d.name === 'Moto G71 5G');
 let failed = false;
-for (const side of ['main', 'pr']) {
+for (const side of ['main', 'pr', 'pr', 'main']) {
   const call = async (method, path, body) => (await api('https://hub-cloud.browserstack.com/wd/hub' + path, method, body, path === '/session' ? 300_000 : 75_000))?.value;
   const { sessionId } = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName, 'bstack:options': { ...device, local: true, localIdentifier: env.TUNNEL_ID, idleTimeout: 90, projectName: 'Saveetha Campus Tour', buildName: env.GITHUB_SHA, sessionName: `PR 143, ${side}`, video: false, debug: false } } } });
   const path = '/session/' + encodeURIComponent(sessionId), run = (script, ...args) => call('POST', path + '/execute/sync', { script, args });
@@ -30,10 +30,13 @@ for (const side of ['main', 'pr']) {
     for (const [spot, at] of Object.entries(SPOTS)) {
       await call('POST', path + '/url', { url: `http://bs-local.com:8000/${side}/?${START}${at}` });
       await until("return document.body.dataset.sharp === '1';", 200);
-      await wait(4000);
-      await run(MEASURE, false, 9000);
-      await wait(9000);
-      console.log(`${name} ${side} ${spot} ${JSON.stringify(await until('return window.__speed;', 30))}`);
+      await until("return document.body.dataset.sight === '1';", 60);
+      await wait(8000);
+      for (const walk of [false, true]) {
+        await run(MEASURE, walk, 9000);
+        await wait(9000);
+        console.log(`${name} ${side} ${spot} ${walk ? 'walking' : 'standing'} ${JSON.stringify(await until('return window.__speed;', 30))}`);
+      }
     }
   } catch (error) { failed = true; console.error(`stopped: ${error.message}`); } finally { await call('DELETE', path); }
 }

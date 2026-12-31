@@ -3,13 +3,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { buildPage } from '../tools/page.mjs';
 import { runPage } from '../tools/run-page.mjs';
 
-const SPOTS = { bikes: '318,-236,303,1,-195', buses: '400,-222,450,1.5,-195', cars: '540,-215,580,1,-175' };
+const SPOTS = { entrance: '333,-221.4,323,1.65,-221.4', bikes: '318,-236,303,1,-195', buses: '400,-222,450,1.5,-195', cars: '540,-215,580,1,-175' };
 const html = await buildPage();
 mkdirSync('tests/out/walk', { recursive: true });
 for (const [name, at] of Object.entries(SPOTS)) {
   let body;
   const info = await runPage({ html, query: `intro=0&q=mid&mode=walk&focus=block&at=${at}&capture=100000`, store: (_, b) => { body = b; }, script: `
     while (document.body.dataset.sharp !== '1') await new Promise((r) => setTimeout(r, 100));
+    for (let n = 0; n < 200 && !document.body.dataset.sight; n++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 4000));
     const from = __campus.frames; while (__campus.frames < from + 6) await new Promise((r) => setTimeout(r, 50));
     const picture = await new Promise((done) => document.getElementById('scene').toBlob(done));
     await fetch('/save/picture', { method: 'POST', body: picture });
