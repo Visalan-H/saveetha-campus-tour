@@ -26,6 +26,11 @@ test('the college builds within its budget on both ends', () => {
 
 test('it stays off the lane, the sugarcane shed and the front road', () => {
   const { scene } = build('high');
+  // The dust apron is flat and frays out over the edge of the lane. All else stays off it.
+  const apron = scene.getObjectByName('nursing-apron'), dust = new THREE.Box3().setFromObject(apron);
+  assert.ok(dust.max.y < .05 && apron.material.transparent);
+  assert.ok(dust.max.x > PORCH_LANE.line[1][0] - PORCH_LANE.half && dust.max.x < PORCH_LANE.line[1][0] - 1);
+  scene.remove(apron);
   const box = new THREE.Box3().setFromObject(scene);
   assert.ok(box.max.x <= -213.9, `east ${box.max.x}`);
   assert.ok(box.max.z < 96.5, `south ${box.max.z}`);
