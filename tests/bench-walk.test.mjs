@@ -76,3 +76,7 @@ test('stalls leave the spawn open and keep the truss under the roof sheet', () =
   }
   assert.ok(checked > 500);
 });
+test('the water drum and tub by the stall fence stop a walker on the shed side', () => {
+  const { obbs } = buildFoodCourts(new THREE.Scene(), { paving: slot, paint: slot, concrete: slot });
+  for (const x of [-160.4, -161.37]) assert.ok(obbs.some((o) => pushOutOfObb({ x, z: 107.1 }, .3, o) && o.maxY < 1));
+});
