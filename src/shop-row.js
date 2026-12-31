@@ -228,7 +228,7 @@ function airConditioner(parts, s, w, y, detail) {
   if (detail) parts.push(tint(new THREE.CircleGeometry(.22, 14).rotateY(Math.PI).translate(-(w - .1), y + .3, s - .305), '#3a3d3d'));
 }
 
-function shops(walls, shine, detail) {
+function shops(walls, shine, detail, obbs) {
   const [ms0, ms1] = SHOPS.msquare, [v0] = SHOPS.veera, [x0, x1] = SHOPS.xerox;
   // Recessed wall, deep fascia and grimy coping of both white blocks. The canteen door opens
   // into a room.
@@ -260,7 +260,10 @@ function shops(walls, shine, detail) {
   for (const s of [29.72, 31.6]) gloss(shine, FRAME, s, s + .06, BAY - .12, BAY, 0, 2.45);
   grille(shine, 29.33, BAY - .2, 1.15, 0, detail);
   // The south leaf stands swung out, as the day film shows.
-  grille(shine, 32.02, BAY - .15, 1.15, Math.PI / 2 + .25, detail);
+  const s = 32.02, w = BAY - .15, width = 1.15, angle = Math.PI / 2 + .25;
+  grille(shine, s, w, width, angle, detail);
+  const centre = rowPoint(s + Math.cos(angle) * width / 2, w - Math.sin(angle) * width / 2);
+  obbs.push({ ...centre, ux: Math.sin(ROW_TURN + angle), uz: Math.cos(ROW_TURN + angle), hu: width / 2, hv: .017, maxY: 2.36 });
   airConditioner(walls, ms0, 9.6, 2.15, detail);
   airConditioner(walls, ms0, 11, 2.15, detail);
 
@@ -676,7 +679,7 @@ function bedPlants(scene, low) {
 
 export function buildShopRow(scene, tex, q, site) {
   const detail = q.tier !== 'low', walls = [], shine = [], roofs = [], ground = [];
-  shops(walls, shine, detail);
+  shops(walls, shine, detail, site.obbs);
   sheds(walls, roofs, detail);
   forecourt(walls, ground, site, detail);
   soil(ground);

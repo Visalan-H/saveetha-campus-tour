@@ -735,7 +735,7 @@ export function buildNursingCollege(scene, tex, q, { obbs, lamps }) {
 
 export function plantNursingCollege(q) {
   const random = rng(2196), trees = [], trunks = [], shrubs = [];
-  for (const [x, z, s] of [[-217, 31, .9], [-215.6, 48, .75], [-221, 57.5, .7], [-216.5, 88, .7], [-230.5, 87.5, .8]]) {
+  for (const [x, z, s] of [[-217, 31, .9], [-215.6, 48, .75], [-221, 57.5, .7], [-230.5, 91, .8]]) {
     trees.push({ x, z, s, rot: random() * 6.283 });
     trunks.push({ x, z, r: .2 });
   }

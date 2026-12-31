@@ -115,9 +115,12 @@ export function plantNursingSide(layout, q) {
     layout[kind] = layout[kind].map((p) => (onNursingSide(p.x, p.z, pad) ? { ...p, hidden: true } : p));
   }
   layout.trunks = layout.trunks.filter((p) => !onNursingSide(p.x, p.z, 1.5));
+  const firstNewTrunk = layout.courtPlants.trunks.length;
   layout.courtPlants.trees.push(...VERGE);
   layout.courtPlants.trunks.push(...VERGE);
   for (const plant of [plantNalli, plantShopGate, plantShopRow, plantAnanya, plantNursingCollege, plantChairCourt, plantBenchWalk, plantBikeYard]) {
     for (const [kind, list] of Object.entries(plant(q))) layout.courtPlants[kind].push(...list);
   }
+  // planSite already copied the older court trunks into the collision list.
+  layout.trunks.push(...layout.courtPlants.trunks.slice(firstNewTrunk));
 }

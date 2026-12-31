@@ -25,11 +25,19 @@ const { world } = buildCampus(new THREE.Scene(), pickQuality({ override: 'high' 
 // One gate leaf stands open, east of the middle.
 const GATE = [3, 14].map((s) => rowPoint(s, -1.8)).map((p) => [p.x, p.z]);
 const TO_HOSPITAL = [[-150, 102], [-207, 102], ...GATE, ...SHOP_ROAD.line.slice(1), [-152, 187]];
+const BENCH_PATH = [[-206, 101], [-206, 95], [-181, 94.9], [-114, 94.9]];
+const bothWays = (path) => [path, [...path].reverse()];
 const TO_PORCH = [[-150, 102], [-211, 101], [-211, 70], [-218.5, 68]];
+
+test('a walker cannot pass through the first tree beside the benches', () => {
+  const p = { x: -174.2, z: 95 };
+  const { hit } = moveAndDetect(p, 0, 2, .3, world, .1, { minY: .3, maxY: 1.75 });
+  assert.ok(hit && p.z < 96);
+});
 
 test('a walker reaches the hospital drive, the college porch and the bench walk', () => {
   const span = { minY: .3, maxY: 1.75 };
-  for (const route of [TO_HOSPITAL, TO_PORCH, [[-206, 101], [-206, 95], [-181, 94.9], [-114, 94.9]]]) {
+  for (const route of [TO_HOSPITAL, TO_PORCH, BENCH_PATH].flatMap(bothWays)) {
     const p = { x: route[0][0], z: route[0][1] };
     for (const [x, z] of route.slice(1)) {
       const { hit } = moveAndDetect(p, x - p.x, z - p.z, .3, world, .25, span);
@@ -38,9 +46,9 @@ test('a walker reaches the hospital drive, the college porch and the bench walk'
   }
 });
 
-test('a car drives the shop road and through its gate', () => {
-  const p = { x: TO_HOSPITAL[0][0], z: TO_HOSPITAL[0][1] };
-  for (const [x, z] of TO_HOSPITAL.slice(1)) {
+for (const route of bothWays(TO_HOSPITAL)) test('a car drives through the gate from ' + route[0], () => {
+  const p = { x: route[0][0], z: route[0][1] };
+  for (const [x, z] of route.slice(1)) {
     const dx = x - p.x, dz = z - p.z, long = Math.hypot(dx, dz);
     moveLongAndDetect(p, dx, dz, { ux: dx / long, uz: dz / long, reach: 1.4, radius: .95 }, world, .25, { minY: .3, maxY: 1.6 });
     assert.ok(Math.hypot(p.x - x, p.z - z) < .4, `stopped at ${p.x.toFixed(1)}, ${p.z.toFixed(1)} on the way to ${x.toFixed(1)}, ${z.toFixed(1)}`);

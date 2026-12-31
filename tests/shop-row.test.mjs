@@ -49,6 +49,8 @@ test('walls stop a walker and the canteen step can be climbed', () => {
   const { obbs } = build('high');
   for (const s of [30, 46.7, 52.7]) assert.ok(walk(obbs, s, 8.2) > 0, `shop at ${s}`);
   assert.ok(walk(obbs, 50, 20) > 0 && walk(obbs, 74, 20) > 0);
+  assert.ok(walk(obbs, 31.76, 7.76) > 0, 'the open grille stops a walker');
+  assert.equal(walk(obbs, 30.8, 7.76), 0, 'the approach beside the grille stays open');
   assert.equal(walk(obbs, 46.7, 7.7), 0);
   assert.equal(surfaceHeightAt(rowPoint(46.7, 7.8), 0, { obbs }, .5), .15);
   assert.equal(walk(obbs, 38.5, 9), 0, 'the gap between the two blocks stays open');

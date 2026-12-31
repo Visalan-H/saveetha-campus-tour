@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildNursingCollege, plantNursingCollege } from '../src/nursing-college.js';
 import { COLLEGE, PORCH_LANE, ANANYA } from '../src/nursing-site.js';
+import { inOutline } from '../src/site.js';
 import { surfaceHeightAt } from '../src/collision.js';
 
 function build(tier) {
@@ -50,6 +51,10 @@ test('walls stop a walker and the porch is open to walk under', () => {
 test('plants keep out of the porch and the lane', () => {
   const { trees, trunks, shrubs } = plantNursingCollege({ tier: 'high' });
   assert.equal(trees.length, trunks.length);
+  for (const { x, z, r } of trunks) {
+    assert.ok(!inOutline(x, z, COLLEGE), 'tree inside college');
+    assert.ok(Math.abs(x - ANANYA.x) > ANANYA.d / 2 + r || Math.abs(z - ANANYA.z) > ANANYA.w / 2 + r, 'tree inside shed');
+  }
   for (const p of [...trees, ...shrubs]) {
     assert.ok(p.x < -214.5 && Math.hypot(p.x + 220.8, p.z - 68) > 8, `${p.x},${p.z}`);
   }
