@@ -19,8 +19,8 @@ jobs:
         include:
           - side: main
             ref: 1d5a82bbfdb77739fbe21321f6328a698b4ff528
-          - side: pr
-            ref: 1ca250b4a91566a3897df47637d8a806b276de78
+          - side: fix
+            ref: b29b6b383d8def97abefeba37115f6b61227498d
     env:
       SMOKE_GL: swiftshader
     steps:
@@ -32,81 +32,37 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run smoke:saved -- mid --prepare
-      - uses: actions/upload-artifact@v4
-        with:
-          name: saved-${{ matrix.side }}
-          path: campus/mid
-          retention-days: 1
-
-  # Lists for the test spots only, then the same views of both versions.
-  lists:
-    needs: campus
-    runs-on: macos-latest
-    timeout-minutes: 45
-    strategy:
-      matrix:
-        include:
-          - side: main
-            ref: 1d5a82bbfdb77739fbe21321f6328a698b4ff528
-          - side: pr
-            ref: 1ca250b4a91566a3897df47637d8a806b276de78
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: tests-here
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
-          persist-credentials: false
-          path: tour
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: saved-${{ matrix.side }}
-          path: tour/campus/mid
-      - name: Make the lists and gather the page
-        working-directory: tour
+      - run: npm run smoke:saved -- low --prepare
+      - name: Gather the page with its campus
         run: |
-          npm ci
-          node tools/save-seen.mjs mid 1 1 '{"only":[290,-270,570,-180]}'
-          node tools/join-seen.mjs campus/mid
-          stamp=$(node -p "require('./campus/mid/stamp.json').stamp")
-          mkdir -p ready/campus/mid
-          cp -r campus/mid "ready/campus/mid/$stamp"
+          stamp=$(node -p "require('./campus/low/stamp.json').stamp")
+          mkdir -p ready/campus/low
+          cp -r campus/low "ready/campus/low/$stamp"
           cp index.html canteen-audio.js surface-photos.js surface-photos-lite.js ready/
           live=https://visalan-h.github.io/saveetha-campus-tour/campus/
           grep -q "$live" ready/index.html
-          sed -i '' "s|$live|campus/|g" ready/index.html
+          sed -i "s|$live|campus/|g" ready/index.html
+          # Notes each loss and return of the graphics card from the first moment.
+          node -e "
+            const fs = require('fs'), page = fs.readFileSync('ready/index.html', 'utf8');
+            const note = '<script>window.__lost = []; for (const n of [\"webglcontextlost\", \"webglcontextrestored\"]) addEventListener(n, () => __lost.push([n.slice(12), Math.round(performance.now()), document.body.dataset.whole || 0]), true);</script>';
+            if (!page.includes('<head>')) throw Error('No head');
+            fs.writeFileSync('ready/index.html', page.replace('<head>', () => '<head>' + note));"
       - uses: actions/upload-artifact@v4
         with:
           name: ready-${{ matrix.side }}
-          path: tour/ready
+          path: ready
           retention-days: 1
-      - name: Take the pictures
-        working-directory: tour
-        run: |
-          cp ../tests-here/tests/pr-pictures.mjs tests/
-          node tests/pr-pictures.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: look-${{ matrix.side }}
-          path: tour/tests/out/walk
-          retention-days: 3
 
   phone:
-    needs: [campus, lists]
+    needs: campus
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     env:
       BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
       BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
       BROWSERSTACK_STUDENT_UNTIL: '2027-12-27'
-      TUNNEL_ID: pr-${{ github.run_id }}-${{ github.run_attempt }}
+      TUNNEL_ID: loss-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,8 +77,8 @@ jobs:
           path: ${{ runner.temp }}/tour/main
       - uses: actions/download-artifact@v4
         with:
-          name: ready-pr
-          path: ${{ runner.temp }}/tour/pr
+          name: ready-fix
+          path: ${{ runner.temp }}/tour/fix
       - name: Serve both pages
         run: |
           python3 -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour" &
@@ -130,9 +86,9 @@ jobs:
           cd "$RUNNER_TEMP"
           curl -fsSLo local.zip https://local-downloads.browserstack.com/BrowserStackLocal-linux-x64.zip
           unzip -q local.zip BrowserStackLocal
-      - name: Compare on a real phone
+      - name: Load the tour on real iPhones
         run: |
           tunnel=("$RUNNER_TEMP/BrowserStackLocal" --key "$BROWSERSTACK_ACCESS_KEY" --local-identifier "$TUNNEL_ID")
           trap '"${tunnel[@]}" --daemon stop' EXIT
           "${tunnel[@]}" --only-automate --only localhost,8000,0,bs-local.com,8000,0 --daemon start
-          node tests/pr-speed.mjs
+          node tests/iphone-loss.mjs
