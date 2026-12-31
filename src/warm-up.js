@@ -107,6 +107,8 @@ export async function idle(renderer) {
   if (document.hidden) return;
   const gl = renderer.getContext();
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  // A lost graphics card has nothing left to finish.
+  if (!fence) return;
   gl.flush();
   while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((done) => setTimeout(done, 4));
   gl.deleteSync(fence);

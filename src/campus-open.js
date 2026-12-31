@@ -259,8 +259,12 @@ export function openCampus({ head, bytes, paint, area, fine, seen }, { scene, re
   }
   if (head.lawn) buildLawn(group, textures[head.lawn.grass], textures[head.lawn.macro], head.lawn.size, windTime, q);
 
+  const probes = new Map();
   const paintAll = async (blob, home) => {
-    for (const [i, d] of head.textures.entries()) if (d.probe && d.area === home) await fillProbe(renderer, textures[i], d, blob);
+    for (const [i, d] of head.textures.entries()) if (d.probe && d.area === home) {
+      probes.set(textures[i], await readProbe(d, blob));
+      uploadProbe(renderer, textures[i], probes.get(textures[i]));
+    }
     const mine = images.filter((e) => e.area === home);
     // The opening waits for every picture anyway. Later ones leave room for frames.
     if (home === undefined) await Promise.all(mine.map((e) => paintImage(blob, e, e.small)));
@@ -290,6 +294,8 @@ export function openCampus({ head, bytes, paint, area, fine, seen }, { scene, re
     lamps: head.lamps, beams: head.beams, squirrels: head.squirrels,
     leafBurst: createLeafBurst(group),
     day: read(head.day), sky: textures[head.sky],
+    // A browser short of memory can empty the graphics card. three.js brings back the rest.
+    restore: () => probes.forEach((levels, t) => uploadProbe(renderer, t, levels)),
     // Resolves once the surfaces of the opening view are in place.
     painted: () => paint.then((blob) => paintAll(blob)),
     // Tells whether everything within `reach` metres of a spot stands.
@@ -401,14 +407,18 @@ async function paintImage(blob, { users }, d) {
 }
 
 // Reflections come blurred already, one level for each roughness.
-async function fillProbe(renderer, t, d, blob) {
-  const all = new Uint32Array(await gunzip(blob.slice(d.at[0], d.at[0] + d.at[1]))), sizes = t.mipmaps;
+async function readProbe(d, blob) {
+  const all = new Uint32Array(await gunzip(blob.slice(d.at[0], d.at[0] + d.at[1])));
   let at = 0;
-  const levels = Array.from({ length: d.levels }, (_, l) => Array.from({ length: 6 }, () => {
+  return Array.from({ length: d.levels }, (_, l) => Array.from({ length: 6 }, () => {
     const n = d.probe >> l;
     return new THREE.DataTexture(all.subarray(at, at += n * n), n, n, THREE.RGBFormat, THREE.UnsignedInt5999Type);
   }));
-  Object.assign(t, { image: levels[0], mipmaps: levels.slice(1).map((image) => ({ image })), format: THREE.RGBFormat, type: THREE.UnsignedInt5999Type, flipY: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, needsUpdate: true });
+}
+
+function uploadProbe(renderer, t, levels) {
+  const sizes = t.mipmaps;
+  Object.assign(t, { isRenderTargetTexture: false, image: levels[0], mipmaps: levels.slice(1).map((image) => ({ image })), format: THREE.RGBFormat, type: THREE.UnsignedInt5999Type, flipY: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, needsUpdate: true });
   renderer.initTexture(t);
   // three.js reads the number of blur levels here and must not convert the map again.
   t.mipmaps = sizes;

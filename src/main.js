@@ -1098,6 +1098,12 @@ async function boot() {
     }
     if (arriving) relit = true;
   };
+  // Shadows and the reflections baked for other lights lived on the graphics card only.
+  canvas.addEventListener('webglcontextrestored', () => {
+    opened?.restore();
+    if (look === 'day') refreshShadow();
+    else relight(view === 'solai');
+  });
   const switchLook = (key) => {
     look = key;
     relight(view === 'solai');
