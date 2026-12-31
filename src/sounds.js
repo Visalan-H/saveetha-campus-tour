@@ -6,6 +6,8 @@ const STORE_KEY = 'campus-sound';
 const KITCHEN = 0.8;
 // A clip that arrives later than this no longer fits the scene.
 const LATE = 0.6;
+// Buttons that open or choose something. The walking and driving controls make their own sounds.
+const MENU_BUTTONS = 'button:not(.action, #steer button), #moves, #order';
 const fountain = blockToWorld(SEC_FOUNTAIN.u, SEC_FOUNTAIN.v);
 
 const nearness = (distance, full, silent) => {
@@ -180,6 +182,22 @@ export function createSounds(button) {
     pick: { hit: 'kitchen.packet', every: 9, first: 0, volume: 1 },
   };
 
+  // Air rushing past: noise that swells and fades as its pitch rises and falls.
+  function swish() {
+    const at = ctx.currentTime, source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+    source.buffer = noise;
+    filter.type = 'bandpass';
+    filter.Q.value = 1.1;
+    filter.frequency.setValueAtTime(320, at);
+    filter.frequency.exponentialRampToValueAtTime(1300, at + 0.2);
+    filter.frequency.exponentialRampToValueAtTime(380, at + 0.55);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.3, at + 0.2);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.55);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(at, Math.random() * 2, 0.6);
+  }
+
   function birdCall(volume) {
     const base = 2100 + Math.random() * 1900, pan = Math.random() * 1.6 - 0.8, notes = 2 + Math.floor(Math.random() * 4);
     const rise = Math.random() < 0.5 ? 1.25 : 0.78;
@@ -311,6 +329,10 @@ export function createSounds(button) {
     settle();
   }
   for (const event of ['pointerup', 'keydown']) window.addEventListener(event, wake);
+  // Heard on the way down to the button, so the tap that mutes the campus still ticks.
+  window.addEventListener('click', ({ isTrusted, target }) => {
+    if (isTrusted && audible() && target.closest?.(MENU_BUTTONS)) tone(1900, 1300, 0.1, 0.035);
+  }, true);
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return;
     if (document.hidden) ctx.suspend().catch(() => {});
@@ -349,6 +371,10 @@ export function createSounds(button) {
       const volume = (running ? 0.22 : 0.13) * (0.85 + Math.random() * 0.3);
       burst({ frequency: indoors ? 1500 : 620, q: 0.8, volume, seconds: indoors ? 0.05 : 0.09 });
       burst({ frequency: 140, type: 'lowpass', volume: volume * 1.5, seconds: 0.07 });
+    },
+    // A walker lands in another place at once.
+    jump() {
+      if (audible()) swish();
     },
     // Follows the engine of the vehicle in use, and falls silent without one.
     engine(ride) {
