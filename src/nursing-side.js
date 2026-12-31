@@ -33,9 +33,9 @@ function ribbon({ line, half }) {
   return g;
 }
 
-// Kerb openings: the college porch, the way into the chair court, the bare corner by the
+// Kerb openings: the college porch, the way into the chair court, the bare edge by the
 // raised pole, and the doors of Nalli Arangam and the canteen.
-const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 76, 1.6], [-214.6, 95, 3], [...at(19.5), 1.6], [...at(46.7), 1.7]];
+const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 76, 1.6], [...at(19.5), 1.6], [...at(46.7), 1.7]];
 
 function kerbStones(scene, kerbs) {
   const stones = [];
@@ -43,7 +43,7 @@ function kerbStones(scene, kerbs) {
     const [ax, az] = line[i], long = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / long, uz = (bz - az) / long;
     for (let s = .5; s < long; s++) for (const side of [-1, 1]) {
       const x = ax + ux * s + uz * (half + .12) * side, z = az + uz * s - ux * (half + .12) * side;
-      if (onRoad(x, z, .1) || onShopRoad(x, z, -.05) || x > -170 || OPENINGS.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r)) continue;
+      if (onRoad(x, z, .1) || onShopRoad(x, z, -.05) || x > -170 || (x < -211 && z > 81 && z < 98) || OPENINGS.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r)) continue;
       stones.push({ x, z, yaw: -Math.atan2(uz, ux), color: stones.length % 4 < 2 ? '#f8bf30' : '#1c1d1e' });
     }
   });
