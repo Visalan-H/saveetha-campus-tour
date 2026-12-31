@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SPAWN, blockToWorld, onRoad, pavingRise } from './site.js';
-import { inFoodSite, treePoint } from './food-sites.js';
+import { SPAWN, blockToWorld, onRoad, surfaceRise } from './site.js';
+import { treePoint } from './food-sites.js';
 import { canStand } from './stand.js';
 import { floorAt } from './walk.js';
 import { rng } from './rng.js';
@@ -69,9 +69,6 @@ function dogHead() {
   ]);
 }
 
-// Dining courts have their own paving at the same height as the paths.
-const groundAt = (x, z) => (inFoodSite(x, z) ? 0.055 : pavingRise(x, z));
-
 function openSpot(world, x, z) {
   return floorAt(x, z) === 0 && canStand(x, z, 0, world);
 }
@@ -88,7 +85,7 @@ function placeFlocks(world, count) {
     const landing = (patch) => {
       for (let tries = 0; tries < 24; tries++) {
         const a = r() * Math.PI * 2, d = 0.4 + r() * 2.4, p = { x: patch.x + Math.sin(a) * d, z: patch.z + Math.cos(a) * d };
-        if (openSpot(world, p.x, p.z)) return { ...p, y: groundAt(p.x, p.z) };
+        if (openSpot(world, p.x, p.z)) return { ...p, y: surfaceRise(p.x, p.z) };
       }
       return null;
     };
@@ -117,7 +114,7 @@ export function placeSquirrels(world, trees, q, bark = []) {
       const profile = bark.length ? barkProfile(bark, tree, out) : BARK_HEIGHTS.map(() => 0.25);
       if (profile.length < 3 || Math.max(...profile) > 0.9) continue;
       const trunk = profile[0] + 0.03, climb = BARK_HEIGHTS[profile.length - 1];
-      chosen.push({ tree, feed, out, trunk, profile, climb, rise: groundAt(feed.x, feed.z), base: { x: tree.x + Math.sin(out) * trunk, z: tree.z + Math.cos(out) * trunk }, state: 'feed', t: 0, clock: chosen.length * 1.7, rest: 0 });
+      chosen.push({ tree, feed, out, trunk, profile, climb, rise: surfaceRise(feed.x, feed.z), base: { x: tree.x + Math.sin(out) * trunk, z: tree.z + Math.cos(out) * trunk }, state: 'feed', t: 0, clock: chosen.length * 1.7, rest: 0 });
       break;
     }
   }
@@ -169,7 +166,7 @@ export function buildAnimals(world, q, placed) {
   dog.add(body, dogHeadGroup, dogTail);
   dog.visible = Boolean(dogSpot);
   if (dogSpot) {
-    dog.position.set(dogSpot.x, groundAt(dogSpot.x, dogSpot.z), dogSpot.z);
+    dog.position.set(dogSpot.x, surfaceRise(dogSpot.x, dogSpot.z), dogSpot.z);
     dog.rotation.y = Math.atan2(dogSpot.x - SPAWN.treeCanteen.x, dogSpot.z - SPAWN.treeCanteen.z);
     // Low enough to jump over.
     world.circles.push({ x: dogSpot.x, z: dogSpot.z, r: 0.3, maxY: 0.32 });

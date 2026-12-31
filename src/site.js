@@ -1455,6 +1455,8 @@ function onLaidPaving(x, z, pad) {
 // Roads and paving are drawn slightly above the lawn. Walk heights ignore this,
 // so small things that stand on the ground add it to avoid sinking in.
 export const pavingRise = (x, z) => (onRoad(x, z) || onPaved(x, z) || onParking(x, z) ? 0.05 : 0);
+// Dining courts have their own paving at the same height as the paths.
+export const surfaceRise = (x, z) => (inFoodSite(x, z) ? 0.055 : pavingRise(x, z));
 
 // The letters cut across the right corner of the island as you face the doors, along the
 // kerb (nYcwBdBZhzE, 0:03 to 0:12). Turn and position come from a camera fit to three porch
