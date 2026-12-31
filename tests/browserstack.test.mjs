@@ -25,8 +25,8 @@ test('only an idle single-session mobile plan qualifies', () => {
   ]) assert.throws(() => checkPlan({ ...plan, ...change }));
 });
 
-// Answers like a browser that draws 30 frames each second.
-function fakeBrowser(error, ready = true) {
+// Answers like a browser that draws 30 frames each second. Stuck qualities never finish loading.
+function fakeBrowser(error, stuck = []) {
   const calls = [], opened = [];
   let tier, at = 0;
   return {
@@ -37,7 +37,7 @@ function fakeBrowser(error, ready = true) {
       if (path.endsWith('/url')) tier = new URL(body.url).searchParams.get('q');
       if (!body?.script?.includes('__campus')) return true;
       at += 1000;
-      return { error, ready, drawn: true, quality: tier, frames: at * 0.03, at };
+      return { error, ready: !stuck.includes(tier), drawn: true, quality: tier, frames: at * 0.03, at };
     },
   };
 }
@@ -60,10 +60,25 @@ test('report a page error and still end the session', async () => {
 
 test('fail when the campus draws but never finishes loading', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
-  const { calls, request } = fakeBrowser(undefined, false);
+  const { calls, request } = fakeBrowser(undefined, ['low']);
   const wait = async (ms) => t.mock.timers.tick(ms);
   await assert.rejects(testTour(request, DEVICES[0], wait), /^Error: low, .*render: not ready in 90 seconds/);
   assert.deepEqual(calls.at(-1), ['DELETE', '/session/one']);
+});
+
+test('only warn when the Windows computer runs out of time on high', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const warn = t.mock.method(console, 'warn', () => {});
+  const wait = async (ms) => t.mock.timers.tick(ms);
+  const [mac, windows] = DEVICES.slice(-2);
+  const { calls, request } = fakeBrowser(undefined, ['high']);
+  assert.deepEqual(await testTour(request, windows, wait), ['low 30 fps', 'mid 30 fps', 'high not ready in 90 seconds']);
+  assert.equal(calls.filter(([, path]) => path.endsWith('/url')).length, 4, 'the checklist still loads');
+  assert.match(warn.mock.calls[0].arguments[0], /^::warning::Windows Chrome: high not ready/);
+
+  await assert.rejects(testTour(fakeBrowser(undefined, ['mid']).request, windows, wait), /mid, .*not ready in 90 seconds/);
+  await assert.rejects(testTour(fakeBrowser(undefined, ['high']).request, mac, wait), /high, .*not ready in 90 seconds/);
+  await assert.rejects(testTour(fakeBrowser('shader failed').request, { ...windows, tiers: ['high'] }, wait), /high, .*shader failed/);
 });
 
 test('devices load only the qualities the tour picks for them', async () => {
@@ -71,7 +86,7 @@ test('devices load only the qualities the tour picks for them', async () => {
     const { opened, request } = fakeBrowser();
     const speeds = await testTour(request, device, noWait);
     assert.equal(speeds.length, !device.realMobile ? 3 : device.browserName === 'safari' ? 1 : 2, device.name);
-    assert.ok(!('tiers' in opened[0]['bstack:options']) && !('watch' in opened[0]['bstack:options']));
+    assert.ok(!('tiers' in opened[0]['bstack:options']) && !('watch' in opened[0]['bstack:options']) && !('slow' in opened[0]['bstack:options']));
   }
   assert.deepEqual(DEVICES.filter((d) => !d.realMobile).map((d) => d.name), ['Mac Safari', 'Windows Chrome']);
 });

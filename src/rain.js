@@ -428,9 +428,11 @@ export function createRain(renderer, scene, camera) {
       placeMirror(mirror, camera, groundRise(x, z), ground.level.value, ground.mirrorMatrix.value);
       mirrorTarget.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
       renderer.setRenderTarget(mirrorTarget);
-      for (const o of low) o.layers.disable(0);
+      // What a walker cannot see from here is out of the picture already, and stays so.
+      const left = low.filter((o) => o.layers.isEnabled(0));
+      for (const o of left) o.layers.disable(0);
       renderer.render(scene, mirror);
-      for (const o of low) o.layers.enable(0);
+      for (const o of left) o.layers.enable(0);
     },
     // Takes the lit campus and gives it back wet, with mist and light beams.
     render(lit, size, time) {

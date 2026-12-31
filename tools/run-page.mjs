@@ -18,19 +18,27 @@ async function bodyOf(request) {
 
 // Opens `html` in a headless browser and runs `script`, an async function body, in it.
 // Resolves to what the script returns. `store(name, body)` receives posts to /save/<name>.
-export async function runPage({ html, query, size = '1280,720', script, store }) {
+// With `quiet`, a page that posts nothing for that many milliseconds fails, and the total
+// has no limit.
+export async function runPage({ html, query, size = '1280,720', script, store, quiet }) {
   const browser = BROWSERS.filter(Boolean).find(existsSync);
   if (!browser) throw new Error('Chrome or Edge not found. Set CHROME to its executable.');
   let finish;
   const completed = new Promise((done, fail) => { finish = { done, fail }; });
   const post = (value) => `fetch('/complete', { method: 'POST', body: JSON.stringify(${value}) })`;
   const runner = `<script>(async () => { try { const result = await (async () => { ${script} })(); if (window.__campus?.errors?.length) throw Error(JSON.stringify(window.__campus.errors)); await ${post('{ result }')}; } catch (e) { await ${post("{ error: String(e?.stack || e) }")}; } })();</script>`;
+  let timer;
+  const watch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => finish.fail(new Error(`Timed out after ${(quiet || TIMEOUT_MS) / 1000} seconds`)), quiet || TIMEOUT_MS);
+  };
   const page = html.replace('</body>', () => `${runner}</body>`);
   const server = createServer(async (request, response) => {
     try {
       const { pathname } = new URL(request.url, 'http://localhost');
       if (request.method === 'POST' && pathname.startsWith('/save/')) {
         store(decodeURIComponent(pathname.slice(6)), await bodyOf(request));
+        if (quiet) watch();
         response.writeHead(200).end('ok');
       } else if (request.method === 'POST' && pathname === '/complete') {
         const { error, result } = JSON.parse(await bodyOf(request));
@@ -39,7 +47,7 @@ export async function runPage({ html, query, size = '1280,720', script, store })
         else finish.done(result);
       } else if (request.method === 'GET' && pathname === '/') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page);
-      } else if (request.method === 'GET' && /^\/(surface-photos(-lite)?\.js|campus\/(low|mid|high)\/[a-z0-9]+\.(shape|paint))$/.test(pathname) && existsSync(join(ROOT, pathname))) {
+      } else if (request.method === 'GET' && /^\/(surface-photos(-lite)?\.js|campus\/(low|mid|high)\/[a-z0-9]+\.(shape|paint|seen))$/.test(pathname) && existsSync(join(ROOT, pathname))) {
         response.writeHead(200, { 'Content-Type': pathname.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }).end(readFileSync(join(ROOT, pathname)));
       } else response.writeHead(404).end();
     } catch (error) {
@@ -48,7 +56,7 @@ export async function runPage({ html, query, size = '1280,720', script, store })
     }
   });
   const profile = mkdtempSync(join(tmpdir(), 'campus-page-'));
-  let child, timer;
+  let child;
   try {
     await new Promise((done, fail) => {
       server.once('error', fail);
@@ -58,7 +66,7 @@ export async function runPage({ html, query, size = '1280,720', script, store })
     child = spawn(browser, [...flags, `http://127.0.0.1:${server.address().port}/?${query}`], { stdio: 'ignore' });
     child.once('error', finish.fail);
     child.once('exit', (code) => finish.fail(new Error(`Browser exited too early (${code})`)));
-    timer = setTimeout(() => finish.fail(new Error(`Timed out after ${TIMEOUT_MS / 1000} seconds`)), TIMEOUT_MS);
+    watch();
     return await completed;
   } finally {
     clearTimeout(timer);

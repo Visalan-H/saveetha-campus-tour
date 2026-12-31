@@ -66,7 +66,7 @@ import { CLIP_SECONDS } from '../src/canteen-clips.js';
 import '../canteen-audio.js';
 import { POSTER, posterPlace, trunkSection } from '../src/tree-posters.js';
 import { alarmDistance, buildAnimals, placeSquirrels } from '../src/animals.js';
-import { ambienceAt, revsAt } from '../src/sounds.js';
+import { ambienceAt, createSounds, revsAt } from '../src/sounds.js';
 import { VEHICLES, createGarage, parked, parkVehicle, vehicleBox, vehicleNear } from '../src/vehicles.js';
 import { MAP_PLACES, mapToWorld, nearestStand, placeLabels, worldToMap } from '../src/map.js';
 import { TOUR_STOPS, createTourRun } from '../src/guided-tour.js';
@@ -2105,6 +2105,26 @@ const testWalker = (world, options = {}) => new TestWalker(new PerspectiveCamera
 const steps = (walker, seconds) => { for (let i = 0; i < seconds * 60; i++) walker.update(1 / 60); };
 const fakeBicycle = () => ({ parked: 0, update() {}, park() { this.parked++; } });
 
+test('the soles of a standing visitor rest on the drawn ground', () => {
+  const avatar = createWalkerAvatar('male'), walker = testWalker(openWorld(), { avatar });
+  walker.setThirdPerson(true);
+  const soles = () => {
+    avatar.group.updateMatrixWorld(true);
+    let lowest = Infinity;
+    avatar.group.traverseVisible((o) => { if (o.isMesh) lowest = Math.min(lowest, new THREE.Box3().setFromObject(o, true).min.y); });
+    return lowest;
+  };
+  for (const [place, { x, z }, drawn] of [
+    ['college drive', SPAWN.block, 0.05], ['ring road', SPAWN.clock, 0.05], ['lawn', SPAWN.ring, 0], ['dining court', SPAWN.secFood, 0.055], ['bench walk', SPAWN.canteenPath, WALK_LIFT],
+  ]) {
+    walker.enable();
+    Object.assign(walker.pos, { x, z });
+    walker.ground = floorAt(x, z);
+    steps(walker, 2);
+    assert.ok(Math.abs(soles() - drawn) < 0.006, `${place}: soles at ${soles().toFixed(3)} m on a surface at ${drawn} m`);
+  }
+});
+
 test('the bicycle speeds up, coasts, brakes and leans into its turns', () => {
   const ride = newRide(0), go = (input, seconds) => { for (let i = 0; i < seconds * 60; i++) stepRide(ride, { throttle: 0, steer: 0, sprint: false, ...input }, 1 / 60); };
   go({ throttle: 1 }, 4);
@@ -2679,6 +2699,47 @@ test('standing at the exact centre of a curved wall keeps a real position', () =
   const p = { x: 5, z: -3 };
   assert.equal(pushOutOfArc(p, 0.35, { x: 5, z: -3, rIn: 17.2, rOut: 17.7, mid: 0.1, half: 0.8 }), false);
   assert.deepEqual(p, { x: 5, z: -3 });
+});
+
+test('menu taps tick and jumps swish, only while the campus can be heard', () => {
+  const made = [], listeners = {}, added = [];
+  // Every audio node takes any setting or call, and the sources are counted.
+  const node = (kind) => {
+    if (kind) made.push(kind);
+    const param = new Proxy({}, { get: () => () => {}, set: () => true });
+    return new Proxy({}, { get: (_, key) => (['connect', 'start', 'stop'].includes(key) ? () => node() : param), set: () => true });
+  };
+  class AudioContext {
+    state = 'running'; sampleRate = 8; currentTime = 1; destination = node();
+    createBuffer() { return { getChannelData: () => new Float32Array(24) }; }
+    createGain() { return node(); }
+    createBiquadFilter() { return node(); }
+    createStereoPanner() { return node(); }
+    createOscillator() { return node('note'); }
+    createBufferSource() { return node('noise'); }
+  }
+  const kept = { window: globalThis.window, document: globalThis.document };
+  globalThis.window = { AudioContext, addEventListener: (type, run) => { listeners[type] = run; } };
+  globalThis.document = { addEventListener() {}, head: { append: (tag) => added.push(tag) } };
+  try {
+    let press;
+    const sounds = createSounds({ setAttribute() {}, addEventListener: (_, run) => { press = run; } });
+    const heard = (run) => { made.length = 0; run(); return made.join(); };
+    const tap = (menu, isTrusted = true) => () => listeners.click({ isTrusted, target: { closest: () => (menu ? {} : null) } });
+    assert.equal(heard(tap(true)), '', 'nothing before the first walk');
+    sounds.setActive(true);
+    listeners.pointerup();
+    assert.equal(heard(tap(true)), 'note');
+    assert.equal(heard(tap(false)), '', 'walking and driving controls stay quiet');
+    assert.equal(heard(tap(true, false)), '', 'a click made by the page is not a tap');
+    assert.equal(heard(() => sounds.jump()), 'noise');
+    sounds.setActive(false);
+    assert.equal(heard(tap(true)) + heard(() => sounds.jump()), '', 'the sky view is silent');
+    sounds.setActive(true);
+    press();
+    assert.equal(heard(tap(true)) + heard(() => sounds.jump()), '', 'muted');
+    assert.equal(added.length, 0, 'no sound file is fetched');
+  } finally { Object.assign(globalThis, kept); }
 });
 
 test('background sound follows the place', () => {

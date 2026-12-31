@@ -1,5 +1,5 @@
 import { towerRampHeight } from './ahs.js';
-import { RING, LOBBY, worldToBlock, interiorAt, inUpperGallery, GALLERY_FLOOR, collegeEntryHeight, templeHeight, hostelStepHeight, onRoadsideWalk, WALK_LIFT, pavingRise, onLakeRoad, frontWalkHeight } from './site.js';
+import { RING, LOBBY, worldToBlock, interiorAt, inUpperGallery, GALLERY_FLOOR, collegeEntryHeight, templeHeight, hostelStepHeight, onRoadsideWalk, WALK_LIFT, pavingRise, surfaceRise, onLakeRoad, frontWalkHeight } from './site.js';
 import { groundRise, lakeRoadHeight } from './terrain.js';
 import * as THREE from 'three';
 import { gardenHeight } from './garden-site.js';
@@ -24,6 +24,8 @@ const TAKEOFF = Math.sqrt(2 * GRAVITY * JUMP_APEX);
 const FAST_FALL_SPEED = -10.5;
 
 export const STANDING_HEIGHT = 1.72;
+// The straight legs of the figure reach this far below its own floor.
+const SOLE_DROP = 0.0325;
 export const ROLL_HEIGHT = 0.88;
 export const ROLL_EYE = 0.72;
 export const SEATED_EYE = 0.86;
@@ -431,6 +433,8 @@ export class WalkControls {
     this.ignoreHeldMove = false;
     // What is drawn trails the walker by this much after sitting, turning or standing.
     this.trail = { x: 0, y: 0, z: 0 };
+    // How far the figure stands above the walk height, so its soles rest on the drawn surface.
+    this.footLift = 0;
     this.swivel = null;
     this.legLift = 0;
     this._seatKey = '';
@@ -644,7 +648,7 @@ export class WalkControls {
 
   // Where the walker stands and looks, before a scene moves them.
   standing() {
-    return { x: this.pos.x, y: this.ground, z: this.pos.z, yaw: this.avatarYaw, look: this.yaw, pitch: this.pitch, fov: this.camera.fov };
+    return { x: this.pos.x, y: this.ground + this.footLift, z: this.pos.z, yaw: this.avatarYaw, look: this.yaw, pitch: this.pitch, fov: this.camera.fov };
   }
 
   startBoarding(entering, start) {
@@ -1429,6 +1433,9 @@ export class WalkControls {
       this.mount.inside?.(this.boarding.cab, this.boarding.driver);
       this.avatarYaw = scene.yaw;
     }
+    // A bench or a step is drawn at its walk height, and a seat holds the hips instead of the soles.
+    const footLift = Math.max(0, surfaceRise(x, z) - rise) + (this.ride || this.seated ? 0 : SOLE_DROP);
+    this.footLift = dt > 0 ? this.footLift + (footLift - this.footLift) * (1 - Math.exp(-14 * dt)) : footLift;
     if (this.avatar) {
       const drives = spec?.cabin ? spec.eye.x : 0, facing = this.ride?.heading ?? 0;
       this.avatar.group.visible = scene ? !this.boarding.driver : this.thirdPerson;
@@ -1436,7 +1443,7 @@ export class WalkControls {
       if (!drives || this.thirdPerson || scene) {
         this.avatar.update({
           x: seenX + Math.cos(facing) * drives,
-          y: currentFeet + (this.ride?.rise ?? 0),
+          y: currentFeet + (this.ride?.rise ?? this.footLift),
           z: seenZ - Math.sin(facing) * drives,
           yaw: this.ride ? this.ride.heading : this.avatarYaw,
           ride: this.ride,

@@ -132,7 +132,7 @@ function bikeRig(kind) {
 }
 
 function carRig(kind) {
-  const spec = VEHICLES[kind], { hull, wheels, wingMirrors, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, drive } = carPieces(kind), group = new THREE.Group();
+  const spec = VEHICLES[kind], { hull, wheels, wingMirrors, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, gps, drive } = carPieces(kind), group = new THREE.Group();
   const chassis = new THREE.Group(), body = new THREE.Group();
   chassis.rotation.y = Math.PI;
   group.add(chassis);
@@ -255,26 +255,50 @@ function carRig(kind) {
   fireGlow.visible = false;
   body.add(hoodPivot, engineBay, bootPivot, bootBay, sootPatch, fireGlow);
 
-  // Pooled engine smoke puffs and fiery sparks rising from under the front hood.
+  // Pooled engine smoke puffs, cartoon fireballs, and radial sparks bursting from under the front hood.
   const smokeGroup = new THREE.Group();
   smokeGroup.position.set(0, 0.88, 1.52);
   smokeGroup.visible = false;
-  const smokeGeo = new THREE.IcosahedronGeometry(0.16, 1);
+  const smokeGeo = new THREE.IcosahedronGeometry(0.18, 1);
   const smokeMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.45, depthWrite: false });
-  const puffs = Array.from({ length: 14 }, (_, i) => {
+  const puffs = Array.from({ length: 24 }, (_, i) => {
     const m = new THREE.Mesh(smokeGeo, smokeMat);
-    m.userData = { phase: i / 14, driftX: Math.sin(i * 2.3) * 0.24, driftZ: Math.cos(i * 1.9) * 0.18 };
+    const angle = (i / 24) * Math.PI * 2 + (i % 3) * 0.37;
+    const radial = 0.45 + (i % 4) * 0.22;
+    m.userData = {
+      phase: i / 24,
+      lightPhase: i / 14,
+      driftX: Math.sin(i * 2.3) * 0.22,
+      driftZ: Math.cos(i * 1.9) * 0.16,
+      dirX: Math.cos(angle) * radial,
+      dirZ: Math.sin(angle) * radial * 0.82,
+      baseX: Math.cos(angle) * 0.36,
+      baseZ: Math.sin(angle) * 0.24,
+      loft: 0.75 + (i % 5) * 0.16,
+    };
     smokeGroup.add(m);
     return m;
   });
   const emberGroup = new THREE.Group();
-  emberGroup.position.set(0, 0.9, 1.48);
+  emberGroup.position.set(0, 0.9, 1.5);
   emberGroup.visible = false;
-  const emberGeo = new THREE.OctahedronGeometry(0.05, 0);
-  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff7b1c, transparent: true, opacity: 0.9, depthWrite: false });
-  const embers = Array.from({ length: 10 }, (_, i) => {
+  const fireballGeo = new THREE.IcosahedronGeometry(0.22, 1);
+  const fireballMats = [0xff3b14, 0xff8c1a, 0xffe047].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92, depthWrite: false }));
+  const fireballs = Array.from({ length: 8 }, (_, i) => {
+    const m = new THREE.Mesh(fireballGeo, fireballMats[i % fireballMats.length]);
+    m.renderOrder = 1;
+    const angle = (i / 8) * Math.PI * 2 + 0.25;
+    m.userData = { phase: i / 8, dirX: Math.cos(angle), dirZ: Math.sin(angle) * 0.85, loft: 0.65 + (i % 3) * 0.22 };
+    emberGroup.add(m);
+    return m;
+  });
+  const emberGeo = new THREE.OctahedronGeometry(0.075, 0);
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.95, depthWrite: false });
+  const embers = Array.from({ length: 12 }, (_, i) => {
     const m = new THREE.Mesh(emberGeo, emberMat);
-    m.userData = { phase: i / 10, driftX: Math.sin(i * 3.1) * 0.34, driftZ: Math.cos(i * 2.7) * 0.26 };
+    m.renderOrder = 1;
+    const angle = (i / 12) * Math.PI * 2 + 0.15;
+    m.userData = { phase: i / 12, dirX: Math.cos(angle), dirZ: Math.sin(angle) * 0.9, arc: 0.95 + (i % 4) * 0.22 };
     emberGroup.add(m);
     return m;
   });
@@ -316,18 +340,42 @@ function carRig(kind) {
       const smoke = ride.smokeLevel || 0;
       smokeGroup.visible = smoke > 0.02;
       if (smokeGroup.visible) {
-        smokeClock += Math.max(0, dt) * (0.65 + smoke * 0.85 + flare * 0.9);
-        // Once stalled, keep thick soot-black smoke permanently; cranking adds fiery embers on top.
+        smokeClock += Math.max(0, dt) * (0.7 + smoke * 0.85 + flare * 1.15);
+        // Once stalled, keep a wide, billowy cartoon soot cloud permanently; cranking blows it wider with fireballs.
         const stalled = Boolean(ride.stalled);
-        const shade = stalled ? 0.055 : THREE.MathUtils.lerp(0.84, 0.2, Math.min(1, ride.damage * 1.05)) * (1 - flare * 0.68);
-        smokeMat.color.setRGB(shade + flare * 0.09, shade + flare * 0.02, shade + (stalled ? 0 : 0.03 * (1 - ride.damage) * (1 - flare)));
-        smokeMat.opacity = stalled ? Math.min(0.92, 0.82 + flare * 0.1) : Math.min(0.86, smoke * 0.62 + flare * 0.24);
-        const speedBack = THREE.MathUtils.clamp(ride.speed * 0.08, -0.5, 1.1);
-        for (const p of puffs) {
-          const { phase, driftX, driftZ } = p.userData;
-          const u = (smokeClock + phase) % 1;
-          p.position.set(driftX * u * (1.4 + flare * 0.4), u * (0.9 + smoke * 0.9 + flare * 0.55), driftZ * u - speedBack * u);
-          p.scale.setScalar((0.45 + u * 1.55) * (0.6 + smoke * 0.6 + flare * 0.38));
+        const shade = stalled ? 0.065 : THREE.MathUtils.lerp(0.84, 0.2, Math.min(1, ride.damage * 1.05)) * (1 - flare * 0.68);
+        smokeMat.color.setRGB(shade + flare * 0.11, shade + flare * 0.03, shade + (stalled ? 0 : 0.03 * (1 - ride.damage) * (1 - flare)));
+        smokeMat.opacity = stalled ? Math.min(0.95, 0.86 + flare * 0.09) : Math.min(0.86, smoke * 0.62 + flare * 0.24);
+        const speedBack = THREE.MathUtils.clamp(ride.speed * 0.03, -0.22, 0.36);
+        const wide = 1.15 + flare * 0.65;
+        for (let i = 0; i < puffs.length; i++) {
+          const p = puffs[i];
+          const active = stalled || i < 14;
+          p.visible = active;
+          if (!active) continue;
+          const { phase, lightPhase, driftX, driftZ, dirX, dirZ, baseX, baseZ, loft } = p.userData;
+          if (stalled) {
+            const u = (smokeClock + phase) % 1;
+            const burst = Math.pow(u, 0.55);
+            const dome = Math.sin(u * Math.PI);
+            const backBase = baseZ < 0 ? baseZ * 0.35 : baseZ;
+            const backDir = dirZ < 0 ? dirZ * 0.32 : dirZ;
+            p.position.set(
+              baseX + dirX * burst * wide,
+              0.05 + burst * (0.85 + smoke * 0.75 + flare * 0.65) * loft,
+              backBase + backDir * burst * wide - speedBack * u,
+            );
+            p.scale.setScalar((0.75 + dome * 1.65 + u * 0.45) * (1 + flare * 0.42));
+          } else {
+            const u = (smokeClock + lightPhase) % 1;
+            const backDrift = driftZ < 0 ? driftZ * 0.55 : driftZ;
+            p.position.set(
+              driftX * u * 1.35,
+              u * (0.85 + smoke * 0.85),
+              backDrift * u - speedBack * u,
+            );
+            p.scale.setScalar((0.4 + u * 1.38) * (0.58 + smoke * 0.55));
+          }
         }
       }
 
@@ -360,18 +408,32 @@ function carRig(kind) {
         }
       }
 
-      // Trying to drive a stalled car sputters fiery embers and orange glow from the engine bay.
+      // Trying to drive a stalled car pops a wide, cartoony small-explosion burst of fireballs and sparks.
       const fiery = Boolean(ride.stalled) && flare > 0.04;
       fireGlow.visible = emberGroup.visible = fiery;
       if (fiery) {
         const pulse = 0.72 + 0.28 * Math.sin(smokeClock * 26);
-        glowMat.opacity = flare * 0.75 * pulse;
-        emberMat.opacity = Math.min(0.95, flare * 0.95);
+        glowMat.opacity = flare * 0.82 * pulse;
+        emberMat.opacity = Math.min(0.98, flare * 0.98);
+        for (let i = 0; i < fireballMats.length; i++) fireballMats[i].opacity = Math.min(0.95, flare * 0.92);
+        for (const fb of fireballs) {
+          const { phase, dirX, dirZ, loft } = fb.userData;
+          const u = (smokeClock * 1.45 + phase) % 1;
+          const pop = Math.sin(u * Math.PI);
+          const r = Math.pow(u, 0.5) * (0.72 + flare * 0.45);
+          const backDir = dirZ < 0 ? dirZ * 0.45 : dirZ;
+          fb.position.set(dirX * r, 0.08 + pop * (0.62 + flare * 0.45) * loft, backDir * r);
+          fb.scale.setScalar(Math.max(0.15, (0.55 + pop * 1.45) * (0.8 + flare * 0.45)));
+          fb.rotation.set(u * 4, u * 5, u * 3);
+        }
         for (const e of embers) {
-          const { phase, driftX, driftZ } = e.userData;
-          const u = (smokeClock * 1.7 + phase) % 1;
-          e.position.set(driftX * u * 1.3, u * (0.55 + flare * 0.75), driftZ * u);
-          e.scale.setScalar(Math.max(0.15, (1 - u * 0.75) * (0.7 + flare * 0.85)));
+          const { phase, dirX, dirZ, arc } = e.userData;
+          const u = (smokeClock * 1.9 + phase) % 1;
+          const r = Math.pow(u, 0.65) * (0.95 + flare * 0.55);
+          const backDir = dirZ < 0 ? dirZ * 0.45 : dirZ;
+          e.position.set(dirX * r, 0.1 + u * (1.25 + flare * 0.65) * arc - 1.35 * u * u, backDir * r);
+          e.scale.setScalar(Math.max(0.18, (1 - u * 0.72) * (0.85 + flare * 0.85)));
+          e.rotation.set(u * 9, u * 7, 0);
         }
       }
     },
@@ -386,6 +448,7 @@ function carRig(kind) {
     },
     setDriverGender,
     mirrorMat,
+    gps,
     spec,
   };
 }
@@ -440,6 +503,7 @@ export function createGarage(parent, { onChange } = {}) {
         door: rig.door,
         setDriverGender: rig.setDriverGender,
         mirrorMat: rig.mirrorMat,
+        gps: rig.gps,
         update(x, y, z, ride, dt) {
           rig.group.visible = true;
           rig.group.position.set(x, y + bikeBumpLift(ride) + bikeFallDrop(ride), z);

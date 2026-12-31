@@ -396,6 +396,7 @@
   #explorer .looks { flex-wrap: wrap; }
   #fade { position: fixed; inset: 0; z-index: 1; background: #04070d; opacity: 0; pointer-events: none; transition: opacity .28s ease; }
   #fade.on { opacity: 1; }
+  .graphics { margin: 8px 12px 0; font-size: 12px; opacity: 0.8; }
   #dizzy-stars{position:fixed;z-index:3;top:0;left:50%;width:min(760px,96vw);height:100px;transform:translateX(-50%);pointer-events:none;background:radial-gradient(ellipse 76% 74% at 50% 0%,rgba(253,224,71,.24),transparent 75%)}
   #dizzy-stars[hidden]{display:none}
   #dizzy-stars svg{position:absolute;left:50%;top:30px;width:34px;height:34px;margin:-17px 0 0 -17px;filter:drop-shadow(0 0 8px rgba(253,224,71,.85)) drop-shadow(0 2px 4px rgba(0,0,0,.4));will-change:transform,opacity}
@@ -912,6 +913,13 @@
       <button type="button" data-look="golden" aria-pressed="false" title="Golden hour (L)">Golden hour</button>
       <button type="button" data-look="night" aria-pressed="false" title="Night (L)">Night</button>
       <button type="button" data-look="rain" aria-pressed="false" title="After rain (L)">After rain</button>
+    </div>
+    <p class="graphics" id="graphics">Graphics. A change reopens the tour.</p>
+    <div class="looks" role="group" aria-labelledby="graphics">
+      <button type="button" data-graphics="" aria-pressed="true" title="Match this device">Auto</button>
+      <button type="button" data-graphics="low" aria-pressed="false" title="Highest frame rate">Smooth</button>
+      <button type="button" data-graphics="mid" aria-pressed="false" title="Balanced">Standard</button>
+      <button type="button" data-graphics="high" aria-pressed="false" title="Most detail">Ultra</button>
     </div>
     <button class="for-touch" id="full-screen" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
     <button class="report" id="tour-start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>Guided tour</button>
