@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gripArm, pressArm } from './hands.js';
 import { carTelemetry } from './bicycle.js';
 import { cut, sink, whole } from './shell.js';
 import { makeCanvas, canvasTexture } from './textures.js';
+import { NIGHT } from './materials.js';
 import { skin, loft, pipe, turned, Parts, RUBBER, PLASTIC, GLOSS, CHROME } from './loft.js';
 
 // The cabin a driver sees from inside: dashboard, wheel, dials, pillars, roof
@@ -12,8 +12,8 @@ import { skin, loft, pipe, turned, Parts, RUBBER, PLASTIC, GLOSS, CHROME } from 
 const SEAT_X = -0.36;
 const CLOTH = { rough: [0.92, 0] }, VINYL = { rough: [0.66, 0] };
 const BLACK = '#141517', DARK = '#202225', GREY = '#3a3c3f', SAND = '#a39a89', LINING = '#b3aea2';
-const WHEEL = { y: 0.86, z: 0.44, r: 0.178, tilt: 0.42 };
-const DIALS = { y: 0.982, z: 0.6, w: 0.29, h: 0.097, tilt: 0.16 };
+const WHEEL = { y: 0.818, z: 0.44, r: 0.174, tilt: 0.42 };
+const DIALS = { y: 0.996, z: 0.6, w: 0.29, h: 0.097, tilt: 0.16 };
 const SCREEN = { y: 0.93, z: 0.584, w: 0.225, h: 0.128, tilt: 0.1 };
 const TOP_KMH = 80, SWEEP = 2.2;
 
@@ -114,7 +114,7 @@ function dashboard(parts) {
   across([[0.59, 0.86], [0.598, 0.8], [0.612, 0.775]], '#5a5349', VINYL);
   across([[0.612, 0.775], [0.6, 0.768], [0.61, 0.72], [0.65, 0.63], [0.74, 0.5], [0.8, 0.3]], GREY, VINYL);
   // Hood over the dials.
-  parts.add(loft([[0.93, 0.86, 0.12, 0.012, 3], [0.95, 0.76, 0.165, 0.045, 3], [0.972, 0.66, 0.176, 0.066, 3.4], [0.98, 0.566, 0.178, 0.07, 3.6], [0.98, 0.556, 0.172, 0.065, 3.6], [0.98, 0.568, 0.163, 0.057, 3.6], [0.98, 0.612, 0.158, 0.053, 3.6]], { x: SEAT_X, sides: 32, steps: 3 }), BLACK, VINYL);
+  parts.add(loft([[0.942, 0.86, 0.12, 0.012, 3], [0.962, 0.76, 0.165, 0.045, 3], [0.984, 0.66, 0.176, 0.066, 3.4], [0.994, 0.566, 0.178, 0.07, 3.6], [0.994, 0.556, 0.172, 0.065, 3.6], [0.994, 0.568, 0.163, 0.057, 3.6], [0.994, 0.612, 0.158, 0.053, 3.6]], { x: SEAT_X, sides: 32, steps: 3 }), BLACK, VINYL);
   const box = (w, h, d, x, y, z, colour, finish = PLASTIC, tilt = 0) => parts.add(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour, finish);
   const ring = (w, h, r, x, y, z, colour, finish) => parts.add(loft([[y, z, w, h, 5], [y, z - 0.008, w, h, 5], [y, z - 0.008, w - r, h - r, 5], [y, z + 0.004, w - r, h - r, 5]], { x, sides: 28, steps: 1 }), colour, finish);
   // Air vents: a bright frame round dark slats.
@@ -211,16 +211,36 @@ export function cockpit(shape, body, one) {
   const lit = new THREE.Group(), facing = (g, { y, z, tilt }, x) => g.rotateX(-tilt).rotateY(Math.PI).translate(x, y, z);
   const sheet = (g, v0, v1) => { const { uv } = g.attributes; for (let i = 0; i < 4; i++) uv.setY(i, v0 + (v1 - v0) * uv.getY(i)); return g; };
   const face = new THREE.MeshBasicMaterial(typeof document === 'undefined' ? { color: '#28333a' } : { map: displays(), color: '#b9b9b9' });
-  lit.add(new THREE.Mesh(mergeGeometries([
+  lit.add(new THREE.Mesh(
     facing(sheet(new THREE.PlaneGeometry(DIALS.w, DIALS.h), 440 / 696, 1), DIALS, SEAT_X),
-    facing(sheet(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), 0, 436 / 696), SCREEN, 0),
-  ]), face));
+    face,
+  ));
+  // Center infotainment screen: backed by a live campus GPS canvas texture when running in the browser.
+  let gps = null;
+  const gpsBase = new THREE.Color(typeof document === 'undefined' ? '#28333a' : '#ffffff');
+  let gpsMat;
+  const syncGpsNight = () => gpsMat.color.copy(gpsBase).multiplyScalar(1 - 0.82 * NIGHT.value);
+  if (typeof document !== 'undefined') {
+    const gc = makeCanvas(384, 224), gCtx = gc.getContext('2d');
+    gCtx.fillStyle = '#0c1115';
+    gCtx.fillRect(0, 0, 384, 224);
+    const gTex = canvasTexture(gc, { repeat: false });
+    gpsMat = new THREE.MeshBasicMaterial({ map: gTex });
+    syncGpsNight();
+    lit.add(new THREE.Mesh(facing(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), SCREEN, 0), gpsMat));
+    gps = { ctx: gCtx, tex: gTex, width: 384, height: 224 };
+  } else {
+    gpsMat = face.clone();
+    syncGpsNight();
+    lit.add(new THREE.Mesh(facing(sheet(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), 0, 436 / 696), SCREEN, 0), gpsMat));
+  }
   const needleMat = new THREE.MeshBasicMaterial({ color: '#dc2626' });
   const needleGeo = new THREE.PlaneGeometry(0.0024, 0.036).translate(0, 0.014, 0);
   const tachoNeedle = new THREE.Mesh(needleGeo, needleMat);
   const pivot = new THREE.Group();
   pivot.position.set(SEAT_X, DIALS.y, DIALS.z);
-  pivot.rotation.set(DIALS.tilt, Math.PI, 0, 'YXZ');
+  // Match `facing()` (rotateX(-tilt) then rotateY(PI)) so needles & digital speedo stay coplanar in front of the dial sheet.
+  pivot.rotation.set(-DIALS.tilt, Math.PI, 0, 'YXZ');
   // Left O gets the live red RPM needle.
   tachoNeedle.position.set((230 / 768 - 0.5) * DIALS.w, (0.5 - 132 / 256) * DIALS.h, 0.002);
   pivot.add(tachoNeedle);
@@ -231,15 +251,15 @@ export function cockpit(shape, body, one) {
     const dc = makeCanvas(256, 256);
     digCtx = dc.getContext('2d');
     digTex = canvasTexture(dc, { repeat: false });
-    const digMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.084, 0.084), new THREE.MeshBasicMaterial({ map: digTex }));
-    digMesh.position.set((538 / 768 - 0.5) * DIALS.w, (0.5 - 132 / 256) * DIALS.h, 0.0038);
+    const digMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.086, 0.086), new THREE.MeshBasicMaterial({ map: digTex }));
+    digMesh.position.set((538 / 768 - 0.5) * DIALS.w, (0.5 - 132 / 256) * DIALS.h, 0.0025);
     pivot.add(digMesh);
 
     const lc = makeCanvas(96, 192);
     ledCtx = lc.getContext('2d');
     ledTex = canvasTexture(lc, { repeat: false });
     const ledMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.08), new THREE.MeshBasicMaterial({ map: ledTex }));
-    ledMesh.position.set(0, (0.5 - 132 / 256) * DIALS.h, 0.0038);
+    ledMesh.position.set(0, (0.5 - 132 / 256) * DIALS.h, 0.0025);
     pivot.add(ledMesh);
   }
   const drawCluster = (ride, speed) => {
@@ -266,13 +286,13 @@ export function cockpit(shape, body, one) {
         digCtx.textBaseline = 'middle';
         digCtx.fillStyle = stalled ? '#c53030' : '#9ca3af';
         digCtx.font = '700 32px ui-monospace, monospace';
-        digCtx.fillText(label, 128, 72);
-        digCtx.fillStyle = '#f3f4f6';
-        digCtx.font = '700 76px ui-monospace, monospace';
-        digCtx.fillText(String(kmh), 128, 142);
-        digCtx.fillStyle = '#7c848e';
-        digCtx.font = '600 24px ui-monospace, monospace';
-        digCtx.fillText('km/h', 128, 192);
+        digCtx.fillText(label, 128, 66);
+        digCtx.fillStyle = '#ffffff';
+        digCtx.font = '700 84px ui-monospace, monospace';
+        digCtx.fillText(String(kmh), 128, 132);
+        digCtx.fillStyle = '#9ca3af';
+        digCtx.font = '600 26px ui-monospace, monospace';
+        digCtx.fillText('km/h', 128, 188);
         digTex.needsUpdate = true;
       }
     }
@@ -333,7 +353,7 @@ export function cockpit(shape, body, one) {
   // The driver's arms and seated body, seen from the driver's own eyes only.
   const elbowPos = (side) => new THREE.Vector3(side * 0.25, -0.1, -0.34).applyAxisAngle(new THREE.Vector3(1, 0, 0), -WHEEL.tilt);
   const buildArm = (side) => {
-    const p = new Parts(), a = 0.3;
+    const p = new Parts(), a = 0.4;
     gripArm(p, { hand: [side * Math.cos(a) * WHEEL.r, Math.sin(a) * WHEEL.r, 0], along: [-side * Math.sin(a), Math.cos(a), 0], elbow: elbowPos(side).toArray(), side, skin: '#b8835c', sleeve: '#f8fafc' });
     return one(p.build());
   };
@@ -401,8 +421,11 @@ export function cockpit(shape, body, one) {
     },
     mirrors,
     mirrorMat,
+    gps,
+    gpsMat,
     // Turns the wheel with the front tyres and drives the left RPM needle, right digital speedo, tell-tales, and horn arm reach.
     drive(steer, speed, ride) {
+      syncGpsNight();
       wheel.rotation.z = -steer * 7;
       // Left hand follows the rim; right hand opens flat and presses straight onto the center horn boss when honking.
       const follow = THREE.MathUtils.clamp(-steer * 1.2, -0.4, 0.4);

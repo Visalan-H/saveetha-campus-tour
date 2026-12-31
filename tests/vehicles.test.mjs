@@ -11,6 +11,8 @@ import { carSurfaceAt, createDriftEffects } from '../src/car-drift.js';
 import { createGarage, parkVehicle, vehicleBox, VEHICLES } from '../src/vehicles.js';
 import { carPieces } from '../src/cars.js';
 import { bikePieces } from '../src/bikes.js';
+import { NIGHT } from '../src/materials.js';
+import { createCampusMap } from '../src/map.js';
 
 const EXIT_DISTANCE = 15;
 const MAX_REVERSALS = 2;
@@ -508,6 +510,60 @@ test('side scrapes bend left and right car mirrors independently and break them 
   assert.ok(pieces.wingMirrors?.L?.pivot && pieces.wingMirrors?.R?.pivot, 'expected articulated left and right wing mirrors');
   assert.ok(pieces.wingMirrors.L.cap && pieces.wingMirrors.R.cap, 'expected painted mirror caps');
   assert.ok(pieces.wingMirrors.L.live && pieces.wingMirrors.R.live, 'expected live 1st-person mirror glass');
+});
+
+test('1st-person car cluster stays coplanar in front of the dial sheet and exposes GPS hook', () => {
+  const pieces = carPieces('saloon');
+  const lit = pieces.cabin[1];
+  const steering = pieces.cabin[2];
+  const pivot = lit.children.find((c) => c.isGroup && Math.abs(c.rotation.y - Math.PI) < 0.01 && c.children.length > 0);
+  assert.ok(pivot, 'expected dial pivot group in 1st-person car cockpit');
+  assert.ok(pivot.rotation.x < 0, `dial pivot tilt (${pivot.rotation.x}) should match -DIALS.tilt so speedometer sits in front of the dial face`);
+  // Project the top of the steering wheel rim from the driver's eye onto the dial plane:
+  // it must clear the bottom of the "km/h" label so the full digital speedometer stays unobstructed.
+  const eyeY = VEHICLES.saloon.eye.y;
+  const eyeZ = -VEHICLES.saloon.eye.z;
+  const rimTopY = steering.position.y + 0.174 * Math.cos(steering.rotation.x) + 0.0165;
+  const rimTopZ = steering.position.z + 0.174 * Math.sin(steering.rotation.x);
+  const projectedRimTopY = eyeY + (rimTopY - eyeY) * ((pivot.position.z - eyeZ) / (rimTopZ - eyeZ));
+  const kmhBottomY = pivot.position.y + (0.5 - 132 / 256) * 0.097 + (0.5 - 201 / 256) * 0.086;
+  assert.ok(
+    projectedRimTopY < kmhBottomY - 0.005,
+    `steering wheel rim top (${projectedRimTopY.toFixed(4)}) should clear km/h bottom (${kmhBottomY.toFixed(4)}) from the driver seat`,
+  );
+  const mapSource = readFileSync('src/map.js', 'utf8');
+  assert.ok(mapSource.includes('drawGps('), 'campus map should expose drawGps for the car infotainment screen');
+
+  // Infotainment GPS screen darkens at night via NIGHT.
+  const dayR = pieces.gpsMat.color.r;
+  try {
+    NIGHT.value = 1;
+    pieces.drive(0, 0);
+    assert.ok(pieces.gpsMat.color.r < dayR * 0.3, `GPS screen should darken at night (day=${dayR.toFixed(3)}, night=${pieces.gpsMat.color.r.toFixed(3)})`);
+    NIGHT.value = 0;
+    pieces.drive(0, 0);
+    assert.ok(Math.abs(pieces.gpsMat.color.r - dayR) < 1e-6, 'GPS screen should restore full brightness by day');
+  } finally {
+    NIGHT.value = 0;
+    pieces.drive(0, 0);
+  }
+
+  // drawGps skips redraws when called again within 100 ms while moving.
+  const stubCtx = new Proxy({}, { get: () => () => {} });
+  const stubCanvas = () => ({ width: 0, height: 0, clientWidth: 100, getContext: () => stubCtx, addEventListener() {} });
+  const stubEl = () => ({ querySelector: () => stubCanvas(), addEventListener() {} });
+  const prevWin = globalThis.window, prevDoc = globalThis.document;
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.document = { createElement: () => stubCanvas() };
+  try {
+    const map = createCampusMap({ button: stubEl(), dialog: stubEl(), onJump() { return true; }, onMiss() {} });
+    assert.equal(map.drawGps(stubCtx, 384, 224, 0, 0, 0, 10, 1000), true, 'first drawGps call should render');
+    assert.equal(map.drawGps(stubCtx, 384, 224, 2, 0, 0, 12, 1050), false, 'drawGps should skip redraws within 100 ms');
+    assert.equal(map.drawGps(stubCtx, 384, 224, 4, 0, 0, 14, 1100), true, 'drawGps should redraw once 100 ms have elapsed');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
 });
 
 test('two-wheelers expose live mirrors, brace upright on light bumps, and fall with spinning wheels on hard impacts or over-lean', () => {

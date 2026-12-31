@@ -201,7 +201,7 @@ export function createCampusMap({ button, dialog, onJump, onMiss }) {
   const near = button.querySelector('canvas'), far = dialog.querySelector('canvas');
   const nearG = near.getContext('2d'), farG = far.getContext('2d');
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  let campus = null, here = { x: 0, z: 0, yaw: 0 }, drawn = '';
+  let campus = null, here = { x: 0, z: 0, yaw: 0 }, drawn = '', gpsDrawn = '', gpsAt = -Infinity;
 
   function drawFar() {
     const w = far.clientWidth, h = w * MAP_DEPTH / MAP_WIDTH;
@@ -257,6 +257,75 @@ export function createCampusMap({ button, dialog, onJump, onMiss }) {
         }
       }
       drawWalker(nearG, px / 2, px / 2, yaw, 9 * ratio);
+    },
+    // Live heading-up GPS view for the 1st-person car infotainment screen, reusing the campus map.
+    drawGps(g, w, h, x, z, yaw, kmh = 0, now = performance.now()) {
+      if (now - gpsAt < 100) return false;
+      const key = `${x.toFixed(1)},${z.toFixed(1)},${yaw.toFixed(2)},${kmh}`;
+      if (key === gpsDrawn) return false;
+      gpsAt = now;
+      gpsDrawn = key;
+      campus ||= drawCampus();
+      const rail = 44, topBar = 32;
+      const mapW = w - rail, mapH = h - topBar;
+      const cx = rail + mapW * 0.5, cy = topBar + mapH * 0.62;
+      const zoom = mapW / (NEAR_RADIUS * 1.9);
+      const k = zoom / DRAW_SCALE;
+
+      g.save();
+      g.beginPath();
+      g.rect(rail, topBar, mapW, mapH);
+      g.clip();
+      g.fillStyle = '#cfdcbd';
+      g.fillRect(rail, topBar, mapW, mapH);
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(yaw);
+      g.drawImage(campus, -(x - BOUND.minX) * zoom, -(z - BOUND.minZ) * zoom, campus.width * k, campus.height * k);
+      g.restore();
+
+      // Upright landmark labels near the car.
+      const cos = Math.cos(yaw), sin = Math.sin(yaw);
+      let nearest = null, bestD = Infinity;
+      for (const place of MAP_PLACES) {
+        const dx = place.x - x, dz = place.z - z;
+        const d = Math.hypot(dx, dz);
+        if (d < bestD) { bestD = d; nearest = place.name; }
+        if (d < NEAR_RADIUS * 0.95) {
+          const sx = cx + (dx * cos - dz * sin) * zoom;
+          const sy = cy + (dx * sin + dz * cos) * zoom;
+          if (sx > rail + 18 && sx < w - 18 && sy > topBar + 12 && sy < h - 10) {
+            drawLabel(g, place.name, sx, sy, 11);
+          }
+        }
+      }
+      drawWalker(g, cx, cy, 0, 11);
+      g.restore();
+
+      // Left bezel icon rail & slim top nav bar with nearest landmark + live km/h.
+      g.fillStyle = '#0c1115';
+      g.fillRect(0, 0, rail, h);
+      g.fillRect(rail, 0, mapW, topBar);
+      g.fillStyle = '#9aa8b2';
+      for (let i = 0; i < 4; i++) {
+        g.beginPath();
+        g.arc(rail * 0.5, 52 + i * 44, 9, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#4db4ff';
+      g.beginPath();
+      g.arc(rail * 0.5, 52, 9, 0, Math.PI * 2);
+      g.fill();
+      g.font = '600 13px "Segoe UI", Roboto, sans-serif';
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#e5edf2';
+      g.fillText(nearest || 'Campus GPS', rail + 12, topBar * 0.52);
+      g.textAlign = 'right';
+      g.font = '700 13px ui-monospace, monospace';
+      g.fillStyle = '#93c5fd';
+      g.fillText(`${kmh} km/h`, w - 12, topBar * 0.52);
+      return true;
     },
   };
 }

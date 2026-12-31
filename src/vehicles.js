@@ -132,7 +132,7 @@ function bikeRig(kind) {
 }
 
 function carRig(kind) {
-  const spec = VEHICLES[kind], { hull, wheels, wingMirrors, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, drive } = carPieces(kind), group = new THREE.Group();
+  const spec = VEHICLES[kind], { hull, wheels, wingMirrors, cabin, arms, driverBody, setDriverGender, mirrors, mirrorMat, gps, drive } = carPieces(kind), group = new THREE.Group();
   const chassis = new THREE.Group(), body = new THREE.Group();
   chassis.rotation.y = Math.PI;
   group.add(chassis);
@@ -448,6 +448,7 @@ function carRig(kind) {
     },
     setDriverGender,
     mirrorMat,
+    gps,
     spec,
   };
 }
@@ -502,6 +503,7 @@ export function createGarage(parent, { onChange } = {}) {
         door: rig.door,
         setDriverGender: rig.setDriverGender,
         mirrorMat: rig.mirrorMat,
+        gps: rig.gps,
         update(x, y, z, ride, dt) {
           rig.group.visible = true;
           rig.group.position.set(x, y + bikeBumpLift(ride) + bikeFallDrop(ride), z);

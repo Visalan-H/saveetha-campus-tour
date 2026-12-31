@@ -1359,7 +1359,14 @@ async function boot() {
     if (visitor) {
       const indoors = view === 'solai' || Boolean(interiorAtWorld(visitor));
       sounds.update(visitor.x, visitor.z, indoors, windTime.value);
-      if (mode === 'walk' && view !== 'solai') campusMap.update(walk.pos.x, walk.pos.z, walk.ride ? walk.ride.heading : walk.yaw);
+      if (mode === 'walk' && view !== 'solai') {
+        const heading = walk.ride ? walk.ride.heading : walk.yaw;
+        campusMap.update(walk.pos.x, walk.pos.z, heading);
+        const gps = walk.ride?.spec.cabin && !walk.thirdPerson ? walk.mount?.gps : null;
+        if (gps && campusMap.drawGps(gps.ctx, gps.width, gps.height, walk.pos.x, walk.pos.z, heading, Math.round(Math.abs(walk.ride.speed) * 3.6))) {
+          gps.tex.needsUpdate = true;
+        }
+      }
       if (walk.ride && !walk.vehicle && !walk.ride.pedalling && Math.abs(walk.ride.speed) > 1.5) {
         coasted += Math.abs(walk.ride.speed) * dt;
         if (coasted > 0.45) { coasted = 0; sounds.freewheel(); }
