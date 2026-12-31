@@ -9,8 +9,7 @@ export const DEVICES = [
   { name: 'Galaxy M32', browserName: 'chrome', deviceName: 'Samsung Galaxy M32', osVersion: '11.0', realMobile: true, tiers: ANDROID },
   { name: 'Moto G71 5G', browserName: 'chrome', deviceName: 'Motorola Moto G71 5G', osVersion: '11.0', realMobile: true, tiers: ANDROID },
   { name: 'Galaxy S23', browserName: 'chrome', deviceName: 'Samsung Galaxy S23', osVersion: '13.0', realMobile: true, tiers: ANDROID },
-  // Fails on some runs with a graphics error while the campus loads. Drop watch once that is fixed.
-  { name: 'iPhone 13', browserName: 'safari', deviceName: 'iPhone 13', osVersion: '17', realMobile: true, tiers: IPHONE, watch: true },
+  { name: 'iPhone 13', browserName: 'safari', deviceName: 'iPhone 13', osVersion: '17', realMobile: true, tiers: IPHONE },
   { name: 'iPhone 15', browserName: 'safari', deviceName: 'iPhone 15', osVersion: '17', realMobile: true, tiers: IPHONE },
   { name: 'Mac Safari', browserName: 'safari', os: 'OS X', osVersion: 'Sequoia', tiers: COMPUTER },
   // No graphics card, so high often runs out of time. That only warns. A page error still fails.
