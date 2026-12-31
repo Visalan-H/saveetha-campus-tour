@@ -184,15 +184,15 @@ function sign(c, r, w) {
   c.beginPath(); c.ellipse(560, 224, 52, 12, 0, 0, 7); c.fill();
   c.fillStyle = '#ffffff';
   c.textBaseline = 'alphabetic';
-  c.font = '500 70px sans-serif';
+  c.font = '500 80px sans-serif';
   c.fillText('SAVEETHA COLLEGE OF NURSING', 660, 122, 1180);
   c.fillStyle = '#e8a04a';
   c.fillRect(662, 140, 1176, 5);
   c.fillStyle = '#ffffff';
-  c.font = '40px sans-serif';
-  c.fillText('Approved by Indian Nursing Council', 850, 204, 680);
+  c.font = '42px sans-serif';
+  c.fillText('Approved by Indian Nursing Council', 830, 204, 680);
   c.font = 'italic 28px sans-serif';
-  c.fillText('Nurse to Excel', 1620, 204, 215);
+  c.fillText('Nurse to Excel', 1640, 204, 200);
   c.fillStyle = '#e9ecf2';
   c.beginPath(); c.arc(1918, 120, 58, 0, 7); c.fill();
   c.fillStyle = '#2b4a8c';
@@ -390,9 +390,11 @@ function porch(q, solid) {
 
   const cards = [face.build(), card(1.5, .75, -.7, 2.78, BACK + .12, [0, 256, 512, 256]), card(.72, .92, 1.1, 1.75, BACK + .1, [512, 256, 200, 256])];
   if (!low) cards.push(card(.8, .92, -7.2, 2.3, 2.92, [768, 256, 224, 256]));
-  const lights = [-.2, 2.2].map((v) => boxAt(2.2, .05, .09, v > 1 ? -2 : 1.6, CEIL - .25, v).toNonIndexed());
+  const lights = [[1.6, -.2], [-2, 2.2]].map(([u, v]) => boxAt(2.2, .05, .09, u, CEIL - .25, v).toNonIndexed());
   if (!low) for (const [u, v] of [[1.2, 2.6], [5, 1.3]]) {
     lights.push(new THREE.OctahedronGeometry(.34).scale(.8, 1.35, .8).translate(u, 2.55, v));
+    // The other points of the paper star.
+    for (const [w, h, d] of [[1.7, .5, .5], [.5, .5, 1.7]]) lights.push(new THREE.OctahedronGeometry(.34).scale(w, h, d).translate(u, 2.55, v));
     add(boxAt(.015, CEIL - 3, .015, u, (CEIL + 3) / 2, v), GREY);
   }
 
@@ -446,8 +448,8 @@ export function buildNursingCollege(scene, tex, q, { obbs, lamps }) {
   add(upper.build(), glazed(windows, windowGlow, 'nursing-windows'), 'nursing-walls');
   add(lower.build(), glazed(small, smallGlow, 'nursing-small-windows'), 'nursing-ground-wall');
   add(mergeGeometries(solids), groundShade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86 }), { reach: 1.8, floor: .75 }), 'nursing-solids');
-  add(roofTop, new THREE.MeshStandardMaterial({ map: drawn(256, 256, roofCoat, 200), color: '#ffffff', roughness: .95 }), 'nursing-roof', { cast: false });
-  add(entrance.floor, new THREE.MeshStandardMaterial({ map: drawn(256, 256, tiles, 201), color: '#ffffff', roughness: .7 }), 'nursing-porch-floor', { cast: false });
+  add(roofTop, new THREE.MeshStandardMaterial({ map: drawn(256, 256, roofCoat, 200), roughness: .95 }), 'nursing-roof', { cast: false });
+  add(entrance.floor, new THREE.MeshStandardMaterial({ map: drawn(256, 256, tiles, 201), roughness: .7 }), 'nursing-porch-floor', { cast: false });
   const board = drawn(2048, 512, sign, 202, { repeat: false });
   const signs = new THREE.MeshStandardMaterial({ map: board, color: board ? '#ffffff' : TEAL, roughness: .7, emissive: '#ffffff', emissiveMap: board });
   add(entrance.sign, glowAtNight(signs, .16), 'nursing-sign', { cast: false });
