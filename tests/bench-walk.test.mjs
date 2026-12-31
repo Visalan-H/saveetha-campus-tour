@@ -22,12 +22,12 @@ function triangles(scene) {
   scene.traverse((o) => { if (o.isMesh) count += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); });
   return count;
 }
-test('walk builds within budget and seats face the lawn', () => {
+test('walk builds within budget and seats face the road', () => {
   for (const tier of ['low', 'high']) {
     const { scene, obbs, lamps } = walk(tier);
     assert.ok(scene.children.length <= 10);
     assert.ok(triangles(scene) < 70000);
-    assert.equal(obbs.filter((o) => o.seat?.faceZ === -1).length, 13);
+    assert.equal(obbs.filter((o) => o.seat?.faceZ === 1).length, 13);
     assert.ok(obbs.every((o) => o.x > -180 && o.z + o.hv < 98));
     assert.equal(lamps.length, 5);
     const seat = obbs.find((o) => o.seat), p = { x: seat.x, z: seat.z };
@@ -46,4 +46,24 @@ test('stall fence leaves both entries open and stops walkers elsewhere', () => {
   assert.equal(fence.length, 3);
   for (const x of [-166, -176]) assert.ok(fence.every((o) => !pushOutOfObb({ x, z: 106.6 }, .3, o)));
   assert.ok(fence.some((o) => pushOutOfObb({ x: -159, z: 106.6 }, .3, o)));
+});
+test('stalls leave the spawn open and keep the truss under the roof sheet', () => {
+  const scene = new THREE.Scene();
+  const { obbs, circles } = buildFoodCourts(scene, { paving: slot, paint: slot, concrete: slot });
+  const spawn = { x: -166, z: 110 };
+  assert.ok(obbs.every((o) => !pushOutOfObb({ ...spawn }, .3, o)));
+  assert.ok(circles.every((c) => Math.hypot(c.x - spawn.x, c.z - spawn.z) > c.r + .3));
+  const stalls = scene.children.filter((o) => o.name.startsWith('road-food-'));
+  assert.equal(stalls.length, 4);
+  assert.ok(stalls.reduce((n, o) => n + triangles(o), 0) < 12000);
+  const sheet = (z) => 3.9 - Math.abs(z - 115) * .08;
+  const truss = scene.children.find((o) => o.material?.color?.getHex() === 0xe7e6dd).geometry.attributes.position;
+  let checked = 0;
+  for (let i = 0; i < truss.count; i++) {
+    const x = truss.getX(i), y = truss.getY(i), z = truss.getZ(i);
+    if (Math.abs(x + 166) > 19.2 || Math.abs(z - 115) > 7 || y < 2.9) continue;
+    assert.ok(y < sheet(z), `truss above the sheet at ${x}, ${y}, ${z}`);
+    checked++;
+  }
+  assert.ok(checked > 500);
 });

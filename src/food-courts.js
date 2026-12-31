@@ -579,53 +579,140 @@ export function buildFoodCourts(scene, tex) {
       for(let i=0;i<12;i++)box('green',.11,2.15,.98,-34,1.1,12+i);
       obstacle(-34,17.5,.15,12);
     } else if(f.id==='roadFood') {
-      // Tent, fence and furnishings follow night photos of December 2026; sizes are estimates.
+      // Shed, fence and kiosks follow night photos of December 2026; sizes are estimates.
       box('paving',39,.08,15,0,.04,0);
+      const painted=[], glow=[], net=[], signs=[];
+      const paint=(g,color)=>{
+        const c=new THREE.Color(color), n=g.index?g.toNonIndexed():g;
+        const values=new Float32Array(n.attributes.position.count*3);
+        for(let i=0;i<values.length;i+=3) c.toArray(values,i);
+        n.setAttribute('color',new THREE.BufferAttribute(values,3));
+        painted.push(transform(n));
+      };
+      const block=(color,w,h,d,x,y,z)=>paint(new THREE.BoxGeometry(w,h,d).translate(x,y,z),color);
+      const rail=(color,r,len,x,y,z,flat)=>paint(new THREE.CylinderGeometry(r,r,len,8).rotateZ(flat?Math.PI/2:0).translate(x,y,z),color);
+
+      // Chain mesh on round green posts with a top rail, open at the two entries.
       for (const [a,b] of [[-19,-12],[-8,-2],[2,19]]) {
-        for (let x=a; x<=b+.01; x+=2) box('green',.07,1.8,.07,x,.9,-8.4);
-        box('green',b-a,.06,.06,(a+b)/2,1.77,-8.4);
-        for (let x=a; x<b; x+=.22) box('green',.015,1.68,.015,x,.87,-8.4);
-        for (let y=.2; y<1.8; y+=.22) box('green',b-a,.015,.015,(a+b)/2,y,-8.4);
+        const bays=Math.ceil((b-a)/2.4);
+        for (let i=0; i<=bays; i++) rail('#3f8a62',.035,1.84,a+(b-a)*i/bays,.92,-8.4);
+        for (const y of [.12,1.8]) rail('#3f8a62',.024,b-a,(a+b)/2,y,-8.4,true);
+        const g=new THREE.PlaneGeometry(b-a,1.68).translate((a+b)/2,.96,-8.4), uv=g.attributes.uv;
+        for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)*(b-a)/.12,uv.getY(i)*14);
+        net.push(transform(g));
         obstacle((a+b)/2,-8.4,b-a,.1);
       }
-      for (const z of [-5.8,5.2]) for (const x of [-18,-12,-6,6,12,18]) post(x,z,3.35);
+
+      // A low-pitched sheet roof with its light steel truss underneath.
+      const roofY=z=>3.9-Math.abs(z)*.08;
+      const beam=(a,b,t=.05)=>{
+        const from=new THREE.Vector3(...a), to=new THREE.Vector3(...b);
+        const g=new THREE.BoxGeometry(t,t,from.distanceTo(to));
+        g.lookAt(to.clone().sub(from)); g.translate(...from.add(to).multiplyScalar(.5).toArray());
+        add('white',transform(g));
+      };
       for (const side of [-1,1]) {
-        const roof = new THREE.PlaneGeometry(39,6.9).rotateX(-Math.PI/2 + side*.14).translate(0,3.85,side*3.4);
-        add('fabric',transform(roof.toNonIndexed()));
+        const g=new THREE.PlaneGeometry(29.6,6.7).rotateX(-Math.PI/2).translate(4.3,0,side*3.35);
+        const p=g.attributes.position;
+        for (let i=0; i<p.count; i++) p.setY(i,roofY(p.getZ(i)));
+        g.computeVertexNormals(); add('block',transform(g));
       }
-      for (const x of [-18,-12,-6,0,6,12,18]) {
-        box('steel',.07,.08,12,x,3.36,0);
-        for (const side of [-1,1]) box('steel',.06,.07,6.2,x,3.75,side*3,side*.14);
-        box('lamp',.07,.06,4.2,x,3.25,0);
+      const frames=[-10,-4,4,10,18];
+      for (const z of [-5.8,5.2]) {
+        for (const x of frames) post(x,z,3.0);
+        const top=roofY(z)-.06, low=3.0;
+        beam([-10.4,top,z],[19,top,z],.07); beam([-10.4,low,z],[19,low,z],.07);
+        for (let x=-10.4, i=0; x<18.6; x+=.7, i++) beam([x,i%2?top:low,z],[Math.min(19,x+.7),i%2?low:top,z],.035);
       }
-      for (const x of [-15,-10,-5,5,10,15]) for (const z of [-2.6,1.2]) {
+      for (const x of frames) {
+        beam([x,3.0,-5.8],[x,3.0,5.2]);
+        for (const side of [-1,1]) beam([x,roofY(0)-.06,0],[x,roofY(6.7)-.06,side*6.7]);
+        for (const z of [-4,-2,0,2,4]) beam([x,3.0,z],[x,roofY(z)-.06,z],.035);
+        for (const [a,b] of [[-4,-2],[-2,0],[2,0],[4,2]]) beam([x,3.0,a],[x,roofY(b)-.06,b],.035);
+      }
+      for (const z of [-5.75,-1.6,2.6]) for (const x of [-7,1,7,14]) {
+        glow.push(transform(new THREE.BoxGeometry(1.2,.06,.06).translate(x,2.93,z)));
+        block('#55595a',1.3,.05,.11,x,2.98,z);
+      }
+
+      for (const x of [-6,6.8,13.6]) for (const z of [-2.6,1.2]) {
         box('dark',3.2,.08,.75,x,.79,z);
-        for (const dx of [-1.2,1.2]) for (const dz of [-.28,.28]) box('dark',.06,.75,.06,x+dx,.4,z+dz);
+        for (const dx of [-1.2,1.2]) box('steel',.07,.75,.07,x+dx,.4,z);
         obstacle(x,z,3.2,.75,{maxY:.84,surface:true});
         for (const dz of [-.8,.8]) {
           box('dark',3.2,.07,.3,x,.48,z+dz);
-          for (const dx of [-1.2,1.2]) box('dark',.06,.45,.06,x+dx,.25,z+dz);
+          for (const dx of [-1.2,1.2]) { box('steel',.06,.45,.06,x+dx,.25,z+dz); box('steel',.05,.05,.8,x+dx,.3,z+dz/2); }
           obstacle(x,z+dz,3.2,.3,{maxY:.52,surface:true,seat:{...faceDir(0,Math.sign(dz)),canTurn:true,table:true}});
         }
       }
-      stall(-14,5.6,5,3);
-      box('blue',4.8,.65,.08,-14,2.75,4.04);
-      box('maroon',3.2,.65,.08,-9.8,2.75,4.04);
+
+      // Two shut kiosks west of the shed: a blue one with its name board and a brown one.
+      for (const [x,w,body,shutter] of [[-13,4.2,'#1f6fbd','#2a80c8'],[-17.1,3.5,'#6b4434','#80503a']]) {
+        block(body,w,2.55,2.5,x,1.35,-4.6);
+        block('#2b3033',w+.3,.1,3,x,2.72,-4.75);
+        block(shutter,w-.5,1.4,.05,x,1.7,-5.87);
+        for (let y=1.08; y<2.36; y+=.14) block(body,w-.5,.02,.03,x,y,-5.9);
+        block('#c9c7bd',w-.2,.07,.3,x,.99,-5.98);
+        for (const dx of [-.5,.5]) block(body,.09,1.45,.1,x+dx*(w-.3),1.7,-5.9);
+        obstacle(x,-4.6,w,2.5);
+        for (const dx of [-.8,.8]) block('#4a4f52',.07,.55,.07,x+dx,3.0,-5.9);
+      }
+      // White cabinet by the fence.
+      block('#d8d9d3',.95,1.75,.5,3.4,.96,-7.55);
+      block('#777b7a',.04,1.55,.02,3.4,.96,-7.81);
+      obstacle(3.4,-7.55,.95,.5);
+      // Tied green sacks at the west end.
+      for (const [x,z,s] of [[-18.3,-7.4,1],[-17.55,-7.6,.85],[-17.9,-6.8,.9]]) {
+        paint(new THREE.SphereGeometry(.38,10,7).scale(s,.85*s,s).translate(x,.36*s,z),'#2f8c68');
+        paint(new THREE.ConeGeometry(.13*s,.24*s,7).translate(x,.76*s,z),'#3b9a75');
+        obstacle(x,z,.65*s,.65*s,{maxY:.7*s,surface:true});
+      }
+
+      // One sheet of lettering: the two name boards on top, the safety board below.
+      const plate=(w,h,x,y,z,u0,v0,u1,v1)=>{
+        const g=new THREE.PlaneGeometry(w,h), uv=g.attributes.uv;
+        for (let i=0; i<uv.count; i++) uv.setXY(i,u0+uv.getX(i)*(u1-u0),v0+uv.getY(i)*(v1-v0));
+        signs.push(transform(g.rotateY(Math.PI).translate(x,y,z)));
+      };
+      plate(2.5,1.0,-13,3.45,-5.94,0,.5,.625,1);
+      plate(1.9,.95,-17.1,3.45,-5.94,.625,.5,1,1);
+      for (const x of [-6,12.4]) plate(.62,.5,x,1.4,-8.46,0,0,.3,.5);
+      let lettering=null;
       if (typeof document !== 'undefined') {
-        const canvas=document.createElement('canvas'); canvas.width=1024; canvas.height=160;
-        const c=canvas.getContext('2d'); c.fillStyle='#522c87'; c.fillRect(0,0,1024,160);
-        c.fillStyle='#3c69a8'; c.fillRect(0,105,1024,55); c.fillStyle='white'; c.font='bold 100px sans-serif';
-        c.textAlign='center'; c.textBaseline='middle'; c.fillText('VEERA CATERING',512,75);
-        const map=new THREE.CanvasTexture(canvas); map.colorSpace=THREE.SRGBColorSpace;
-        const sign=new THREE.Mesh(new THREE.PlaneGeometry(4.7,.6),new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide}));
-        sign.position.set(-14,2.75,4); sign.rotation.y=Math.PI; sign.applyMatrix4(new THREE.Matrix4().makeRotationY(-angle)); sign.position.add(new THREE.Vector3(f.x,0,f.z));
-        sign.name='road-food-veera-sign'; scene.add(sign);
+        const canvas=document.createElement('canvas'); canvas.width=1024; canvas.height=512;
+        const c=canvas.getContext('2d'); c.textAlign='center'; c.textBaseline='middle';
+        c.fillStyle='#24308c'; c.fillRect(0,0,640,256);
+        c.strokeStyle='#8f9ad8'; c.lineWidth=8; c.strokeRect(12,12,616,232);
+        c.fillStyle='#f4f4f8'; c.font='bold 68px sans-serif'; c.fillText('வீரா கேட்டரிங்',320,88,580);
+        c.font='bold 62px sans-serif'; c.fillText('VEERA CATERING',320,186,590);
+        // The red board's lettering cannot be read, so it stays as pale bars.
+        c.fillStyle='#8e2a2c'; c.fillRect(640,0,384,256);
+        c.fillStyle='#d9b9b4'; c.fillRect(690,62,284,46); c.fillRect(730,146,204,30);
+        c.fillStyle='#f2cf1d'; c.fillRect(0,256,307,256);
+        c.fillStyle='#1c1c1a'; c.beginPath(); c.arc(153,342,62,0,Math.PI*2); c.fill();
+        c.fillStyle='#f2cf1d'; c.beginPath(); c.arc(153,342,34,0,Math.PI*2); c.fill();
+        c.fillStyle='#1c1c1a'; c.font='bold 34px sans-serif'; c.fillText('FOR YOUR SAFETY',153,458,290);
+        lettering=new THREE.CanvasTexture(canvas); lettering.colorSpace=THREE.SRGBColorSpace; lettering.anisotropy=8;
       }
-      for (const x of [-17,17]) {
-        box('yellow',.7,.7,.04,x,2.2,-8.3);
-        box('dark',.22,.22,.05,x,2.2,-8.33);
+
+      // Diamond mesh cut out of one tile; each wire is about 8 mm thick.
+      const size=32, texels=new Uint8Array(size*size*4);
+      for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
+        const wire=(x+y)%size<3 || (x-y+size)%size<3;
+        texels.set([255,255,255,wire?255:0],4*(y*size+x));
       }
-      for (const x of [-18.2,-17.7,-17.2]) box('green',.42,.65,.35,x,.37,4.6);
+      const weave=new THREE.DataTexture(texels,size,size);
+      Object.assign(weave,{wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,magFilter:THREE.LinearFilter,minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true,anisotropy:8,needsUpdate:true});
+      for (const [name,geos,material,cast] of [
+        ['painted',painted,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.7}),true],
+        ['tubes',glow,new THREE.MeshBasicMaterial({color:0xf2f5ff}),false],
+        ['mesh',net,new THREE.MeshStandardMaterial({map:weave,color:0x4f9a72,alphaTest:.12,side:THREE.DoubleSide,roughness:.6}),false],
+        ['signs',signs,new THREE.MeshStandardMaterial(lettering?{map:lettering,emissiveMap:lettering,emissive:0x3a3a3a,roughness:.6}:{color:0x24308c}),false],
+      ]) {
+        const joined=new THREE.Mesh(mergeGeometries(geos),material);
+        geos.forEach(g=>g.dispose());
+        joined.name='road-food-'+name; joined.castShadow=cast; joined.receiveShadow=true; scene.add(joined);
+      }
     } else if(f.id==='drumFood') {
       box('paving',19,.08,15,0,.04,0);
       for(const x of [-9,9]) for(const z of [-7,7]) post(x,z,3.5);
