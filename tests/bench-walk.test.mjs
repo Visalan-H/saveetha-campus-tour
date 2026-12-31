@@ -39,6 +39,15 @@ test('walk builds within budget and seats face the road', () => {
   }
   assert.ok(triangles(walk('low').scene) < triangles(walk('high').scene));
 });
+test('drums stand clear of benches and trees, on the road side', () => {
+  const { obbs } = walk('high'), drums = obbs.filter((o) => o.hu === .44);
+  assert.equal(drums.length, 3);
+  for (const d of drums) {
+    assert.ok(d.z > 96);
+    for (const b of obbs) if (b.seat) assert.ok(Math.abs(b.x - d.x) > b.hu + d.hu);
+    for (const t of plantBenchWalk().trunks) assert.ok(Math.abs(t.x - d.x) > t.r + d.hu);
+  }
+});
 test('stall fence leaves both entries open and stops walkers elsewhere', () => {
   const scene = new THREE.Scene();
   const { obbs } = buildFoodCourts(scene, { paving: slot, paint: slot, concrete: slot });

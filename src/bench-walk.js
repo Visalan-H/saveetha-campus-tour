@@ -7,9 +7,9 @@ import { rng } from './rng.js';
 // Positions and sizes are estimates from night photos of December 2026 and a daytime walk film.
 const BENCHES = [-177, -171.5, -166, -160.5, -155, -149.5, -144, -138.5, -133, -127.5, -122, -116.5, -114.5];
 const TREES = [-174.2, -168.7, -163.2, -157.7, -152.2, -146.7, -141.2, -135.7, -130.2, -124.7, -119.2];
-// Round painted drums stand on the lawn side of the walk, each with a small plant.
-const PLANTERS = [[-173, '#9d4a45'], [-151, '#3f7a55'], [-129, '#9d4a45']];
-const BENCH_Z = 96.7, TREE_Z = 96.45, PLANTER_Z = 93.25, SOIL = '#554232';
+// Open painted drums stand between a bench and a tree, on the road side.
+const DRUMS = [[-169.95, '#9d4a45'], [-147.95, '#3f6b4c'], [-125.95, '#9d4a45']];
+const BENCH_Z = 96.7, TREE_Z = 96.45, DRUM_Z = 96.85, SOIL = '#554232', HUMP_X = -170;
 
 const paint = (g, color) => tinted(g.index ? g.toNonIndexed() : g, () => color);
 const box = (w, h, d, x, y, z, color) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
@@ -57,19 +57,19 @@ function benchGeometry(detail) {
   return mergeGeometries(parts);
 }
 
-function planter(parts, x, color, detail) {
-  // Outer wall with a groove, a pale rim and the soil a little below it.
-  const profile = [[.45, 0], [.45, .27], [.43, .29], [.46, .31], [.46, .58], [.39, .58], [.39, .48], [0, .48]].map(([r, y]) => new THREE.Vector2(r, y));
+function drum(parts, x, color, detail) {
+  // Two stacked concrete rings, hollow, with dirt at the bottom.
+  const profile = [[.45, 0], [.45, .27], [.43, .29], [.46, .31], [.46, .58], [.39, .58], [.39, .12], [0, .12]].map(([r, y]) => new THREE.Vector2(r, y));
   const g = new THREE.LatheGeometry(profile, detail ? 24 : 14).toNonIndexed(), at = g.attributes.position;
   const colors = new Float32Array(at.count * 3), c = new THREE.Color();
   for (let i = 0; i < at.count; i += 3) {
     const r = (Math.hypot(at.getX(i), at.getZ(i)) + Math.hypot(at.getX(i + 1), at.getZ(i + 1)) + Math.hypot(at.getX(i + 2), at.getZ(i + 2))) / 3;
     const y = (at.getY(i) + at.getY(i + 1) + at.getY(i + 2)) / 3;
-    c.set(y > .47 && r < .3 ? SOIL : y > .47 && r < .44 ? '#8f8a81' : color);
+    c.set(y < .13 && r < .3 ? SOIL : y > .57 ? '#8f8a81' : r < .42 ? '#615c53' : color);
     for (let j = 0; j < 3; j++) c.toArray(colors, (i + j) * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  parts.push(g.translate(x, .05, PLANTER_Z));
+  parts.push(g.translate(x, .05, DRUM_Z));
 }
 
 function lampPost(parts, lights, x, detail) {
@@ -104,9 +104,9 @@ export function buildBenchWalk(scene, tex, q, { obbs, kerbs, lamps }) {
     parts.push(box(.82, .02, .82, x, .056, TREE_Z, SOIL));
     for (const s of [-1, 1]) parts.push(box(.96, .07, .07, x, .07, TREE_Z + s * .445, '#8b877d'), box(.07, .07, .82, x + s * .445, .07, TREE_Z, '#8b877d'));
   }
-  for (const [x, color] of PLANTERS) {
-    planter(parts, x, color, detail);
-    obbs.push({ x, z: PLANTER_Z, hu: .44, hv: .44, ux: 1, uz: 0, maxY: .63, surface: true });
+  for (const [x, color] of DRUMS) {
+    drum(parts, x, color, detail);
+    obbs.push({ x, z: DRUM_Z, hu: .44, hv: .44, ux: 1, uz: 0, maxY: .63 });
   }
   for (const x of [-175, -150, -125]) {
     lampPost(parts, lights, x, detail);
@@ -114,6 +114,9 @@ export function buildBenchWalk(scene, tex, q, { obbs, kerbs, lamps }) {
     lamps.push({ x, y: 6.8, z: 93.05, kind: 'street' });
   }
   for (const x of [-172, -155]) lamps.push({ x, y: 2.9, z: 112, kind: 'street' });
+  // Worn speed hump across the road, in line with the white cabinet of the food stalls.
+  for (let i = 0; i < 20; i++) parts.push(box(.45, .07, .36, HUMP_X, .07, 98.6 + i * .37, i % 2 ? '#c2ab6a' : '#4a4943'));
+  kerbs.push({ x: HUMP_X, z: 102.1, hu: .225, hv: 3.7, ux: 1, uz: 0, maxY: .105 });
   // Paper cups left by the seats.
   if (detail) for (const [x, z] of [[-170.4, 95.9], [-154.1, 96.1], [-143.2, 95.6], [-126.6, 96]]) {
     parts.push(paint(new THREE.CylinderGeometry(.036, .026, .095, 8).translate(x, .1, z), '#e6e2d8'));
@@ -121,22 +124,17 @@ export function buildBenchWalk(scene, tex, q, { obbs, kerbs, lamps }) {
   scene.add(mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }), { name: 'bench-walk-parts' }));
   scene.add(mesh(mergeGeometries(lights), glowAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#fff0ce' }), 2), { name: 'bench-walk-lights', cast: false }));
 
-  // One pointed leaf, 9 cm long. It serves the litter on the pavers and the planter shrubs.
+  // One pointed leaf, 9 cm long, for the litter on the pavers.
   const leaf = new THREE.BufferGeometry();
   leaf.setAttribute('position', new THREE.Float32BufferAttribute([-.045, 0, 0, 0, 0, .022, .045, .008, 0, -.045, 0, 0, .045, .008, 0, 0, 0, -.022], 3));
   leaf.computeVertexNormals();
-  const fallen = detail ? 1100 : 220, green = detail ? 260 : 70, dry = ['#8c713f', '#6b5638', '#a58a52', '#77683a', '#5f6b35'], fresh = ['#3f6b2b', '#55822f', '#6b9438', '#365c27'];
-  scatter(scene, 'bench-walk-leaves', leaf, new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), fallen + green * PLANTERS.length, (i) => {
-    if (i < fallen) {
-      // Most gather round the tree pits and along the two edges.
-      const near = i % 3;
-      const x = near === 0 ? TREES[i % TREES.length] + (random() - .5) * 1.9 : -179 + random() * 66;
-      const z = near === 0 ? TREE_Z - .9 + random() * 1.6 : near === 1 ? 92.6 + random() ** 2 * 1.4 : 93 + random() * 5;
-      return { x, z, y: .062, scale: .6 + random() * .5, tilt: (random() - .5) * .25, color: dry[Math.floor(random() * dry.length)] };
-    }
-    const [x] = PLANTERS[Math.floor((i - fallen) / green)], a = random() * 6.283, r = Math.sqrt(random()) * .42;
-    const high = .58 + random() * .38 * (1 - (r / .5) ** 2);
-    return { x: x + Math.cos(a) * r, z: PLANTER_Z + Math.sin(a) * r, y: high, scale: detail ? 1.3 + random() * .7 : 2.4, tilt: (random() - .5) * 1.4, roll: (random() - .5) * 1.4, color: fresh[Math.floor(random() * fresh.length)] };
+  const fallen = detail ? 1100 : 220, dry = ['#8c713f', '#6b5638', '#a58a52', '#77683a', '#5f6b35'];
+  scatter(scene, 'bench-walk-leaves', leaf, new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), fallen, (i) => {
+    // Most gather round the tree pits and along the two edges.
+    const near = i % 3;
+    const x = near === 0 ? TREES[i % TREES.length] + (random() - .5) * 1.9 : -179 + random() * 66;
+    const z = near === 0 ? TREE_Z - .9 + random() * 1.6 : near === 1 ? 92.6 + random() ** 2 * 1.4 : 93 + random() * 5;
+    return { x, z, y: .062, scale: .6 + random() * .5, tilt: (random() - .5) * .25, color: dry[Math.floor(random() * dry.length)] };
   });
 }
 
