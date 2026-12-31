@@ -34,6 +34,13 @@ export const COLLEGE = [
 ];
 export const PORCH = { x: -220.8, z: 68 };
 
+// Cars seen by the xerox shop and beside the college porch. `turn` is clockwise from north.
+const shopCar = rowPoint(38, -2.55);
+export const SHOP_CARS = [
+  { ...shopCar, facing: -1, turn: -ROW_TURN, colour: '#6f7276' },
+  { x: -209.4, z: 63.6, facing: -1, turn: 0, colour: '#eceae4' },
+];
+
 export const CHAIR_COURT = { x0: -205, x1: -182, z0: 34, z1: 92 };
 export const BENCH_WALK = { x0: -205, x1: -112, z0: 92.6, z1: 97.4 };
 // The west end of the car park, taken over by two-wheelers.

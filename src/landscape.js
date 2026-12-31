@@ -15,7 +15,8 @@ import { buildBenchGrove } from './bench-grove.js';
 import { buildSouthHostel } from './south-hostel.js';
 import { buildFrontWalk } from './front-walk.js';
 import { buildNoyyal } from './noyyal.js';
-import { BIKE_YARD } from './nursing-site.js';
+import { BIKE_YARD, SHOP_CARS } from './nursing-site.js';
+import { wornKerbs } from './worn-kerb.js';
 import { buildNursingSide } from './nursing-side.js';
 import { buildStarGarden } from './star-garden.js';
 import { onStar } from './garden-site.js';
@@ -309,16 +310,21 @@ function roadMeshes(scene, tex, kerbZones) {
     if (onPorchDrive(l.u, l.v, .6) || onRoad(x, z, .4) || inBusLot(x, z, .8)) continue;
     kerbs.push({ x, z, rot: -Math.atan2(dz, dx), c: '#b9b3a3' });
   }
-  const km = new THREE.InstancedMesh(new THREE.BoxGeometry(0.98, 0.2, 0.24), new THREE.MeshStandardMaterial({ roughness: 0.8 }), kerbs.length);
+  // The painted stones of the front road beside the bench walk are worn (night photos of December 2026).
+  const isWorn = (k) => k.x < -107 && k.z > 97 && k.z < 107, bright = kerbs.filter((k) => !isWorn(k));
+  wornKerbs(scene, kerbs.filter(isWorn).map((k) => ({ x: k.x, z: k.z, yaw: k.rot, dark: k.c === '#1c1d1e' })), 'front-road-kerbs');
+  const km = new THREE.InstancedMesh(new THREE.BoxGeometry(0.98, 0.2, 0.24), new THREE.MeshStandardMaterial({ roughness: 0.8 }), bright.length);
   const m4 = new THREE.Matrix4();
   const qq = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const one = new THREE.Vector3(1, 1, 1);
   const col = new THREE.Color();
-  kerbs.forEach((k, i) => {
+  bright.forEach((k, i) => {
     qq.setFromAxisAngle(up, k.rot);
     km.setMatrixAt(i, m4.compose(new THREE.Vector3(k.x, 0.1, k.z), qq, one));
     km.setColorAt(i, col.set(k.c));
+  });
+  kerbs.forEach((k) => {
     kerbZones.push({ x: k.x, z: k.z, hu: 0.49, hv: 0.12, ux: Math.cos(k.rot), uz: -Math.sin(k.rot), maxY: 0.2 });
   });
   km.receiveShadow = true;
@@ -554,7 +560,7 @@ export function buildLandscape(scene, tex, q) {
   buildFrontWalk(scene, tex, q, obbs, kerbZones);
   lamps.push(...buildBrickHostel(scene, tex, q, obbs, kerbZones));
   buildGreyTower(scene, tex, q, obbs);
-  const brickCars = parkCars(scene, BRICK_CARS, rng(6141), { y: .03 });
+  const brickCars = [...parkCars(scene, BRICK_CARS, rng(6141), { y: .03 }), ...parkCars(scene, SHOP_CARS, rng(6142), { y: .036 })];
   lamps.push(...buildSlopeFoot(scene, q, obbs));
   buildBenchGrove(scene, tex, q, obbs);
   lamps.push(...buildStarGarden(scene, tex, q, obbs, kerbZones));
