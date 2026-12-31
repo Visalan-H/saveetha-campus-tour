@@ -2078,6 +2078,26 @@ const testWalker = (world, options = {}) => new TestWalker(new PerspectiveCamera
 const steps = (walker, seconds) => { for (let i = 0; i < seconds * 60; i++) walker.update(1 / 60); };
 const fakeBicycle = () => ({ parked: 0, update() {}, park() { this.parked++; } });
 
+test('the soles of a standing visitor rest on the drawn ground', () => {
+  const avatar = createWalkerAvatar('male'), walker = testWalker(openWorld(), { avatar });
+  walker.setThirdPerson(true);
+  const soles = () => {
+    avatar.group.updateMatrixWorld(true);
+    let lowest = Infinity;
+    avatar.group.traverseVisible((o) => { if (o.isMesh) lowest = Math.min(lowest, new THREE.Box3().setFromObject(o, true).min.y); });
+    return lowest;
+  };
+  for (const [place, { x, z }, drawn] of [
+    ['college drive', SPAWN.block, 0.05], ['ring road', SPAWN.clock, 0.05], ['lawn', SPAWN.ring, 0], ['dining court', SPAWN.secFood, 0.055], ['bench walk', SPAWN.canteenPath, WALK_LIFT],
+  ]) {
+    walker.enable();
+    Object.assign(walker.pos, { x, z });
+    walker.ground = floorAt(x, z);
+    steps(walker, 2);
+    assert.ok(Math.abs(soles() - drawn) < 0.006, `${place}: soles at ${soles().toFixed(3)} m on a surface at ${drawn} m`);
+  }
+});
+
 test('the bicycle speeds up, coasts, brakes and leans into its turns', () => {
   const ride = newRide(0), go = (input, seconds) => { for (let i = 0; i < seconds * 60; i++) stepRide(ride, { throttle: 0, steer: 0, sprint: false, ...input }, 1 / 60); };
   go({ throttle: 1 }, 4);
