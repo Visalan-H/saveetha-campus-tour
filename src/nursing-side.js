@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mesh } from './materials.js';
 import { onRoad } from './site.js';
-import { SHOP_ROAD, PORCH_LANE, CHAIR_COURT, BENCH_WALK, onShopRoad, onNursingSide } from './nursing-site.js';
+import { SHOP_ROAD, PORCH_LANE, CHAIR_COURT, BENCH_WALK, PORCH, rowPoint, onShopRoad, onNursingSide } from './nursing-site.js';
 import { buildNalli, plantNalli } from './nalli.js';
 import { buildShopGate, plantShopGate } from './shop-gate.js';
 import { buildShopRow, plantShopRow } from './shop-row.js';
@@ -10,6 +10,8 @@ import { buildNursingCollege, plantNursingCollege } from './nursing-college.js';
 import { buildChairCourt, plantChairCourt } from './chair-court.js';
 import { buildBenchWalk, plantBenchWalk } from './bench-walk.js';
 import { buildBikeYard, plantBikeYard } from './bike-yard.js';
+
+const at = (s) => { const p = rowPoint(s, 3.7); return [p.x, p.z]; };
 
 // A flat strip along `line`, with mitred bends and texture in metres.
 function ribbon({ line, half }) {
@@ -31,23 +33,27 @@ function ribbon({ line, half }) {
   return g;
 }
 
+// Kerb openings: the college porch, the way into the chair court, the bare corner by the
+// raised pole, and the doors of Nalli Arangam and the canteen.
+const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 72, 1.6], [-214.6, 95, 3], [...at(19.5), 1.6], [...at(46.7), 1.7]];
+
 function kerbStones(scene, kerbs) {
   const stones = [];
   for (const { line, half } of [SHOP_ROAD, PORCH_LANE]) line.slice(1).forEach(([bx, bz], i) => {
     const [ax, az] = line[i], long = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / long, uz = (bz - az) / long;
     for (let s = .5; s < long; s++) for (const side of [-1, 1]) {
       const x = ax + ux * s + uz * (half + .12) * side, z = az + uz * s - ux * (half + .12) * side;
-      if (onRoad(x, z, .1) || onShopRoad(x, z, -.05) || x > -170) continue;
+      if (onRoad(x, z, .1) || onShopRoad(x, z, -.05) || x > -170 || OPENINGS.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r)) continue;
       stones.push({ x, z, yaw: -Math.atan2(uz, ux), color: stones.length % 4 < 2 ? '#f8bf30' : '#1c1d1e' });
     }
   });
   const m = new THREE.InstancedMesh(new THREE.BoxGeometry(.98, .2, .24).translate(0, .1, 0), new THREE.MeshStandardMaterial({ roughness: .85 }), stones.length);
-  const at = new THREE.Object3D();
+  const spot = new THREE.Object3D();
   stones.forEach(({ x, z, yaw, color }, i) => {
-    at.position.set(x, 0, z);
-    at.rotation.y = yaw;
-    at.updateMatrix();
-    m.setMatrixAt(i, at.matrix);
+    spot.position.set(x, 0, z);
+    spot.rotation.y = yaw;
+    spot.updateMatrix();
+    m.setMatrixAt(i, spot.matrix);
     m.setColorAt(i, new THREE.Color(color));
     kerbs.push({ x, z, hu: .49, hv: .12, ux: Math.cos(yaw), uz: -Math.sin(yaw), maxY: .2 });
   });
