@@ -20,7 +20,7 @@ jobs:
           - side: main
             ref: 1d5a82bbfdb77739fbe21321f6328a698b4ff528
           - side: fix
-            ref: b29b6b383d8def97abefeba37115f6b61227498d
+            ref: 9024468947c2ed4f69ed525c6deba1c376915e28
     env:
       SMOKE_GL: swiftshader
     steps:

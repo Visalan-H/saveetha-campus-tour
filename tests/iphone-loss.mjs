@@ -9,7 +9,7 @@ const LOSE = `const gl = document.getElementById('scene').getContext('webgl2'), 
 checkExpiry(env.BROWSERSTACK_STUDENT_UNTIL);
 checkPlan(await api('https://api.browserstack.com/automate/plan.json', 'GET'));
 let failed = false;
-for (const [phone, side] of [['iPhone 13', 'main'], ['iPhone 13', 'fix'], ['iPhone 13', 'main'], ['iPhone 13', 'fix'], ['iPhone 13', 'fix'], ['iPhone 15', 'main'], ['iPhone 15', 'fix']]) {
+for (const [phone, side] of [...Array(6).fill(['iPhone 13', 'fix']), ['iPhone 15', 'fix']]) {
   const { browserName, tiers, name, watch, ...device } = DEVICES.find((d) => d.name === phone);
   const call = async (method, path, body) => (await api('https://hub-cloud.browserstack.com/wd/hub' + path, method, body, path === '/session' ? 300_000 : 75_000))?.value;
   let path;
