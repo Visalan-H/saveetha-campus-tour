@@ -579,12 +579,53 @@ export function buildFoodCourts(scene, tex) {
       for(let i=0;i<12;i++)box('green',.11,2.15,.98,-34,1.1,12+i);
       obstacle(-34,17.5,.15,12);
     } else if(f.id==='roadFood') {
+      // Tent, fence and furnishings follow night photos of December 2026; sizes are estimates.
       box('paving',39,.08,15,0,.04,0);
-      for(const x of [-12.5,0,12.5]) canopy(x,-.6,12,8,3.2,1.1);
-      for(const x of [-14,-8,-2,4,10,16]) table(x,-.8,3.4);
-      for(const x of [-12,-4,4,12]) stall(x,5.3,4.5,3);
-      // Cream and maroon stripes on the photographed kiosk.
-      for(let y=.25;y<2.8;y+=.5) box('maroon',4.45,.18,.04,-12,y,3.78);
+      for (const [a,b] of [[-19,-12],[-8,-2],[2,19]]) {
+        for (let x=a; x<=b+.01; x+=2) box('green',.07,1.8,.07,x,.9,-8.4);
+        box('green',b-a,.06,.06,(a+b)/2,1.77,-8.4);
+        for (let x=a; x<b; x+=.22) box('green',.015,1.68,.015,x,.87,-8.4);
+        for (let y=.2; y<1.8; y+=.22) box('green',b-a,.015,.015,(a+b)/2,y,-8.4);
+        obstacle((a+b)/2,-8.4,b-a,.1);
+      }
+      for (const z of [-5.8,5.2]) for (const x of [-18,-12,-6,6,12,18]) post(x,z,3.35);
+      for (const side of [-1,1]) {
+        const roof = new THREE.PlaneGeometry(39,6.9).rotateX(-Math.PI/2 + side*.14).translate(0,3.85,side*3.4);
+        add('fabric',transform(roof.toNonIndexed()));
+      }
+      for (const x of [-18,-12,-6,0,6,12,18]) {
+        box('steel',.07,.08,12,x,3.36,0);
+        for (const side of [-1,1]) box('steel',.06,.07,6.2,x,3.75,side*3,side*.14);
+        box('lamp',.07,.06,4.2,x,3.25,0);
+      }
+      for (const x of [-15,-10,-5,5,10,15]) for (const z of [-2.6,1.2]) {
+        box('dark',3.2,.08,.75,x,.79,z);
+        for (const dx of [-1.2,1.2]) for (const dz of [-.28,.28]) box('dark',.06,.75,.06,x+dx,.4,z+dz);
+        obstacle(x,z,3.2,.75,{maxY:.84,surface:true});
+        for (const dz of [-.8,.8]) {
+          box('dark',3.2,.07,.3,x,.48,z+dz);
+          for (const dx of [-1.2,1.2]) box('dark',.06,.45,.06,x+dx,.25,z+dz);
+          obstacle(x,z+dz,3.2,.3,{maxY:.52,surface:true,seat:{...faceDir(0,Math.sign(dz)),canTurn:true,table:true}});
+        }
+      }
+      stall(-14,5.6,5,3);
+      box('blue',4.8,.65,.08,-14,2.75,4.04);
+      box('maroon',3.2,.65,.08,-9.8,2.75,4.04);
+      if (typeof document !== 'undefined') {
+        const canvas=document.createElement('canvas'); canvas.width=1024; canvas.height=160;
+        const c=canvas.getContext('2d'); c.fillStyle='#522c87'; c.fillRect(0,0,1024,160);
+        c.fillStyle='#3c69a8'; c.fillRect(0,105,1024,55); c.fillStyle='white'; c.font='bold 100px sans-serif';
+        c.textAlign='center'; c.textBaseline='middle'; c.fillText('VEERA CATERING',512,75);
+        const map=new THREE.CanvasTexture(canvas); map.colorSpace=THREE.SRGBColorSpace;
+        const sign=new THREE.Mesh(new THREE.PlaneGeometry(4.7,.6),new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide}));
+        sign.position.set(-14,2.75,4); sign.rotation.y=Math.PI; sign.applyMatrix4(new THREE.Matrix4().makeRotationY(-angle)); sign.position.add(new THREE.Vector3(f.x,0,f.z));
+        sign.name='road-food-veera-sign'; scene.add(sign);
+      }
+      for (const x of [-17,17]) {
+        box('yellow',.7,.7,.04,x,2.2,-8.3);
+        box('dark',.22,.22,.05,x,2.2,-8.33);
+      }
+      for (const x of [-18.2,-17.7,-17.2]) box('green',.42,.65,.35,x,.37,4.6);
     } else if(f.id==='drumFood') {
       box('paving',19,.08,15,0,.04,0);
       for(const x of [-9,9]) for(const z of [-7,7]) post(x,z,3.5);
