@@ -20,7 +20,7 @@ export const rowBox = (s0, s1, w0, w1) => ({ ...rowPoint((s0 + s1) / 2, (w0 + w1
 // The gate stands across the road just south of the junction.
 export const GATE_S = 9;
 // Tall sheds, with the low white shops along their road side.
-export const NALLI = { shed: [12, 36, 14, 42], porch: [13, 22, 8, 14] };
+export const NALLI = { shed: [11, 36, 14, 42], porch: [15.5, 23.5, 8, 14] };
 export const SHOPS = { shed: [39, 61, 14, 42], blueShed: [64, 84, 13, 41], msquare: [25, 34, 8, 14], veera: [43, 50.5, 8, 14], xerox: [50.5, 55, 8, 14] };
 
 export const ANANYA = { x: -221.5, z: 92.5, w: 6, d: 3 };
