@@ -54,7 +54,9 @@ test('the door, the side path and the road edge stay open', () => {
 });
 
 test('the corner trees have a trunk each', () => {
-  const { trees, trunks } = plantNalli();
-  assert.equal(trees.length, trunks.length);
+  const { trees, trunks, loose } = plantNalli();
   trees.forEach((tree, i) => assert.deepEqual([trunks[i].x, trunks[i].z], [tree.x, tree.z]));
+  // The two trees before the porch are built by this part and wear leaf clumps.
+  assert.equal(trunks.length, trees.length + 2);
+  assert.ok(loose.length >= 12);
 });
