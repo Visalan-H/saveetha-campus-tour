@@ -35,7 +35,7 @@ function ribbon({ line, half }) {
 
 // Kerb openings: the college porch, the way into the chair court, the bare corner by the
 // raised pole, and the doors of Nalli Arangam and the canteen.
-const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 72, 1.6], [-214.6, 95, 3], [...at(19.5), 1.6], [...at(46.7), 1.7]];
+const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 76, 1.6], [-214.6, 95, 3], [...at(19.5), 1.6], [...at(46.7), 1.7]];
 
 function kerbStones(scene, kerbs) {
   const stones = [];
@@ -67,7 +67,7 @@ function ground(scene, tex) {
   for (const [name, road] of [['shop-road', SHOP_ROAD], ['porch-lane', PORCH_LANE]]) {
     scene.add(mesh(ribbon(road), new THREE.MeshStandardMaterial({ map: tex.drive, roughness: .94, ...flat }), { cast: false, name }));
   }
-  const pavers = new THREE.MeshStandardMaterial({ map: tex.courtPavers ?? null, color: '#b9b2a6', roughness: .97, ...flat });
+  const pavers = new THREE.MeshStandardMaterial({ map: tex.courtPavers ?? null, color: '#f1ebe0', roughness: .97, ...flat });
   for (const [name, { x0, x1, z0, z1 }] of [['chair-court-paving', CHAIR_COURT], ['bench-walk-paving', BENCH_WALK]]) {
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, .05, (z0 + z1) / 2), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) g.attributes.uv.setXY(i, p.getX(i) / 2, p.getZ(i) / 2);
