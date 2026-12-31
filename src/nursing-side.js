@@ -70,7 +70,7 @@ function ground(scene, tex) {
   const flat = { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 };
   const earth = new THREE.ShapeGeometry(new THREE.Shape(EARTH.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, .015, 0), at = earth.attributes.position;
   for (let i = 0; i < at.count; i++) earth.attributes.uv.setXY(i, at.getX(i) / GRIT_TILE, at.getZ(i) / GRIT_TILE);
-  scene.add(mesh(earth, new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: '#c9a988', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { cast: false, name: 'nursing-side-earth' }));
+  scene.add(mesh(earth, new THREE.MeshStandardMaterial({ map: gritAndLeaves(), color: new THREE.Color(1.25, 1, .78), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { cast: false, name: 'nursing-side-earth' }));
   for (const [name, road] of [['shop-road', SHOP_ROAD], ['porch-lane', PORCH_LANE]]) {
     scene.add(mesh(ribbon(road), new THREE.MeshStandardMaterial({ map: tex.drive, roughness: .94, ...flat }), { cast: false, name }));
   }
@@ -91,6 +91,9 @@ export function buildNursingSide(scene, tex, q, obbs, kerbs) {
   return site.lamps;
 }
 
+// Shade trees between the shop road and the car park. Night photos show trunks on both sides.
+const VERGE = [[17, -7.4, 1], [26, -6.6, 1.15], [35, -8, .95], [44, -6.4, 1.1], [53, -7, 1]].map(([s, w, scale], i) => ({ ...rowPoint(s, w), s: scale, rot: i * 2.2, r: .28 }));
+
 // Seeded plants here are hidden and keep their places in the lists, so no other plant
 // changes. The corner's own plants go in after all random draws.
 export function plantNursingSide(layout, q) {
@@ -98,6 +101,8 @@ export function plantNursingSide(layout, q) {
     layout[kind] = layout[kind].map((p) => (onNursingSide(p.x, p.z, pad) ? { ...p, hidden: true } : p));
   }
   layout.trunks = layout.trunks.filter((p) => !onNursingSide(p.x, p.z, 1.5));
+  layout.courtPlants.trees.push(...VERGE);
+  layout.courtPlants.trunks.push(...VERGE);
   for (const plant of [plantNalli, plantShopGate, plantShopRow, plantAnanya, plantNursingCollege, plantChairCourt, plantBenchWalk, plantBikeYard]) {
     for (const [kind, list] of Object.entries(plant(q))) layout.courtPlants[kind].push(...list);
   }

@@ -44,22 +44,10 @@ const nearLine = ({ line, half }, x, z, pad) => line.slice(1).some(([bx, bz], i)
   const [ax, az] = line[i], vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
   return Math.hypot(x - ax - vx * t, z - az - vz * t) < half + pad;
 });
-const inBox = ({ x, z, hu, hv, ux, uz }, px, pz, pad) => {
-  const dx = px - x, dz = pz - z;
-  return Math.abs(dx * ux + dz * uz) < hu + pad && Math.abs(dz * ux - dx * uz) < hv + pad;
-};
-const inside = (points, x, z) => points.reduce((odd, [ax, az], i) => {
-  const [bx, bz] = points.at(i - 1);
-  return az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax ? !odd : odd;
-}, false);
 
 export const onShopRoad = (x, z, pad = 0) => x < -150 && x > -225 && (nearLine(SHOP_ROAD, x, z, pad) || nearLine(PORCH_LANE, x, z, pad));
 export const onNursingPaving = (x, z, pad = 0) => x < -110 && x > -230 && (onShopRoad(x, z, pad) || inRect(CHAIR_COURT, x, z, pad) || inRect(BENCH_WALK, x, z, pad));
 
 export const ROW_BOXES = [NALLI.shed, NALLI.porch, ...Object.values(SHOPS)].map((b) => rowBox(...b));
 // Ground where the seeded plants give way. This corner brings its own.
-export function onNursingSide(x, z, pad = 0) {
-  if (x > -110 || x < -270 || z < 15 || z > 200) return false;
-  return onNursingPaving(x, z, pad) || inRect(BIKE_YARD, x, z, pad) || inside(COLLEGE, x, z) || nearLine({ line: [...COLLEGE, COLLEGE[0]], half: 1.5 }, x, z, pad) ||
-    Math.hypot(x - PORCH.x, z - PORCH.z) < 8 + pad || Math.hypot(x - ANANYA.x, z - ANANYA.z) < 5 + pad || ROW_BOXES.some((b) => inBox(b, x, z, 2 + pad));
-}
+export const onNursingSide = (x, z, pad = 0) => (x > -270 && x < -186 && z > 30 && z < 190) || onNursingPaving(x, z, pad) || inRect(BIKE_YARD, x, z, pad);
