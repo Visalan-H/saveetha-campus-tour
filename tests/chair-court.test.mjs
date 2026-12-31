@@ -57,3 +57,9 @@ test('chairs and tables stop a walker, and every chair offers a seat facing its 
   const toTable = { x: table.x - chair.x, z: table.z - chair.z }, yaw = seat.yaw + Math.PI;
   assert.ok(-Math.sin(yaw) * toTable.x - Math.cos(yaw) * toTable.z > 0);
 });
+
+test('the canopy hangs above head height and thins on low', () => {
+  const high = plantChairCourt({ tier: 'high' }).loose, low = plantChairCourt({ tier: 'low' }).loose;
+  assert.ok(low.length < high.length * .6, `${low.length} of ${high.length}`);
+  assert.ok([...high, ...low].every((leaf) => leaf.y > 2.4), 'a leaf clump hangs low');
+});

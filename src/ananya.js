@@ -19,7 +19,7 @@ const collider = (x, z, hu, hv, maxY) => ({ ...world(x, z), hu, hv, ux: 0, uz: -
 const LEFT = -ANANYA.w / 2, FRONT = ANANYA.d / 2, BACK = -ANANYA.d / 2;
 const POST = { x: ANANYA.z - POLE.z, z: POLE.x - ANANYA.x };
 const HIGH = 2.4, LOW = 2.28;
-const BLUE = '#2f86cf', SHADE = '#1f5f9c', RUST = '#7a4f34';
+const BLUE = '#69a6cd', SHADE = '#3d6e90', RUST = '#80563a';
 const ARM = { length: 5.5, rise: 75 * Math.PI / 180, pivot: 1 };
 
 // Trees with thin trunks whose crowns meet over the shed. The first is the thick one
@@ -36,36 +36,92 @@ const bar = (a, b, r, colour, r1 = r, sides = 6) => paint(rod(a, b, r, sides, r1
 const flat = (g) => (g.index ? g.toNonIndexed() : g);
 const merged = (parts) => mergeGeometries(parts.map(flat));
 
-// A ribbed sheet from `y0` up, its foot eaten by rust and splashed with dirt.
-function sheet(width, height, colour, random) {
-  // Troughs are darker, so the ribs read in flat light too.
-  const rib = (x) => 1 + .16 * Math.sin(x / .2 * Math.PI * 2);
-  const foot = .5, base = new THREE.Color(colour), rust = new THREE.Color(RUST), phase = random() * 6;
-  const lower = tinted(corrugated(width, foot, .2, .025), (x, y) => {
-    const bite = .5 + .5 * Math.sin(x * 7.3 + phase) * Math.sin(x * 2.1 - phase);
-    return base.clone().lerp(rust, Math.max(0, Math.min(.85, (.02 - y) * 2.6 + bite * .45 - .2))).multiplyScalar(rib(x));
-  }).translate(0, foot / 2, 0);
-  const upper = tinted(corrugated(width, height - foot, .2, .025), (x) => base.clone().multiplyScalar(rib(x) * (.95 + .09 * Math.abs(Math.sin(x * 2.6 + phase)))))
-    .translate(0, foot + (height - foot) / 2, 0);
-  return merged([lower, upper]);
+// The sheet's own texture covers this much of a wall from side to side, and its whole height.
+const SHEET_W = 1.2;
+
+// Faded paint over the ribs, multiplied with the wall's blue: a soft highlight on each crest,
+// shade in each trough, dents, screws that weep rust and a rusted, splashed foot.
+const sheetMap = (low) => {
+  const size = low ? 256 : 512;
+  return canvasMap(size, size, (c, random) => {
+    c.scale(size / 512, size / 512);
+    const rib = 512 / 6;
+    for (let i = 0; i < 6; i++) {
+      const shade = c.createLinearGradient(i * rib, 0, (i + 1) * rib, 0);
+      for (const [at, tone] of [[0, '#d9dee2'], [.25, '#ffffff'], [.34, '#e8ecee'], [.75, '#a9b0b6'], [1, '#d9dee2']]) shade.addColorStop(at, tone);
+      c.fillStyle = shade;
+      c.fillRect(i * rib, 0, rib + 1, 512);
+    }
+    const blot = (x, y, rx, ry, ink) => {
+      c.fillStyle = ink;
+      c.beginPath();
+      c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      c.fill();
+    };
+    for (let i = 0; i < 26; i++) blot(20 + random() * 472, random() * 420, 8 + random() * 24, 14 + random() * 50, i % 2 ? 'rgba(90,104,112,.08)' : 'rgba(255,255,255,.22)');
+    for (let i = 0; i < 7; i++) {
+      const x = 30 + random() * 450, y = 200 + random() * 240, r = 9 + random() * 14;
+      blot(x, y - r * .25, r, r * .55, 'rgba(70,86,98,.2)');
+      blot(x, y + r * .35, r * .9, r * .4, 'rgba(255,255,255,.4)');
+    }
+    for (const y of [34, 250, 446]) for (let i = 0; i < 6; i += 2) {
+      const x = i * rib + rib * .25, run = 16 + random() ** 2 * 90;
+      c.fillStyle = 'rgba(150,84,40,.42)';
+      c.fillRect(x - 2, y, 4, run * .45);
+      c.fillStyle = 'rgba(150,84,40,.2)';
+      c.fillRect(x - 1.5, y + run * .45, 3, run * .55);
+      blot(x, y, 4, 3, '#5c4a40');
+    }
+    c.fillStyle = 'rgba(150,100,64,.28)';
+    c.fillRect(0, 452, 512, 60);
+    for (let i = 0; i < 110; i++) blot(10 + random() * 492, 474 + random() * 34 - random() ** 3 * 40, 3 + random() * 14, 3 + random() * 11, i % 3 ? 'rgba(138,74,36,.55)' : 'rgba(112,88,66,.5)');
+  }, 7305);
+};
+
+const uvs = (g, at) => {
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, ...at(p.getX(i), p.getY(i)));
+  return g;
+};
+// Parts without ribs take one plain column of the sheet, so they keep only its rust foot.
+const plain = (g) => uvs(g, (x, y) => [.012, y / HIGH]);
+
+// A ribbed sheet from the ground up, with a few knocks in it on high.
+function sheet(width, height, colour, random, detail) {
+  const g = new THREE.PlaneGeometry(width, height, Math.round(width / .2) * 4, detail ? 7 : 1), at = g.attributes.position;
+  const dents = Array.from({ length: detail ? 4 : 0 }, () => [(random() - .5) * width * .9, (random() - .6) * height * .8, .025 + random() * .03]);
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i), y = at.getY(i);
+    let z = Math.sin(x / .2 * Math.PI * 2) * .025;
+    for (const [dx, dy, deep] of dents) z -= deep * Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / .03);
+    at.setZ(i, z);
+  }
+  g.computeVertexNormals();
+  uvs(g, (x, y) => [(x + width / 2) / SHEET_W, (y + height / 2) / height]);
+  // Rust climbs the foot unevenly, over the paint.
+  const base = new THREE.Color(colour), rust = new THREE.Color(RUST), phase = random() * 6;
+  return tinted(g.translate(0, height / 2, 0), (x, y) => base.clone().lerp(rust, y < .05 ? .55 + .35 * Math.sin(x * 4.7 + phase) * Math.sin(x * 1.9) : 0));
 }
 
-function walls(parts) {
+function walls(parts, detail) {
   const random = rng(7301);
   // The front, south to north: ribbed sheet, a door of two smooth leaves and the strip between them.
-  parts.push(sheet(3, HIGH, BLUE, random).translate(LEFT + 1.5, 0, FRONT));
-  parts.push(box(3, HIGH, .04, LEFT + 4.5, HIGH / 2, FRONT - .02, '#3792da'));
+  parts.push(sheet(3, HIGH, BLUE, random, detail).translate(LEFT + 1.5, 0, FRONT));
+  parts.push(plain(box(3, HIGH, .04, LEFT + 4.5, HIGH / 2, FRONT - .02, '#72accf')));
   for (const [u0, u1] of [[3.02, 3.9], [4.24, 5.96]]) {
+    // Each leaf is its own sheet in an angle iron frame, with two stiffeners and hinges.
     const x = LEFT + (u0 + u1) / 2, w = u1 - u0;
-    parts.push(box(w - .08, 1.84, .03, x, .98, FRONT + .015, '#3d9be2'));
-    for (const side of [-1, 1]) parts.push(box(.04, 1.9, .05, x + side * (w / 2 - .02), .98, FRONT + .025, SHADE));
-    parts.push(box(w, .04, .05, x, 1.93, FRONT + .025, SHADE), box(w, .08, .045, x, .07, FRONT + .025, RUST));
+    parts.push(plain(box(w - .08, 1.84, .03, x, .98, FRONT + .015, '#83b4cd')));
+    for (const side of [-1, 1]) parts.push(plain(box(.045, 1.9, .05, x + side * (w / 2 - .02), .98, FRONT + .03, SHADE)));
+    parts.push(plain(box(w, .045, .055, x, 1.93, FRONT + .03, SHADE)), plain(box(w, .09, .05, x, .07, FRONT + .03, RUST)));
+    for (const y of [.62, 1.34]) parts.push(plain(box(w - .08, .025, .042, x, y, FRONT + .024, SHADE)));
+    for (const y of [.34, 1.62]) parts.push(plain(box(.09, .07, .03, x - w / 2 + .05, y, FRONT + .06, '#5b4f46')));
   }
-  parts.push(box(.04, .16, .04, LEFT + 3.8, 1.05, FRONT + .05, '#3b3a38'));
+  parts.push(plain(box(.04, .16, .04, LEFT + 3.8, 1.05, FRONT + .065, '#3b3a38')), plain(box(.07, .09, .03, LEFT + 3.72, .95, FRONT + .05, '#8a7a4a')));
   // The back and the ends lean with the roof.
-  const back = sheet(ANANYA.w, LOW, BLUE, random).rotateY(Math.PI).translate(0, 0, BACK);
+  const back = sheet(ANANYA.w, LOW, BLUE, random, false).rotateY(Math.PI).translate(0, 0, BACK);
   const ends = [-1, 1].map((side) => {
-    const g = sheet(ANANYA.d, HIGH, side < 0 ? '#2b7cc2' : BLUE, random).rotateY(side * Math.PI / 2).translate(side * ANANYA.w / 2, 0, 0);
+    const g = sheet(ANANYA.d, HIGH, side < 0 ? '#5f9ac2' : BLUE, random, detail && side < 0).rotateY(side * Math.PI / 2).translate(side * ANANYA.w / 2, 0, 0);
     const at = g.attributes.position;
     for (let i = 0; i < at.count; i++) at.setY(i, at.getY(i) * (LOW + (HIGH - LOW) * (at.getZ(i) - BACK) / ANANYA.d) / HIGH);
     g.computeVertexNormals();
@@ -73,23 +129,25 @@ function walls(parts) {
   });
   parts.push(back, ...ends);
   const slope = Math.atan2(HIGH - LOW, ANANYA.d);
-  parts.push(paint(corrugated(ANANYA.w + .3, ANANYA.d + .3, .2, .025).rotateX(-Math.PI / 2 + slope), '#5f86a6').translate(0, (HIGH + LOW) / 2 + .05, 0));
-  // Angle iron at the corners and along the eaves.
-  for (const side of [-1, 1]) for (const [z, h] of [[FRONT, HIGH], [BACK, LOW]]) parts.push(box(.07, h, .07, side * ANANYA.w / 2, h / 2, z, SHADE));
-  parts.push(box(ANANYA.w + .06, .07, .06, 0, HIGH, FRONT + .02, SHADE), box(ANANYA.w + .06, .07, .06, 0, LOW, BACK - .02, SHADE));
+  parts.push(paint(corrugated(ANANYA.w + .3, ANANYA.d + .3, .2, .025).rotateX(-Math.PI / 2 + slope), '#7d98a8').translate(0, (HIGH + LOW) / 2 + .05, 0));
+  // Angle iron at the corners and along the eaves, and the roof's fixing screws.
+  for (const side of [-1, 1]) for (const [z, h] of [[FRONT, HIGH], [BACK, LOW]]) parts.push(plain(box(.07, h, .07, side * ANANYA.w / 2, h / 2, z, SHADE)));
+  parts.push(plain(box(ANANYA.w + .06, .07, .06, 0, HIGH, FRONT + .02, SHADE)), plain(box(ANANYA.w + .06, .07, .06, 0, LOW, BACK - .02, SHADE)));
+  if (detail) for (let x = LEFT + .25; x < LEFT + 3; x += .4) for (const y of [.16, 1.2, 2.22]) parts.push(plain(box(.022, .022, .014, x, y, FRONT + .032, '#4d423c')));
 }
 
 // One canvas holds the sign across its top, the poster strip below it on the left and the
 // stall's picture board beside that.
 const ATLAS = { w: 1024, h: 1024, sign: [0, 0, 1024, 292], poster: [0, 304, 144, 720], red: [160, 304, 640, 704] };
-const signMap = () => canvasMap(ATLAS.w, ATLAS.h, (c, random) => {
+const signMap = (low) => canvasMap(low ? ATLAS.w / 2 : ATLAS.w, low ? ATLAS.h / 2 : ATLAS.h, (c, random) => {
+  if (low) c.scale(.5, .5);
   const disc = (x, y, rx, ry, colour, turn = 0) => {
     c.fillStyle = colour;
     c.beginPath();
     c.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2);
     c.fill();
   };
-  c.fillStyle = '#e9ecd6';
+  c.fillStyle = '#e4e6d4';
   c.fillRect(0, 0, 1024, 292);
   c.fillStyle = '#d5e2b4';
   c.fillRect(0, 232, 1024, 60);
@@ -130,21 +188,53 @@ const signMap = () => canvasMap(ATLAS.w, ATLAS.h, (c, random) => {
   }
   c.fillStyle = '#f1f0e6';
   for (const y of [30, 250, 500]) c.fillRect(px + 14, py + y, pw - 28, 48);
-  // The red board of the stall: pale round pictures and no readable words.
+  // The stall's printed photo menu, faded: six soft pictures of food and no words.
   const [rx, ry, rw, rh] = ATLAS.red;
-  c.fillStyle = '#b02a27';
+  c.fillStyle = '#96544a';
   c.fillRect(rx, ry, rw, rh);
-  for (const [x, y, r] of [[.3, .24, .17], [.72, .2, .11], [.58, .48, .2], [.2, .56, .1]]) {
-    disc(rx + x * rw, ry + y * rh, r * rw, r * rw, '#ecdcc0');
-    disc(rx + x * rw, ry + y * rh, r * rw * .55, r * rw * .55, '#d59a62');
+  c.fillStyle = '#c9b48e';
+  c.fillRect(rx + 30, ry + 24, rw - 60, 74);
+  const soft = (x, y, r, inner, outer) => {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, inner);
+    g.addColorStop(.7, inner);
+    g.addColorStop(1, outer);
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  const foods = [['#b9763c', '#e2c58c'], ['#d9bd74', '#8f9a58'], ['#9c4a30', '#d29a5a'], ['#e6dcc0', '#b98a48'], ['#7d8c4c', '#d7c79a'], ['#c4873e', '#8c5434']];
+  foods.forEach(([main, side], i) => {
+    const x = rx + 30 + (i % 2) * 300, y = ry + 122 + Math.floor(i / 2) * 188;
+    c.fillStyle = i % 3 ? '#b7a98e' : '#a6a58f';
+    c.fillRect(x, y, 280, 168);
+    soft(x + 140, y + 88, 76, '#d8d0bc', 'rgba(216,208,188,0)');
+    soft(x + 122, y + 80, 52, main, 'rgba(150,110,70,0)');
+    soft(x + 178, y + 102, 36, side, 'rgba(160,140,90,0)');
+    for (let k = 0; k < 16; k++) disc(x + 92 + random() * 110, y + 52 + random() * 70, 5 + random() * 9, 3 + random() * 6, k % 2 ? main : side, random() * 3);
+  });
+  // Sun has bleached the whole board, and the flex has creased.
+  c.fillStyle = 'rgba(226,212,188,.26)';
+  c.fillRect(rx, ry, rw, rh);
+  c.lineWidth = 5;
+  for (const [y0, y1, ink] of [[190, 232, 'rgba(255,245,225,.3)'], [430, 396, 'rgba(70,36,28,.2)']]) {
+    c.strokeStyle = ink;
+    c.beginPath();
+    c.moveTo(rx, ry + y0);
+    c.quadraticCurveTo(rx + rw / 2, ry + y0 + 26, rx + rw, ry + y1);
+    c.stroke();
   }
-  c.fillStyle = '#ecdcc0';
-  c.fillRect(rx + 40, ry + rh * .72, rw - 80, 46);
-  c.fillRect(rx + 90, ry + rh * .85, rw - 180, 30);
   // Dust over the sign and the strip.
   c.globalAlpha = .13;
   for (let i = 0; i < 70; i++) disc(random() * 1024, random() < .5 ? 250 + random() * 40 : 300 + random() * 724, 4 + random() * 18, 3 + random() * 8, '#6d5538');
   c.globalAlpha = 1;
+  // Creases and eyelets of the flex sheet that carries the shop's name.
+  for (const x of [170, 420, 760]) {
+    c.fillStyle = 'rgba(70,70,50,.09)';
+    c.fillRect(x, 0, 14, 292);
+    c.fillStyle = 'rgba(255,255,255,.35)';
+    c.fillRect(x + 14, 0, 8, 292);
+  }
+  for (const x of [20, 512, 1004]) for (const y of [20, 272]) disc(x, y, 9, 9, '#77746a');
 }, 7302, { repeat: false });
 
 // A flat board showing one region of the sign sheet.
@@ -167,16 +257,21 @@ function chair(low) {
   return merged(parts);
 }
 
-// A tied sack, lumpy and slumped.
-function sack(x, z, r, high, colour, seed) {
-  const g = new THREE.SphereGeometry(1, 14, 10), at = g.attributes.position;
+// A tied sack of cloth: full and creased low down, gathered at a tie with a loose mouth above.
+function sack(x, z, r, high, colour, seed, low) {
+  const profile = [[.02, 0], [.8, .01], [1, .14], [.97, .36], [.86, .56], [.62, .72], [.24, .83], [.2, .87], [.34, .95], [.28, 1]];
+  const g = new THREE.LatheGeometry(profile.map(([px, py]) => new THREE.Vector2(px, py)), low ? 10 : 20), at = g.attributes.position;
   for (let i = 0; i < at.count; i++) {
-    const px = at.getX(i), py = at.getY(i), pz = at.getZ(i), lump = 1 + .13 * Math.sin(px * 6 + seed) * Math.sin(pz * 7 + py * 5);
-    at.setXYZ(i, px * r * lump, Math.max(-.8, py) * high / 2 * lump, pz * r * lump);
+    const px = at.getX(i), py = at.getY(i), pz = at.getZ(i), a = Math.atan2(pz, px);
+    // Folds run up into the tie, and the sack sags to one side.
+    const fold = 1 + (.04 + .2 * Math.max(0, py - .5)) * Math.sin(a * 7 + seed + py * 4) + .08 * Math.sin(a * 3 - seed + py * 9);
+    at.setXYZ(i, px * r * fold + .12 * r * Math.sin(seed) * py, py * high * (1 + .05 * Math.sin(a * 2 + seed)), pz * r * fold);
   }
   g.computeVertexNormals();
   const base = new THREE.Color(colour);
-  return tinted(g, (px, py) => base.clone().multiplyScalar(.85 + .25 * Math.abs(Math.sin(px * 31 + py * 23)))).translate(x, high * .4, z);
+  const cloth = tinted(g, (px, py) => base.clone().multiplyScalar((.72 + .3 * Math.min(1, py / high * 2.4)) * (.93 + .1 * Math.sin(px * 90) * Math.sin(py * 70))));
+  const tie = paint(new THREE.TorusGeometry(r * .24, .013, 4, low ? 6 : 10).rotateX(Math.PI / 2).translate(.11 * r * Math.sin(seed), high * .855, 0), '#6a5a42');
+  return merged([cloth, tie]).translate(x, 0, z);
 }
 
 // The small stall at the north end, with its picture board.
@@ -184,8 +279,8 @@ const STALL = { x: ANANYA.w / 2 + .75, z: FRONT - .35, w: 1.1, d: .6 };
 
 function stock(parts, low, obbs) {
   // Sacks of coconut husk by the south end of the shed and against the sheet.
-  parts.push(sack(LEFT - .3, FRONT + .75, .42, .55, '#4fa88a', 1.7), sack(LEFT - .15, FRONT + .2, .2, .75, '#cfd0c4', 4.1));
-  parts.push(sack(LEFT - .85, FRONT + .55, .26, .4, '#5d9a62', 2.9), sack(LEFT + 2.15, FRONT + .3, .19, .52, '#8fc3a8', 5.3));
+  parts.push(sack(LEFT - .3, FRONT + .75, .4, .66, '#5d8f76', 1.7, low), sack(LEFT - .15, FRONT + .2, .2, .86, '#bdbdad', 4.1, low));
+  parts.push(sack(LEFT - .85, FRONT + .55, .27, .5, '#54805a', 2.9, low), sack(LEFT + 2.15, FRONT + .3, .2, .62, '#8aa893', 5.3, low));
   obbs.push({ ...collider(LEFT - .45, FRONT + .55, .65, .5, .5), surface: true });
 
   const { x, z, w, d } = STALL;
@@ -227,17 +322,18 @@ const EDGE = { north: 81.6, south: 94.4 };
 // A broken concrete edge keeps the bare soil off the lane.
 function rubble(parts, low) {
   const random = rng(7304), stone = new THREE.DodecahedronGeometry(1, 0);
+  const tone = () => ['#9d988d', '#857f72', '#aba596', '#8f8577', '#a59a86'][Math.floor(random() * 5)];
+  // `sunk` is the share of a stone's height that shows above the soil.
+  const lay = (x, z, wide, high, long, sunk) => parts.push(paint(stone.clone().scale(wide, high, long).rotateX((random() - .5) * .5).rotateY(random() * 3.14).rotateZ((random() - .5) * .5).translate(x, high * sunk, z), tone()));
   for (let z = EDGE.north; z < EDGE.south;) {
-    const long = .25 + random() * (low ? .9 : .5), high = .08 + random() * .07;
-    const tone = ['#9d988d', '#8a857b', '#aaa498'][Math.floor(random() * 3)];
-    const x = laneEdge(z + long / 2) - .38 + (random() - .5) * .12;
-    parts.push(paint(stone.clone().scale(.13 + random() * .07, high, long * .58).rotateY((random() - .5) * .25).translate(x, high * .55, z + long / 2), tone));
+    const long = low ? .3 + random() * .6 : .09 + random() ** 1.5 * .22;
+    lay(laneEdge(z + long / 2) - .38 + (random() - .5) * .22, z + long / 2, .05 + random() * .08, .035 + random() * .055, long * .58, .25 + random() * .3);
     z += long;
   }
   if (low) return;
-  for (let i = 0; i < 90; i++) {
-    const r = .02 + random() ** 2 * .07, z = EDGE.north + random() * (EDGE.south - EDGE.north);
-    parts.push(paint(stone.clone().scale(r, r * .6, r).rotateY(random() * 6).translate(laneEdge(z) - .55 - random() * .6, r * .4, z), '#948b7a'));
+  for (let i = 0; i < 130; i++) {
+    const r = .015 + random() ** 2 * .055, z = EDGE.north + random() * (EDGE.south - EDGE.north);
+    lay(laneEdge(z) - .3 - random() ** 1.4 * .9, z, r, r * .6, r, .3);
   }
 }
 
@@ -288,16 +384,24 @@ function soil(scene) {
 
 export function buildAnanya(scene, tex, q, { obbs }) {
   const low = q.tier === 'low', shed = [], things = [];
-  walls(shed);
-  scene.add(mesh(turned(merged(shed)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, side: THREE.DoubleSide }), { name: 'ananya-shed' }));
+  walls(shed, !low);
+  const map = sheetMap(low);
+  scene.add(mesh(turned(merged(shed)), new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .42, metalness: .3, side: THREE.DoubleSide }), { name: 'ananya-shed' }));
   obbs.push(collider(0, 0, ANANYA.w / 2, ANANYA.d / 2, HIGH));
 
+  // The flex sags a little between its ties.
+  const flex = new THREE.PlaneGeometry(1.8, .51, 12, 3), at = flex.attributes.position, uv = flex.attributes.uv;
+  const [sx, sy, sw, sh] = ATLAS.sign;
+  for (let i = 0; i < at.count; i++) at.setZ(i, .014 * Math.sin(at.getX(i) * 7) * Math.sin(at.getY(i) * 5 + 1));
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (sx + uv.getX(i) * sw) / ATLAS.w, 1 - (sy + (1 - uv.getY(i)) * sh) / ATLAS.h);
+  flex.computeVertexNormals();
   const boards = [
-    board(ATLAS.sign, 1.8, .51).translate(LEFT + 5.05, 2.14, FRONT + .065),
+    flex.translate(LEFT + 5.05, 2.14, FRONT + .08),
     board(ATLAS.poster, .34, 1.86).translate(LEFT + 4.07, .96, FRONT + .035),
     board(ATLAS.red, 1, 1.1).translate(STALL.x, .7, STALL.z + STALL.d / 2 + .05),
   ];
-  scene.add(mesh(turned(mergeGeometries(boards)), new THREE.MeshStandardMaterial({ map: signMap(), roughness: .7 }), { name: 'ananya-signs', cast: false }));
+  scene.add(mesh(turned(mergeGeometries(boards)), new THREE.MeshStandardMaterial({ map: signMap(low), roughness: .7 }), { name: 'ananya-signs', cast: false }));
+  for (const x of [4.15, 5.95]) for (const y of [1.89, 2.39]) things.push(bar([LEFT + x, y, FRONT + .085], [LEFT + x + (x > 5 ? .09 : -.09), y + (y > 2 ? .06 : -.06), FRONT + .05], .006, '#5a564c', .006, 3));
 
   stock(things, low, obbs);
   litter(things, low);
