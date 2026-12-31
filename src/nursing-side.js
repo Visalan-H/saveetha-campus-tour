@@ -75,7 +75,7 @@ function ground(scene, tex, q) {
   // Pale worn concrete, as on the front road.
   const map = roadSurface(q, ROAD_W, POUR, { line: false });
   if (map) map.wrapT = THREE.RepeatWrapping;
-  const concrete = grained(new THREE.MeshStandardMaterial({ map, color: new THREE.Color('#eff1f2').multiplyScalar(2.3), roughness: .93, ...flat }), tex, [2.4 / ROAD_W, 2.4 / POUR], { depth: .15 });
+  const concrete = grained(new THREE.MeshStandardMaterial({ map, color: new THREE.Color('#e6edf4').multiplyScalar(2.6), roughness: .93, ...flat }), tex, [2.4 / ROAD_W, 2.4 / POUR], { depth: .15 });
   for (const [name, road] of [['front-road-west', FRONT], ['porch-lane', PORCH_LANE], ['shop-road', SHOP_ROAD]]) scene.add(mesh(ribbon(road), concrete, { cast: false, name }));
   const pavers = new THREE.MeshStandardMaterial({ map: tex.courtPavers ?? null, color: new THREE.Color(1.02, 1.1, 1.24), roughness: .97, ...flat });
   for (const [name, { x0, x1, z0, z1 }] of [['chair-court-paving', CHAIR_COURT], ['bench-walk-paving', BENCH_WALK]]) {

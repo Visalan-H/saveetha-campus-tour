@@ -58,15 +58,14 @@ function sheetMap(q) {
       patch(1400, '#a9a7a0', .7, 2);
       patch(500, '#ffffff', .8, 2);
     });
-    // Weathered grey-brown cast concrete: pits, pale lime, rain runs and a damp foot.
-    within(CONCRETE, '#847c6f', (patch) => {
-      patch(22, '#7d7465', .18, 46);
-      patch(16, '#999286', .18, 36);
-      patch(30, '#5d5549', .18, 3, 40);
-      patch(900, '#686156', .5, 1.2);
-      patch(250, '#a8a193', .4, 1.2);
-      patch(90, '#5c4c3a', .5, 18, 9, 3.5);
-      patch(36, '#4f5436', .45, 12, 6, 4);
+    // Weathered pale cast concrete: pits, pale lime, rain runs and a damp foot.
+    within(CONCRETE, '#b3aea3', (patch) => {
+      patch(40, '#a59f93', .1, 30);
+      patch(30, '#c2beb4', .12, 26);
+      patch(30, '#7d766a', .14, 3, 40);
+      patch(900, '#8d877b', .4, 1.2);
+      patch(250, '#cbc7bc', .4, 1.2);
+      patch(110, '#7c6a53', .16, 16, 7, 4.5);
     });
     // Faded drum paint, scraped down to the concrete, with soil splashed up the foot.
     PAINTED.forEach((win, i) => within(win, ['#8f524b', '#58705c'][i], (patch) => {
@@ -77,20 +76,20 @@ function sheetMap(q) {
       patch(500, '#57514a', .5, 1, 1.8);
       patch(90, '#6d5a43', .55, 6, 12, 3.5);
     }));
-    // Dark, dull red slats. The bottom strip of each window is the worn edge.
-    SLATS.forEach((win) => within(win, '#6c322e', (patch, x, y, w, h) => {
-      patch(18, '#83443c', .4, 80, 14);
-      patch(12, '#4d2320', .45, 90, 11);
+    // Sun-faded red slats, as in daytime film. The bottom strip of each window is the worn edge.
+    SLATS.forEach((win) => within(win, '#a4574a', (patch, x, y, w, h) => {
+      patch(18, '#b56a5b', .35, 80, 14);
+      patch(12, '#8a4339', .35, 90, 11);
       for (let i = 0; i < 150; i++) {
         c.globalAlpha = .12 + r() * .22;
-        c.fillStyle = i % 3 ? '#4e2320' : '#8b4f44';
+        c.fillStyle = i % 3 ? '#7c3b33' : '#bd7768';
         c.fillRect(x + r() * w, y + r() * h, 20 + r() * 150, 1 + r() * 1.4);
       }
       patch(24, '#8c7d70', .6, 8, 3);
       patch(40, '#a3907e', .4, 2.5, 1.5);
       const edge = y + h * .83;
       c.globalAlpha = 1;
-      c.fillStyle = '#90584a';
+      c.fillStyle = '#b57868';
       c.fillRect(x, edge, w, h);
       c.globalAlpha = .65;
       c.fillStyle = '#8e7a66';
