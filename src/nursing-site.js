@@ -23,8 +23,9 @@ export const GATE_S = 9;
 export const NALLI = { shed: [11, 36, 14, 42], porch: [15.5, 23.5, 8, 14] };
 export const SHOPS = { shed: [39, 61, 14, 42], blueShed: [64, 84, 13, 41], msquare: [25, 34, 8, 14], veera: [43, 50.5, 8, 14], xerox: [50.5, 55, 8, 14] };
 
-export const ANANYA = { x: -221.5, z: 92.5, w: 6, d: 3 };
-export const POLE = { x: -215.6, z: 95.2 };
+// The shed faces east to the porch lane, so `w` runs north to south.
+export const ANANYA = { x: -217.2, z: 85.6, w: 6, d: 3 };
+export const POLE = { x: -216.4, z: 94 };
 
 // Outer edge of the college, clockwise from its north-west end. The west end lies outside the walk area.
 export const COLLEGE = [
