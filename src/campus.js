@@ -5,6 +5,7 @@ import { buildBlock } from './block.js';
 import { buildAhs } from './ahs.js';
 import { buildMedicalCollege, plantMedicalCollege } from './medical-college.js';
 import { buildLandscape } from './landscape.js';
+import { plantNursingSide } from './nursing-side.js';
 import { plantLakeRoad } from './lake-road.js';
 import { buildWashArea, washColliders } from './wash-area.js';
 import { buildFoodCourts } from './food-courts.js';
@@ -72,6 +73,7 @@ export function buildCampus(scene, q, aniso) {
   layout.trees.push(...food.trees);
   plantLakeRoad(layout);
   plantMedicalCollege(layout);
+  plantNursingSide(layout, q);
   const vegetation = buildVegetation(scene, tex, layout, q);
   drapeScene(scene);
   settleFinishes(scene);

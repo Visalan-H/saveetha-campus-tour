@@ -574,7 +574,7 @@ test('surrounding blocks stay off roads, water, paving, the yard and the main bu
     return null;
   };
   for (const b of CONTEXT) {
-    for (const p of footprintPoints(b)) assert.equal(clash(p.x, p.z), null, `block ${b.id} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+    for (const p of b.gone ? [] : footprintPoints(b)) assert.equal(clash(p.x, p.z), null, `block ${b.id} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
     for (const [name, s] of Object.entries(SPAWN)) assert.ok(!inBox(s.x, s.z, contextObb(b), 3), `spawn ${name} inside block ${b.id}`);
   }
   assert.equal(new Set(CONTEXT.map((b) => b.id)).size, CONTEXT.length, 'block ids are unique');

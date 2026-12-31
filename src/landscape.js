@@ -15,6 +15,8 @@ import { buildBenchGrove } from './bench-grove.js';
 import { buildSouthHostel } from './south-hostel.js';
 import { buildFrontWalk } from './front-walk.js';
 import { buildNoyyal } from './noyyal.js';
+import { BIKE_YARD } from './nursing-site.js';
+import { buildNursingSide } from './nursing-side.js';
 import { buildStarGarden } from './star-garden.js';
 import { onStar } from './garden-site.js';
 import { buildLakeRoad } from './lake-road.js';
@@ -438,7 +440,7 @@ function parking(scene, tex) {
 
   const r = rng(31);
   // The road south from the ring road crosses the lot as a clear aisle.
-  const parked = stalls.filter(() => r() < 0.62).filter((s) => !onRoad(s.x, s.z, 1.5));
+  const parked = stalls.filter(() => r() < 0.62).filter((s) => !onRoad(s.x, s.z, 1.5) && s.x > BIKE_YARD.x1 + 1.5);
 
   const random = rng(253);
   return [
@@ -556,6 +558,7 @@ export function buildLandscape(scene, tex, q) {
   lamps.push(...buildSlopeFoot(scene, q, obbs));
   buildBenchGrove(scene, tex, q, obbs);
   buildStarGarden(scene, tex, q, obbs, kerbZones);
+  lamps.push(...buildNursingSide(scene, tex, q, obbs, kerbZones));
   buildLakeRoad(scene, tex, q, obbs, kerbZones);
   buildHospital(scene, tex, q, polygons);
   const furniture = campusFurniture(scene, obbs);

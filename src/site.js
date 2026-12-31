@@ -1,5 +1,6 @@
 import { FOOD_SPAWNS, inFoodSite } from './food-sites.js';
 import { rng } from './rng.js';
+import { onNursingPaving } from './nursing-site.js';
 import { GARDEN_BALLS, GARDEN_SHRUBS, GARDEN_WOOD, HEDGES, ISLAND_TREES, alongLine, gardenBare, gardenHeight, inStarGarden } from './garden-site.js';
 import { GREY_COURT, REAR_COURT, rearTreeSpot } from './court-rear.js';
 
@@ -1112,10 +1113,11 @@ export const CONTEXT = [
   rect('13a', -85, 38, 202, 220, 25, 'cream', { gone: true }),
   rect('13b', -170, -125, 190, 212, 34, 'white', { gone: true }),
   rect('13c', -96, -60, 188, 206, 34, 'white', { gone: true }),
-  rect('13d', -234, -198, 150, 186, 8, 'blueshed'),
+  // The planting still sees 13d, 13e and 13h. nursing-side.js draws what stands there.
+  rect('13d', -234, -198, 150, 186, 8, 'blueshed', { gone: true }),
   // S-shaped white block south of G-west, its eastern curve only.
-  rect('13e', -262, -228, 22, 66, 24, 'white'),
-  rect('13h', -260, -222, 78, 95, 12, 'white'),
+  rect('13e', -262, -228, 22, 66, 24, 'white', { gone: true }),
+  rect('13h', -260, -222, 78, 95, 12, 'white', { gone: true }),
   // Replaced by MEDICAL, which medical-college.js draws.
   rect('13f', 72, 135, 160, 176, 16, 'cream', { solar: true, gone: true }),
   rect('13g', 108, 135, 176, 200, 16, 'cream', { solar: true, gone: true }),
@@ -1434,7 +1436,7 @@ export function onParking(x, z, pad = 0) {
 
 export function onPaved(x, z, pad = 0) {
   const { u, v } = worldToBlock(x, z);
-  return onPorchDrive(u, v, pad) || onLaidPaving(x, z, pad);
+  return onPorchDrive(u, v, pad) || onLaidPaving(x, z, pad) || onNursingPaving(x, z, pad);
 }
 
 function onLaidPaving(x, z, pad) {

@@ -1,0 +1,91 @@
+import * as THREE from 'three';
+import { mesh } from './materials.js';
+import { onRoad } from './site.js';
+import { SHOP_ROAD, PORCH_LANE, CHAIR_COURT, BENCH_WALK, onShopRoad, onNursingSide } from './nursing-site.js';
+import { buildNalli, plantNalli } from './nalli.js';
+import { buildShopGate, plantShopGate } from './shop-gate.js';
+import { buildShopRow, plantShopRow } from './shop-row.js';
+import { buildAnanya, plantAnanya } from './ananya.js';
+import { buildNursingCollege, plantNursingCollege } from './nursing-college.js';
+import { buildChairCourt, plantChairCourt } from './chair-court.js';
+import { buildBenchWalk, plantBenchWalk } from './bench-walk.js';
+import { buildBikeYard, plantBikeYard } from './bike-yard.js';
+
+// A flat strip along `line`, with mitred bends and texture in metres.
+function ribbon({ line, half }) {
+  const pos = [], uv = [], index = [];
+  line.forEach(([x, z], i) => {
+    const [ax, az] = line[Math.max(0, i - 1)], [bx, bz] = line[Math.min(line.length - 1, i + 1)], long = Math.hypot(bx - ax, bz - az);
+    for (const side of [-1, 1]) {
+      const px = x + (bz - az) / long * half * side, pz = z - (bx - ax) / long * half * side;
+      pos.push(px, .036, pz);
+      uv.push(px / 6, pz / 6);
+    }
+    if (i) index.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+function kerbStones(scene, kerbs) {
+  const stones = [];
+  for (const { line, half } of [SHOP_ROAD, PORCH_LANE]) line.slice(1).forEach(([bx, bz], i) => {
+    const [ax, az] = line[i], long = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / long, uz = (bz - az) / long;
+    for (let s = .5; s < long; s++) for (const side of [-1, 1]) {
+      const x = ax + ux * s + uz * (half + .12) * side, z = az + uz * s - ux * (half + .12) * side;
+      if (onRoad(x, z, .1) || onShopRoad(x, z, -.05) || x > -170) continue;
+      stones.push({ x, z, yaw: -Math.atan2(uz, ux), color: stones.length % 4 < 2 ? '#f8bf30' : '#1c1d1e' });
+    }
+  });
+  const m = new THREE.InstancedMesh(new THREE.BoxGeometry(.98, .2, .24).translate(0, .1, 0), new THREE.MeshStandardMaterial({ roughness: .85 }), stones.length);
+  const at = new THREE.Object3D();
+  stones.forEach(({ x, z, yaw, color }, i) => {
+    at.position.set(x, 0, z);
+    at.rotation.y = yaw;
+    at.updateMatrix();
+    m.setMatrixAt(i, at.matrix);
+    m.setColorAt(i, new THREE.Color(color));
+    kerbs.push({ x, z, hu: .49, hv: .12, ux: Math.cos(yaw), uz: -Math.sin(yaw), maxY: .2 });
+  });
+  m.name = 'shop-road-kerbs';
+  m.receiveShadow = true;
+  scene.add(m);
+}
+
+function ground(scene, tex) {
+  const flat = { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 };
+  for (const [name, road] of [['shop-road', SHOP_ROAD], ['porch-lane', PORCH_LANE]]) {
+    scene.add(mesh(ribbon(road), new THREE.MeshStandardMaterial({ map: tex.drive, roughness: .94, ...flat }), { cast: false, name }));
+  }
+  const pavers = new THREE.MeshStandardMaterial({ map: tex.courtPavers ?? null, color: '#b9b2a6', roughness: .97, ...flat });
+  for (const [name, { x0, x1, z0, z1 }] of [['chair-court-paving', CHAIR_COURT], ['bench-walk-paving', BENCH_WALK]]) {
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, .05, (z0 + z1) / 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) g.attributes.uv.setXY(i, p.getX(i) / 2, p.getZ(i) / 2);
+    scene.add(mesh(g, pavers, { cast: false, name }));
+  }
+}
+
+// Builds the corner and returns its lamps for the night lights.
+export function buildNursingSide(scene, tex, q, obbs, kerbs) {
+  const site = { obbs, kerbs, lamps: [] };
+  ground(scene, tex);
+  kerbStones(scene, kerbs);
+  for (const build of [buildNalli, buildShopGate, buildShopRow, buildAnanya, buildNursingCollege, buildChairCourt, buildBenchWalk, buildBikeYard]) build(scene, tex, q, site);
+  return site.lamps;
+}
+
+// Seeded plants here are hidden and keep their places in the lists, so no other plant
+// changes. The corner's own plants go in after all random draws.
+export function plantNursingSide(layout, q) {
+  for (const [kinds, pad] of [[['palms', 'trees'], 1.5], [['shrubs', 'flowers', 'grass'], .4]]) for (const kind of kinds) {
+    layout[kind] = layout[kind].map((p) => (onNursingSide(p.x, p.z, pad) ? { ...p, hidden: true } : p));
+  }
+  layout.trunks = layout.trunks.filter((p) => !onNursingSide(p.x, p.z, 1.5));
+  for (const plant of [plantNalli, plantShopGate, plantShopRow, plantAnanya, plantNursingCollege, plantChairCourt, plantBenchWalk, plantBikeYard]) {
+    for (const [kind, list] of Object.entries(plant(q))) layout.courtPlants[kind].push(...list);
+  }
+}
