@@ -203,15 +203,11 @@ function sheds(walls, roofs, detail) {
     const s = Math.min(s1 - .3, Math.max(s0 + .3, s0 + i * wide)), h = Math.max(heights[i - 1] ?? 0, heights[i] ?? 0);
     block(walls, '#efece2', s - .3, s + .3, w0 - .35, w0, 0, h + .35);
   }
-  // Only the parts beside the low shops show a window. Estimated.
-  for (const s of [40.3, 56.4]) windowPane(walls, s, s + 1.6, w0 - .02, 1.1, 2.4, detail);
   roof(roofs, walls, [s0, s1], w0 + .35, w1, 7.6, 9, '#8d6f55', [w1], detail);
 
   const [b0, b1, c0, c1] = SHOPS.blueShed;
   block(walls, WHITE, b0, b1, c0, c1, 0, 6.8);
   for (let s = b0; s <= b1; s += (b1 - b0) / 4) block(walls, '#efece2', s - .2, s + .2, c0 - .2, c0, 0, 6.8);
-  // Window spacing on this front is an estimate.
-  for (let i = 0; i < 4; i++) windowPane(walls, b0 + 1.7 + i * 5, b0 + 3.3 + i * 5, c0 - .02, 1.1, 2.4, false);
   roof(roofs, walls, [b0, b1], c0, c1, 6.8, 8.2, '#4f86bd', [c0, c1], detail);
 }
 
@@ -265,7 +261,8 @@ function signSheet() {
   });
   cell('senthil', (w, h) => {
     fill('#efeee8', 0, 0, w, h);
-    text('Design & DTP', 'bold 30px Arial, sans-serif', '#4a4d55', w * .24, h / 2);
+    // The lettering at this end cannot be read in the photos, so it stays as faint strokes.
+    for (let x = 40; x < w * .42; x += 9 + random() * 9) fill('rgba(74,77,85,.35)', x, h * .36 + random() * 6, 3 + random() * 6, 10 + random() * 10);
     text('SENTHIL XEROX', 'bold 44px Arial, sans-serif', '#1c2455', w * .73, h / 2 + 2);
   });
   cell('veeraDoor', (w, h) => {
@@ -415,7 +412,8 @@ export function buildShopRow(scene, tex, q, site) {
   for (const [s, w] of [[46.7, 7.3], [30.7, 7.3]]) site.lamps.push({ ...rowPoint(s, w), y: 2.7, kind: 'porch' });
 }
 
-// The trunks above are this part's own. The crowns are leaf clumps set on their limbs.
+// The trunks above are this part's own. The crowns are leaf clumps. Each clump's base sits on
+// a limb, so the thin stems it brings start inside the wood.
 export function plantShopRow() {
   const loose = [], trunkList = [], random = rng(733);
   const at = new THREE.Matrix4().makeRotationY(ROW_TURN).setPosition(SHOP_ROAD.line[0][0], 0, SHOP_ROAD.line[0][1]), v = new THREE.Vector3();
@@ -426,9 +424,10 @@ export function plantShopRow() {
       loose.push({ x: v.x, z: v.z, y, s: s * (.9 + random() * .2), rot: random() * 6.283 });
     };
     tips(tree).forEach((tip, i) => {
-      for (const [dx, dy, dz, s] of [[0, -.7, 0, 2.3], [-.9, .1, .8, 1.7], [.7, .3, -.9, 1.6]]) clump([tip[0] + dx, tip[1] + dy, tip[2] + dz], s);
-      const [x, y, z] = twig(knees(tree, tip, i), i);
-      clump([x, y - .5, z], 1.1);
+      const knee = knees(tree, tip, i);
+      clump(tip, 2.4);
+      clump(tip.map((v, k) => knee[k] + (v - knee[k]) * .55), 2);
+      clump(twig(knee, i), 1.6);
     });
   }
   return { loose, trunks: trunkList };
