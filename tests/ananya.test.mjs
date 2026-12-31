@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildAnanya, plantAnanya } from '../src/ananya.js';
-import { ANANYA, POLE, onShopRoad } from '../src/nursing-site.js';
+import { ANANYA, POLE, COLLEGE, onShopRoad } from '../src/nursing-site.js';
 import { onRoad } from '../src/site.js';
 import { resolveHit } from '../src/collision.js';
 
@@ -31,30 +31,40 @@ test('everything solid or standing stays off the roads', () => {
     const at = m.geometry.attributes.position;
     for (let i = 0; i < at.count; i++) {
       point.fromBufferAttribute(at, i);
-      // The raised arm may lean out over the lane.
-      if (point.y < 2.6) assert.ok(!onRoad(point.x, point.z) && !onShopRoad(point.x, point.z), `${m.name} at ${point.x.toFixed(2)}, ${point.z.toFixed(2)}`);
+      assert.ok(!onRoad(point.x, point.z) && !onShopRoad(point.x, point.z), `${m.name} at ${point.x.toFixed(2)}, ${point.z.toFixed(2)}`);
     }
   }
   for (const b of [...obbs, ...plantAnanya().trunks]) assert.ok(!onRoad(b.x, b.z, .2) && !onShopRoad(b.x, b.z, .2), `${b.x}, ${b.z}`);
 });
 
-test('the shed, the post and the trunks stop a walker', () => {
+test('the shed stands clear of the lane and the college, its front to the east', () => {
+  const { scene } = built('high'), box = new THREE.Box3().setFromObject(scene.getObjectByName('ananya-signs'));
+  assert.ok(box.min.x > ANANYA.x + ANANYA.d / 2, 'sign on the east face');
+  const shed = new THREE.Box3().setFromObject(scene.getObjectByName('ananya-shed'));
+  assert.ok(shed.max.z - shed.min.z > 5.9 && shed.max.x - shed.min.x < 3.5);
+  assert.ok(!onShopRoad(ANANYA.x + ANANYA.d / 2, ANANYA.z + ANANYA.w / 2, 1));
+  const corner = COLLEGE.find(([, z]) => z === 82);
+  assert.ok(shed.min.x > corner[0] && shed.min.z > corner[1]);
+});
+
+test('the shed, the stall, the post and the trunks stop a walker', () => {
   const { obbs } = built('high'), { trunks } = plantAnanya();
   const inside = (x, z) => resolveHit({ x, z }, .24, { circles: trunks, boxes: [], obbs });
   assert.ok(inside(ANANYA.x, ANANYA.z));
-  assert.ok(inside(ANANYA.x, ANANYA.z + ANANYA.d / 2));
+  for (const end of [-2.9, 2.9]) assert.ok(inside(ANANYA.x, ANANYA.z + end));
+  assert.ok(inside(ANANYA.x + 1.15, ANANYA.z - ANANYA.w / 2 - .75), 'stall');
   assert.ok(inside(POLE.x, POLE.z));
   for (const trunk of trunks) assert.ok(inside(trunk.x, trunk.z));
-  // The strip between the rubble edge and the road stays open.
-  for (let x = ANANYA.x - 5; x <= POLE.x + 1; x += .5) assert.ok(!inside(x, 97.3), `blocked at ${x}`);
+  // The corner by the front road stays bare and open.
+  for (let x = -219; x <= -215; x += .5) for (const z of [96, 97]) assert.ok(!inside(x, z), `blocked at ${x}, ${z}`);
 });
 
-test('the arm rises to about 75 degrees and reaches over five metres up', () => {
+test('the arm rises to about 75 degrees and leans south', () => {
   const things = built('high').scene.getObjectByName('ananya-things'), at = things.geometry.attributes.position;
-  let top = 0, tip = 0;
-  for (let i = 0; i < at.count; i++) if (at.getY(i) > top) [top, tip] = [at.getY(i), at.getX(i)];
-  assert.ok(top > 6 && top < 6.6, `${top}`);
-  assert.ok(Math.abs(Math.atan2(top - 1, tip - POLE.x) - 75 * Math.PI / 180) < .05);
+  let top = new THREE.Vector3();
+  for (let i = 0; i < at.count; i++) if (at.getY(i) > top.y) top.fromBufferAttribute(at, i);
+  assert.ok(top.y > 6 && top.y < 6.6, `${top.y}`);
+  assert.ok(Math.abs(Math.atan2(top.y - 1, top.z - POLE.z) - 75 * Math.PI / 180) < .05, `${top.z}`);
 });
 
 test('each tree has its trunk', () => {
