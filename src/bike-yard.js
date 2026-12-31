@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BIKE_YARD } from './nursing-site.js';
 import { BIKE_COLOURS } from './details.js';
-import { bikeMeshes } from './bikes.js';
+import { bikeMeshes, BIKE_PIVOTS } from './bikes.js';
 import { standMatrix, vehicleBox } from './vehicles.js';
 import { canvasMap } from './roadside-textures.js';
 import { mesh, glowAtNight } from './materials.js';
@@ -17,6 +17,13 @@ const RINGS = [[-179.5, 164.6], [-179.5, 165.9]];
 const HEIGHT = 2;
 // Side of one diamond-mesh texture tile. The wires stand about 6 cm apart.
 const TILE = .085;
+// Bikes left on the side stand keep their bars turned. One angle a kind, in radians.
+// `front` picks the pieces of the far shape that steer, by the middle of each.
+const STEER = {
+  motorcycle: { turn: .42, front: (y, z) => z > .34 },
+  scooter: { turn: -.34, front: (y, z) => (y > .9 && z > .34) || (y < .5 && z > .48) },
+};
+const DUST = new THREE.Color('#8f8270');
 
 function paint(geometry, color) {
   const c = new THREE.Color(color), values = [];
@@ -189,12 +196,51 @@ function thinned(geometry, cell, mirrors) {
   return out;
 }
 
+// Turns the separate pieces of the front end about the leaning steering head.
+function steered(geometry, kind) {
+  const out = geometry.clone(), at = out.attributes.position, { turn, front } = STEER[kind], { steer, rake } = BIKE_PIVOTS[kind];
+  const ids = new Map(), parent = [], corner = [];
+  const find = (i) => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  // Corners in the same spot join their triangles into one piece.
+  for (let i = 0; i < at.count; i++) {
+    const key = [at.getX(i), at.getY(i), at.getZ(i)].map((v) => v.toFixed(4)).join();
+    if (!ids.has(key)) ids.set(key, parent.push(parent.length) - 1);
+    corner.push(ids.get(key));
+    if (i % 3) parent[find(corner[i])] = find(corner[i - i % 3]);
+  }
+  const pieces = new Map();
+  for (let i = 0; i < at.count; i++) {
+    const id = find(corner[i]), y = at.getY(i), z = at.getZ(i);
+    const piece = pieces.get(id) ?? pieces.set(id, { lo: [y, z], hi: [y, z] }).get(id);
+    piece.lo = [Math.min(piece.lo[0], y), Math.min(piece.lo[1], z)];
+    piece.hi = [Math.max(piece.hi[0], y), Math.max(piece.hi[1], z)];
+  }
+  const axis = new THREE.Vector3(0, Math.cos(rake), -Math.sin(rake)), pivot = new THREE.Vector3(...steer);
+  const spin = new THREE.Quaternion().setFromAxisAngle(axis, turn), p = new THREE.Vector3(), normal = out.attributes.normal;
+  for (let i = 0; i < at.count; i++) {
+    const { lo, hi } = pieces.get(find(corner[i]));
+    if (!front((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2)) continue;
+    p.fromBufferAttribute(at, i).sub(pivot).applyQuaternion(spin).add(pivot);
+    at.setXYZ(i, p.x, p.y, p.z);
+    p.fromBufferAttribute(normal, i).applyQuaternion(spin);
+    normal.setXYZ(i, p.x, p.y, p.z);
+  }
+  return out;
+}
+
 function bikes(scene, q, obbs) {
-  const random = rng(19612), hue = rng(19615), low = q.tier === 'low', bays = { motorcycle: [], scooter: [] };
+  const random = rng(19612), hue = rng(19615), age = rng(19616), low = q.tier === 'low', bays = { motorcycle: [], scooter: [] };
   const park = (x, z, heading) => {
     const kind = random() < .4 ? 'scooter' : 'motorcycle';
     const color = BIKE_COLOURS[Math.floor(hue() * BIKE_COLOURS.length)];
-    bays[kind].push({ x, y: .05, z, heading, color, lean: -.1 - random() * .05 });
+    // The draw below keeps every bike in its place. Lean and dust have their own.
+    random();
+    // A few stand nearly upright on the centre stand.
+    const lean = age() < .18 ? (age() - .5) * .04 : -.08 - age() * .12;
+    bays[kind].push({ x, y: .05, z, heading, color, lean, dust: age() ** 1.5 });
   };
   // Two loose rows, nosed away from the aisle between them. The low tier keeps every other
   // bike, because a coarser shape loses its tyres.
@@ -211,10 +257,12 @@ function bikes(scene, q, obbs) {
   park(-182.6, 162.2, -2.2);
   for (const [kind, list] of Object.entries(bays)) {
     for (const [i, batch] of bikeMeshes(kind, list.length, { far: true }).entries()) {
-      batch.geometry = thinned(batch.geometry, low ? .052 : .042, !low);
+      batch.geometry = thinned(steered(batch.geometry, kind), low ? .052 : .044, !low);
       list.forEach((bike, k) => {
         batch.setMatrixAt(k, standMatrix(kind, bike, bike.lean));
-        if (!i) batch.setColorAt(k, new THREE.Color(bike.color));
+        // Road dust fades the paint and browns the black parts.
+        const { dust } = bike;
+        batch.setColorAt(k, i ? new THREE.Color().setRGB(1 + dust * .9, 1 + dust * .65, 1 + dust * .3) : new THREE.Color(bike.color).lerp(DUST, dust * .55));
       });
       batch.name = `bike-yard-${kind}-${i ? 'trim' : 'paint'}`;
       batch.castShadow = !low;

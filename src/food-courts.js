@@ -28,11 +28,63 @@ function shadeSupport(g, frame) {
   g.setAttribute('color', new THREE.BufferAttribute(colors,3));
 }
 
+// Windows of the stall sheet as [x, y, width, height] in pixels, below the lettering:
+// plain grain, stained sheet metal and the front of the white cabinet.
+const STALL_GRAIN=[0,512,256,256], STALL_SHEET=[256,512,512,256], STALL_CABINET=[768,512,256,512];
+
+function stallWear(c) {
+  const r=rng(9941);
+  const within=([x,y,w,h],base,draw)=>{
+    c.save(); c.beginPath(); c.rect(x,y,w,h); c.clip();
+    c.fillStyle=base; c.fillRect(x,y,w,h);
+    // `low` above 1 gathers the patches towards the foot.
+    draw((n,color,alpha,rx,ry=rx,low=1)=>{
+      c.fillStyle=color;
+      for (let i=0; i<n; i++) {
+        c.globalAlpha=alpha*(.4+r()*.6);
+        c.beginPath();
+        c.ellipse(x+r()*w,y+h*(1-r()**low),1+r()*rx,1+r()*ry,r()-.5,0,Math.PI*2);
+        c.fill();
+      }
+    },x,y,w,h);
+    c.restore();
+  };
+  within(STALL_GRAIN,'#efefed',patch=>{ patch(30,'#c6c4bd',.4,26); patch(1200,'#a5a39c',.7,2); });
+  within(STALL_SHEET,'#eae8e2',(patch,x,y,w,h)=>{
+    patch(26,'#bcb8ac',.45,60,28);
+    patch(18,'#ffffff',.6,34,18);
+    patch(60,'#8f8a7e',.3,3,46);
+    patch(30,'#c2beb2',.5,18,10);
+    patch(70,'#8a5a34',.65,7,4,3.5);
+    patch(500,'#6e695e',.55,1.8);
+    c.fillStyle='#8c7b62';
+    for (const [depth,alpha] of [[.2,.35],[.09,.55]]) {
+      c.globalAlpha=alpha; c.beginPath(); c.moveTo(x,y+h);
+      for (let i=0; i<=20; i++) c.lineTo(x+w*i/20,y+h*(1-depth*(.5+r()*.8)));
+      c.lineTo(x+w,y+h); c.fill();
+    }
+  });
+  within(STALL_CABINET,'#d9d7ce',(patch,x,y,w,h)=>{
+    c.globalAlpha=.55; c.strokeStyle='#7d7f7a'; c.lineWidth=1.6;
+    for (let k=-h; k<=w+h; k+=17) for (const lean of [1,-1]) {
+      c.beginPath(); c.moveTo(x+k,y); c.lineTo(x+k+lean*h,y+h); c.stroke();
+    }
+    c.globalAlpha=1; c.strokeStyle='#a3a29a'; c.lineWidth=10;
+    c.strokeRect(x+9,y+9,w-18,h-18);
+    for (const at of [.34,.68]) { c.beginPath(); c.moveTo(x,y+h*at); c.lineTo(x+w,y+h*at); c.stroke(); }
+    c.fillStyle='#55564f'; c.fillRect(x+w*.82,y+h*.5,9,34);
+    patch(22,'#948b78',.35,44,30);
+    patch(40,'#7b705c',.3,3,50);
+    patch(60,'#6f6248',.55,24,14,3.5);
+  });
+  c.globalAlpha=1;
+}
+
 // The layouts interpret photographic evidence within approximate search footprints.
 export function buildFoodCourts(scene, tex) {
   const circles=[], boxes=[], obbs=[], trees=[], turnstiles=[];
   const materials={
-    paving:0xc7c2b5, white:0xe7e6dd, fabric:0xf0eee5, steel:0x696e6d,
+    paving:0xc7c2b5, white:0xe7e6dd, steel:0x696e6d,
     dark:0x343632, wood:0x826b53, wall:0xd5c8b0, roof:0x99735e,
     glass:0x36443f, maroon:0x8d4d45, green:0x477b4a, blue:0x527b8e,
     red:0xb86651, yellow:0xb7a654, shutter:0x65615a, counter:0xb6aaa0, awning:0x765546,
@@ -41,8 +93,6 @@ export function buildFoodCourts(scene, tex) {
   };
   const mats=Object.fromEntries(Object.entries(materials).map(([k,color])=>[k,new THREE.MeshStandardMaterial({color,roughness:.85,side:THREE.DoubleSide})]));
   mats.paving.map=tex.paving.map;
-  // Warm daylight transmitted by the canopy fabric, visible from below.
-  mats.fabric.emissive.setHex(0x97866b);
   mats.lamp.emissive.setHex(0x433932);
   mats.milk.roughness=.5;
   // Blue sky light turns yellow plastic mustard under the trees. A little warmth keeps it yellow.
@@ -59,13 +109,6 @@ export function buildFoodCourts(scene, tex) {
     const obstacle=(x,z,w,d,extra)=>obbs.push({...world(x,z),hu:w/2,hv:d/2,ux:f.ux,uz:f.uz,...extra});
     const faceDir=(lx,lz)=>({faceX:lx*f.ux-lz*f.uz,faceZ:lx*f.uz+lz*f.ux});
     const post=(x,z,h=3.5)=>{cyl('steel',.085,h,x,h/2,z);circles.push({...world(x,z),r:.12});};
-    const table=(x,z,len=3.3)=>{
-      box('wood',len,.09,.78,x,.79,z);
-      for(const dx of [-len*.37,len*.37]) for(const dz of [-.28,.28]) box('steel',.06,.75,.06,x+dx,.39,z+dz);
-      for(const dz of [-.85,.85]) {box('wood',len,.08,.35,x,.47,z+dz);for(const dx of [-len*.37,len*.37]) box('steel',.06,.45,.06,x+dx,.23,z+dz);}
-      obstacle(x,z,len,.78,{maxY:.84,surface:true});
-      for(const dz of [-.85,.85]) obstacle(x,z+dz,len,.35,{maxY:.51,surface:true,seat:{...faceDir(0,Math.sign(dz)),canTurn:true,table:true}});
-    };
     const stall=(x,z,w=5,d=3.2)=>{
       box('wall',w,2.8,.15,x,1.4,z+d/2); box('wall',.15,2.8,d,x-w/2,1.4,z); box('wall',.15,2.8,d,x+w/2,1.4,z);
       box('dark',w-.25,1.65,.06,x,1.8,z+d/2-.1); box('wall',w,1,.5,x,.5,z-d/2+.25); box('white',w,.1,.65,x,1.05,z-d/2+.2);
@@ -82,29 +125,6 @@ export function buildFoodCourts(scene, tex) {
         cyl('white',.17,.04,x+dx*w,1.43,front+.25);
       }
       obstacle(x,z,w,d);
-    };
-    const canopy=(x,z,w,d,y=3.6,peak=1.5)=>{
-      // A stretched membrane droops between the high mast and the eaves.
-      const g=new THREE.PlaneGeometry(w,d,24,24).rotateX(-Math.PI/2);
-      const pos=g.attributes.position;
-      for (let i=0;i<pos.count;i++){
-        const u=2*pos.getX(i)/w, v=2*pos.getZ(i)/d;
-        const rho=Math.max(Math.abs(u),Math.abs(v));
-        const crown=Math.pow(1-rho,2.1);
-        pos.setY(i,y+peak*crown-.26*(u*u+v*v-2*u*u*v*v));
-      }
-      g.computeVertexNormals();g.translate(x,0,z);add('fabric',transform(g.toNonIndexed()));
-      cyl('steel',.08,peak+.22,x,y+peak/2,z);
-      for(const dx of [-1,1]) for(const dz of [-1,1]){
-        const start=new THREE.Vector3(x,y+.04,z);
-        const end=new THREE.Vector3(x+dx*(w/2-.18),y-.05,z+dz*(d/2-.18));
-        const delta=end.clone().sub(start);
-        const beam=new THREE.CylinderGeometry(.04,.04,delta.length(),6);
-        beam.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize()));
-        beam.translate(...start.lerp(end,.5).toArray());add('steel',transform(beam));
-      }
-      for(const dx of [-w/2+.18,w/2-.18]) for(const dz of [-d/2+.18,d/2-.18]) post(x+dx,z+dz,y);
-      box('steel',w,.09,.09,x,y,z-d/2);box('steel',w,.09,.09,x,y,z+d/2);
     };
     if(f.id==='treeCanteen') {
       const court=buildTreeCanteen();
@@ -582,25 +602,58 @@ export function buildFoodCourts(scene, tex) {
       // Shed, fence and kiosks follow night photos of December 2026; sizes are estimates.
       box('paving',39,.08,15,0,.04,0);
       const painted=[], glow=[], net=[], signs=[];
-      const paint=(g,color)=>{
-        const c=new THREE.Color(color), n=g.index?g.toNonIndexed():g;
-        const values=new Float32Array(n.attributes.position.count*3);
-        for(let i=0;i<values.length;i+=3) c.toArray(values,i);
+      // `color` is one colour or a function of the spot. `win` is a window of the sheet.
+      const paint=(g,color,win=STALL_GRAIN)=>{
+        const n=g.index?g.toNonIndexed():g, p=n.attributes.position, uv=n.attributes.uv, c=new THREE.Color();
+        const values=new Float32Array(p.count*3);
+        for(let i=0;i<p.count;i++) {
+          c.set(typeof color==='function' ? color(p.getX(i),p.getY(i),p.getZ(i)) : color).toArray(values,3*i);
+          uv.setXY(i,(win[0]+3+uv.getX(i)*(win[2]-6))/1024,1-(win[1]+3+(1-uv.getY(i))*(win[3]-6))/1024);
+        }
         n.setAttribute('color',new THREE.BufferAttribute(values,3));
         painted.push(transform(n));
       };
-      const block=(color,w,h,d,x,y,z)=>paint(new THREE.BoxGeometry(w,h,d).translate(x,y,z),color);
-      const rail=(color,r,len,x,y,z,flat)=>paint(new THREE.CylinderGeometry(r,r,len,8).rotateZ(flat?Math.PI/2:0).translate(x,y,z),color);
+      const block=(color,w,h,d,x,y,z,win)=>paint(new THREE.BoxGeometry(w,h,d).translate(x,y,z),color,win);
+      // Faded green with rust breaking through, mostly low down.
+      const weathered=(x,y)=>{
+        const patch=Math.sin(x*7.3+y*11)*Math.sin(x*2.9-y*5.1);
+        return patch>.55-.3*Math.max(0,1-y/.5) ? '#76553c' : patch<-.3 ? '#6d947c' : '#4d8063';
+      };
+      const rail=(r,len,x,y,z,flat)=>paint(new THREE.CylinderGeometry(r,r,len,8,Math.ceil(len/.45),true).rotateZ(flat?Math.PI/2:0).translate(x,y,z),weathered);
+      // Sheet walls are knocked about, so they are pushed in and out a little.
+      const dented=(color,w,h,d,x,y,z)=>{
+        const g=new THREE.BoxGeometry(w,h,d,9,5,2), p=g.attributes.position;
+        for(let i=0;i<p.count;i++) {
+          const px=p.getX(i), py=p.getY(i), pz=p.getZ(i), push=.014*Math.sin(px*4.3+py*5.7)*Math.sin(py*3.1+px*2.2+pz*3);
+          p.setXYZ(i,px+(Math.abs(px)>w/2-.001?push*Math.sign(px):0),py,pz+(Math.abs(pz)>d/2-.001?push*Math.sign(pz):0));
+        }
+        g.computeVertexNormals();
+        paint(g.translate(x,y,z),color,STALL_SHEET);
+      };
 
-      // Chain mesh on round green posts with a top rail, open at the two entries.
+      // Chain mesh, a little slack, on faded round posts with a top rail, open at the two entries.
       for (const [a,b] of [[-19,-12],[-8,-2],[2,19]]) {
-        const bays=Math.ceil((b-a)/2.4);
-        for (let i=0; i<=bays; i++) rail('#3f8a62',.035,1.84,a+(b-a)*i/bays,.92,-8.4);
-        for (const y of [.12,1.8]) rail('#3f8a62',.024,b-a,(a+b)/2,y,-8.4,true);
-        const g=new THREE.PlaneGeometry(b-a,1.68).translate((a+b)/2,.96,-8.4), uv=g.attributes.uv;
-        for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)*(b-a)/.12,uv.getY(i)*14);
-        net.push(transform(g));
-        obstacle((a+b)/2,-8.4,b-a,.1);
+        const bays=Math.ceil((b-a)/2.4), wide=b-a;
+        for (let i=0; i<=bays; i++) {
+          const x=a+wide*i/bays;
+          rail(.035,1.84,x,.92,-8.4);
+          for (const y of [.12,1.8]) rail(.047,.09,x,y,-8.4);
+          block('#7a5a40',.075,.035,.075,x,1.85,-8.4);
+        }
+        for (const y of [.12,1.8]) rail(.024,wide,(a+b)/2,y,-8.4,true);
+        // A low dark edge where the fence meets the ground.
+        block('#55534c',wide,.11,.16,(a+b)/2,.1,-8.4);
+        const g=new THREE.PlaneGeometry(wide,1.68,bays*5,4), p=g.attributes.position, uv=g.attributes.uv;
+        for (let i=0; i<p.count; i++) {
+          const along=(p.getX(i)/wide+.5)*bays, high=p.getY(i)/1.68+.5, bay=Math.min(bays-1,Math.floor(along));
+          const belly=Math.sin(Math.PI*(along-bay));
+          uv.setXY(i,uv.getX(i)*wide/.12,uv.getY(i)*14);
+          p.setZ(i,.05*belly*Math.sin(Math.PI*high)*Math.sin(bay*2.3+a));
+          p.setY(i,p.getY(i)-.045*belly*high*high);
+        }
+        g.computeVertexNormals();
+        net.push(transform(g.translate((a+b)/2,.96,0).translate(0,0,-8.4)));
+        obstacle((a+b)/2,-8.4,wide,.1);
       }
 
       // A low-pitched sheet roof with its light steel truss underneath.
@@ -635,32 +688,48 @@ export function buildFoodCourts(scene, tex) {
         block('#55595a',1.3,.05,.11,x,2.98,z);
       }
 
+      // Long thin tables and benches on many round legs.
       for (const x of [-6,6.8,13.6]) for (const z of [-2.6,1.2]) {
-        box('dark',3.2,.08,.75,x,.79,z);
-        for (const dx of [-1.2,1.2]) box('steel',.07,.75,.07,x+dx,.4,z);
+        box('dark',3.2,.045,.62,x,.8,z);
+        box('steel',2.9,.035,.035,x,.72,z);
+        for (const dx of [-1.38,-.46,.46,1.38]) cyl('steel',.033,.75,x+dx,.41,z);
         obstacle(x,z,3.2,.75,{maxY:.84,surface:true});
         for (const dz of [-.8,.8]) {
-          box('dark',3.2,.07,.3,x,.48,z+dz);
-          for (const dx of [-1.2,1.2]) { box('steel',.06,.45,.06,x+dx,.25,z+dz); box('steel',.05,.05,.8,x+dx,.3,z+dz/2); }
+          box('dark',3.2,.045,.22,x,.49,z+dz);
+          for (const dx of [-1.38,-.46,.46,1.38]) cyl('steel',.027,.42,x+dx,.26,z+dz);
+          for (const dx of [-1.38,1.38]) box('steel',.04,.04,.8,x+dx,.3,z+dz/2);
           obstacle(x,z+dz,3.2,.3,{maxY:.52,surface:true,seat:{...faceDir(0,Math.sign(dz)),canTurn:true,table:true}});
         }
       }
 
       // Two shut kiosks west of the shed: a blue one with its name board and a brown one.
-      for (const [x,w,body,shutter] of [[-13,4.2,'#1f6fbd','#2a80c8'],[-17.1,3.5,'#6b4434','#80503a']]) {
-        block(body,w,2.55,2.5,x,1.35,-4.6);
-        block('#2b3033',w+.3,.1,3,x,2.72,-4.75);
-        block(shutter,w-.5,1.4,.05,x,1.7,-5.87);
+      for (const [x,w,body,shutter] of [[-13,4.2,'#4a78a8','#5785b0'],[-17.1,3.5,'#6e5043','#7d5b4c']]) {
+        dented(body,w,2.55,2.5,x,1.35,-4.6);
+        block('#3a3f41',w+.3,.1,3,x,2.72,-4.75,STALL_SHEET);
+        dented(shutter,w-.5,1.4,.05,x,1.7,-5.87);
         for (let y=1.08; y<2.36; y+=.14) block(body,w-.5,.02,.03,x,y,-5.9);
-        block('#c9c7bd',w-.2,.07,.3,x,.99,-5.98);
+        block('#b5b0a2',w-.2,.07,.3,x,.99,-5.98,STALL_SHEET);
         for (const dx of [-.5,.5]) block(body,.09,1.45,.1,x+dx*(w-.3),1.7,-5.9);
+        block('#5a5248',w+.04,.14,2.54,x,.14,-4.6);
         obstacle(x,-4.6,w,2.5);
         for (const dx of [-.8,.8]) block('#4a4f52',.07,.55,.07,x+dx,3.0,-5.9);
       }
-      // White cabinet by the fence.
-      block('#d8d9d3',.95,1.75,.5,3.4,.96,-7.55);
-      block('#777b7a',.04,1.55,.02,3.4,.96,-7.81);
+      // A dirty white mesh-fronted cabinet by the fence, with its hoses.
+      block('#f4f2ea',.95,1.68,.5,3.4,.99,-7.55,STALL_CABINET);
+      block('#a9a69c',1.03,.07,.58,3.4,1.86,-7.55,STALL_SHEET);
+      block('#4d4a43',.99,.11,.54,3.4,.13,-7.55);
+      for (const [x,top,lean] of [[3.12,1.45,.09],[3.22,1.15,-.05]]) {
+        paint(new THREE.CylinderGeometry(.012,.012,top,5).rotateZ(lean).translate(x,top/2+.1,-7.83),'#2e3030');
+      }
+      block('#3a3d3c',.16,.09,.06,3.17,1.5,-7.83);
       obstacle(3.4,-7.55,.95,.5);
+      // A water drum and a tub just inside the fence.
+      paint(new THREE.CylinderGeometry(.29,.29,.82,14).translate(5.6,.49,-7.85),'#56685f',STALL_SHEET);
+      for (const y of [.33,.66,.9]) paint(new THREE.CylinderGeometry(.305,.305,.04,14,1,true).translate(5.6,y,-7.85),'#48584f');
+      paint(new THREE.CylinderGeometry(.35,.28,.52,14).translate(4.63,.34,-7.9),'#7d433c',STALL_SHEET);
+      paint(new THREE.TorusGeometry(.35,.025,5,16).rotateX(Math.PI/2).translate(4.63,.6,-7.9),'#8e5249');
+      obstacle(5.6,-7.85,.58,.58,{maxY:.9});
+      obstacle(4.63,-7.9,.68,.68,{maxY:.6,surface:true});
       // Tied green sacks at the west end.
       for (const [x,z,s] of [[-18.3,-7.4,1],[-17.55,-7.6,.85],[-17.9,-6.8,.9]]) {
         paint(new THREE.SphereGeometry(.38,10,7).scale(s,.85*s,s).translate(x,.36*s,z),'#2f8c68');
@@ -672,6 +741,7 @@ export function buildFoodCourts(scene, tex) {
       const plate=(w,h,x,y,z,u0,v0,u1,v1)=>{
         const g=new THREE.PlaneGeometry(w,h), uv=g.attributes.uv;
         for (let i=0; i<uv.count; i++) uv.setXY(i,u0+uv.getX(i)*(u1-u0),v0+uv.getY(i)*(v1-v0));
+        for (let i=0; i<uv.count; i++) uv.setY(i,.5+.5*uv.getY(i));
         signs.push(transform(g.rotateY(Math.PI).translate(x,y,z)));
       };
       plate(2.5,1.0,-13,3.45,-5.94,0,.5,.625,1);
@@ -679,8 +749,8 @@ export function buildFoodCourts(scene, tex) {
       for (const x of [-6,12.4]) plate(.62,.5,x,1.4,-8.46,0,0,.3,.5);
       let lettering=null;
       if (typeof document !== 'undefined') {
-        const canvas=document.createElement('canvas'); canvas.width=1024; canvas.height=512;
-        const c=canvas.getContext('2d'); c.textAlign='center'; c.textBaseline='middle';
+        const canvas=document.createElement('canvas'); canvas.width=1024; canvas.height=1024;
+        const c=canvas.getContext('2d'); stallWear(c); c.textAlign='center'; c.textBaseline='middle';
         c.fillStyle='#24308c'; c.fillRect(0,0,640,256);
         c.strokeStyle='#8f9ad8'; c.lineWidth=8; c.strokeRect(12,12,616,232);
         c.fillStyle='#f4f4f8'; c.font='bold 68px sans-serif'; c.fillText('வீரா கேட்டரிங்',320,88,580);
@@ -704,9 +774,9 @@ export function buildFoodCourts(scene, tex) {
       const weave=new THREE.DataTexture(texels,size,size);
       Object.assign(weave,{wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,magFilter:THREE.LinearFilter,minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true,anisotropy:8,needsUpdate:true});
       for (const [name,geos,material,cast] of [
-        ['painted',painted,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.7}),true],
+        ['painted',painted,new THREE.MeshStandardMaterial({map:lettering,vertexColors:true,roughness:.72}),true],
         ['tubes',glow,new THREE.MeshBasicMaterial({color:0xf2f5ff}),false],
-        ['mesh',net,new THREE.MeshStandardMaterial({map:weave,color:0x4f9a72,alphaTest:.12,side:THREE.DoubleSide,roughness:.6}),false],
+        ['mesh',net,new THREE.MeshStandardMaterial({map:weave,color:0x5d8c72,alphaTest:.12,side:THREE.DoubleSide,roughness:.6}),false],
         ['signs',signs,new THREE.MeshStandardMaterial(lettering?{map:lettering,emissiveMap:lettering,emissive:0x3a3a3a,roughness:.6}:{color:0x24308c}),false],
       ]) {
         const joined=new THREE.Mesh(mergeGeometries(geos),material);
