@@ -46,7 +46,7 @@ function ribbon({ line, half, y = .036 }) {
 
 // Kerb openings: the college porch, the way into the chair court, and the doors of Nalli
 // Arangam and the canteen.
-const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 75.5, 3], [...doorAt(19.5), 1.6], [...doorAt(46.7), 1.7]];
+const OPENINGS = [[PORCH_LANE.line[2][0] - 2.8, PORCH.z, 7], [-208.2, 74.5, 4.2], [...doorAt(19.5), 1.6], [...doorAt(46.7), 1.7]];
 
 function kerbStones(scene, kerbs) {
   const stones = [];
