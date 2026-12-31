@@ -794,6 +794,7 @@ async function boot() {
     fitShadow(s.pos.x, s.pos.z, 95);
     walk.enable();
     setMode('walk');
+    sounds.jump();
   }
 
   // The flight ends at eye level. From there the camera draws back behind the walker.
