@@ -59,13 +59,28 @@ function alone(renderer, pixel, o, compile) {
   }
 }
 
+// Runs `work` on a present graphics card. A phone short of memory can lose it for a
+// moment, even halfway, and the work then starts again once it is back.
+async function onCard(renderer, work) {
+  const gl = renderer.getContext();
+  for (;;) {
+    if (gl.isContextLost()) await new Promise((back) => renderer.domElement.addEventListener('webglcontextrestored', back, { once: true }));
+    try {
+      return work();
+    } catch (error) {
+      if (!gl.isContextLost()) throw error;
+    }
+  }
+}
+
 // Compiles what `meshes` need while the page stays free. The driver works on many
 // shaders side by side, as long as nothing asks for one before it is done.
 export async function compileAhead(renderer, scene, camera, detail, meshes) {
   const pixel = onePixel(renderer, detail), waits = [];
   for (const o of kinds(meshes)) {
     await breathe();
-    waits.push(alone(renderer, pixel, o, () => renderer.compileAsync(o, camera, scene)));
+    // Wrapped in a list, because a promise on its own would be waited for here.
+    waits.push(...await onCard(renderer, () => [alone(renderer, pixel, o, () => renderer.compileAsync(o, camera, scene))]));
   }
   await Promise.all(waits);
   pixel.dispose();
