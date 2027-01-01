@@ -38,7 +38,7 @@ function fakeBrowser(error, stuck = []) {
       if (path.endsWith('/url')) tier = new URL(body.url).searchParams.get('q');
       if (!body?.script?.includes('__campus')) return true;
       at += 1000;
-      return { error, ready: !stuck.includes(tier), drawn: true, quality: tier, frames: at * 0.03, at };
+      return { pageError: error, ready: !stuck.includes(tier), drawn: true, quality: tier, frames: at * 0.03, at };
     },
   };
 }
@@ -143,4 +143,28 @@ test('the page counts drawn frames, includes a long pause and releases the key o
     /drive 1: Route stalled.*walk 1: 8 fps, p95 350 ms, 150 calls, 8000 triangles/);
   assert.deepEqual(inputs, ['keydown', 'keyup', 'keydown', 'keyup']);
   assert.deepEqual(browser.calls.at(-1), ['DELETE', '/session/one']);
+});
+
+test('keep shader details and loading progress separate from WebDriver errors', async () => {
+  const browser = fakeBrowser();
+  const events = {};
+  const scene = { addEventListener(type, listener) { events[type] = listener; } };
+  const tour = { errors: [], frames: 18, mode: 'walk', quality: 'mid', ready: true };
+  const page = {
+    window: { __campus: tour }, performance: { now: () => 1000 },
+    document: { body: { dataset: { whole: '1' } }, querySelector: () => null, getElementById: () => scene },
+  };
+  const request = async (method, path, body) => {
+    if (!body?.script?.includes('__campus')) return browser.request(method, path, body);
+    const read = () => runInNewContext('(() => {' + body.script + '})()', page);
+    read();
+    events.webglcontextlost?.();
+    events.webglcontextrestored?.();
+    tour.errors.push('THREE.WebGLProgram: Shader Error 0\n\nMaterial Type: MeshStandardMaterial\nProgram Info Log: link failed');
+    const result = read();
+    if (result.error) throw new Error('WebDriver error field used for a page failure');
+    return result;
+  };
+  await assert.rejects(testTour(request, DEVICES[0], noWait),
+    /Shader Error 0 Material Type: MeshStandardMaterial Program Info Log: link failed.*whole.*18 frames.*lost 1.*restored 1/);
 });

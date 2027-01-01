@@ -72,7 +72,7 @@ export async function testTour(request, { name, browserName, tiers, watch, slow,
               const result = await request('POST', path + '/execute/async', {
                 script: `(${measureRoute})(arguments[0], arguments[1])`, args: [route],
               });
-              if (!result || result.error) throw new Error(result?.error || 'No route result.');
+              if (!result || result.pageError) throw new Error(result?.pageError || 'No route result.');
               speeds[speeds.length - 1] += ` | ${label}: ${result.fps} fps, p95 ${result.p95} ms, ${result.calls} calls, ${result.triangles} triangles`;
             } catch (error) {
               throw new Error(`${tier} ${label}: ${error.message} Before that: ${speeds.join(' | ')}.`);
@@ -104,10 +104,20 @@ async function readyView({ open, run, wait }, tier, route) {
   await open(query);
   const script = `
     const tour = window.__campus;
-    if (!tour) return { error: 'the tour script did not start' };
-    if (document.querySelector('script[src^=surface-photos]')) return { error: 'the page built its own campus instead of opening the ready-made one' };
+    // WebDriver reserves value.error for protocol failures.
+    if (!tour) return { pageError: 'the tour script did not start' };
+    if (document.querySelector('script[src^=surface-photos]')) return { pageError: 'the page built its own campus instead of opening the ready-made one' };
+    const scene = document.getElementById('scene');
+    if (scene && !scene.contextEvents) {
+      const counts = scene.contextEvents = { lost: 0, restored: 0 };
+      scene.addEventListener('webglcontextlost', () => counts.lost++);
+      scene.addEventListener('webglcontextrestored', () => counts.restored++);
+    }
+    const { whole, sharp } = document.body.dataset;
     return {
-      error: tour.errors[0], ready: tour.ready && document.body.dataset.sharp === '1', quality: tour.quality, frames: tour.frames, at: performance.now(),
+      pageError: tour.errors[0]?.replace(/\\s+/g, ' ').slice(0, 400),
+      stage: sharp === '1' ? 'sharp' : whole === '1' ? 'whole' : tour.ready ? 'first view' : 'starting',
+      context: scene?.contextEvents, ready: tour.ready && sharp === '1', quality: tour.quality, frames: tour.frames, at: performance.now(),
       drawn: tour.mode === '${route ? 'walk' : 'aerial'}' && tour.view === 'block' && tour.calls > 0 && tour.triangles > 0,
     };
   `;
@@ -118,16 +128,19 @@ async function readyView({ open, run, wait }, tier, route) {
       if (answer) return answer;
       await wait(1500);
     }
-    return { error: 'the browser gave no answer' };
+    return { pageError: 'the browser gave no answer' };
   };
   const deadline = Date.now() + 90_000;
   let first = await read();
-  while (!first.error && !first.ready && Date.now() < deadline) {
+  while (!first.pageError && !first.ready && Date.now() < deadline) {
     await wait(1500);
     first = await read();
   }
-  if (first.error || !first.ready || !first.drawn || first.quality !== tier) {
-    throw new Error(`The campus did not render: ${first.error ?? (first.ready ? 'wrong view or quality' : LATE)}.`);
+  if (first.pageError || !first.ready || !first.drawn || first.quality !== tier) {
+    const reason = first.pageError ?? (first.ready ? 'wrong view or quality' : LATE);
+    const progress = first.stage ? ` ${first.stage}, ${first.frames ?? 0} frames.` : '';
+    const events = first.context ? ` WebGL lost ${first.context.lost}, restored ${first.context.restored}.` : '';
+    throw new Error(`The campus did not render: ${reason}.${progress}${events}`);
   }
   return { first, read };
 }
@@ -136,7 +149,7 @@ async function renderTier(browser, tier) {
   const { first, read } = await readyView(browser, tier);
   await browser.wait(3000);
   const last = await read();
-  if (last.error) throw new Error(`The campus broke: ${last.error}.`);
+  if (last.pageError) throw new Error(`The campus broke: ${last.pageError}.`);
   return `${tier} ${Math.round((last.frames - first.frames) * 1000 / (last.at - first.at))} fps`;
 }
 
@@ -148,11 +161,11 @@ function measureRoute(route, done) {
   document.getElementById('cam-1st').click();
   if (drive) ride.click();
   const inCar = () => ride.dataset.kind === 'car' && ride.getAttribute('aria-pressed') === 'true';
-  if (drive && !inCar()) return done({ error: 'Could not enter the parked car.' });
+  if (drive && !inCar()) return done({ pageError: 'Could not enter the parked car.' });
 
   const intervals = [];
   let start, origin, previous, frame = tour.frames, calls = 0, triangles = 0;
-  const timeout = setTimeout(() => finish({ error: 'Route stalled.' }), 15000);
+  const timeout = setTimeout(() => finish({ pageError: 'Route stalled.' }), 15000);
   let pending = requestAnimationFrame(sample);
   function finish(result) {
     cancelAnimationFrame(pending);
@@ -162,7 +175,7 @@ function measureRoute(route, done) {
   }
   function sample(now) {
     if (tour.errors.length || tour.mode !== 'walk' || (drive && !inCar())) {
-      return finish({ error: tour.errors[0] || 'Left the route.' });
+      return finish({ pageError: tour.errors[0]?.replace(/\s+/g, ' ').slice(0, 400) || 'Left the route.' });
     }
     pending = requestAnimationFrame(sample);
     if (tour.frames === frame) return;
