@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
-import { DEVICES, checkExpiry, checkPlan, testTour } from './browserstack.mjs';
+import { DEVICES, checkExpiry, checkPlan, compareMirrors, testTour } from './browserstack.mjs';
 
 test('require a valid student end date within one year and time to finish', () => {
   const now = Date.parse('2026-01-01T23:59:00Z');
@@ -97,12 +97,14 @@ test('phone benchmarks repeat both routes at each quality and keep the aerial re
   const routes = [];
   const request = async (method, path, body) => {
     if (!path.endsWith('/execute/async')) return browser.request(method, path, body);
+    if (body.script.includes('compareMirrors')) return { live: 15, frozen: 22, calls: 80, minRatio: 0.7, maxRatio: 0.7 };
     routes.push(body.args[0]);
     return { fps: 20, p95: 80, calls: 210, triangles: 350000 };
   };
   const results = await testTour(request, DEVICES[1], noWait, true);
   assert.deepEqual(routes, ['walk', 'drive', 'walk', 'drive', 'walk', 'drive', 'walk', 'drive']);
   assert.match(results[0], /^low 30 fps/);
+  assert.match(results[0], /parked 1: live 15 fps, frozen 22 fps/);
   assert.match(results[1], /mid 30 fps.*drive 2: 20 fps, p95 80 ms, 210 calls, 350000 triangles/);
 });
 
@@ -111,6 +113,7 @@ test('the page counts drawn frames, includes a long pause and releases the key o
   const inputs = [];
   const request = async (method, path, body) => {
     if (!path.endsWith('/execute/async')) return browser.request(method, path, body);
+    if (body.script.includes('compareMirrors')) return { live: 15, frozen: 22, calls: 80, minRatio: 0.7, maxRatio: 0.7 };
     const route = body.args[0];
     const tour = { mode: 'walk', frames: 0, position: [0, 0], errors: [], calls: 150, triangles: 8000 };
     let tick, timeout, result;
@@ -167,4 +170,41 @@ test('keep shader details and loading progress separate from WebDriver errors', 
   };
   await assert.rejects(testTour(request, DEVICES[0], noWait),
     /Shader Error 0 Material Type: MeshStandardMaterial Program Info Log: link failed.*whole.*18 frames.*lost 1.*restored 1/);
+});
+
+test('parked mirror comparison keeps the main view live and restores WebGL', () => {
+  for (const pass of [1, 2]) {
+    let step, result, rear = 0, front = 0;
+    const draw = () => { rear++; };
+    const gl = {
+      viewport() {}, clear() {}, drawArrays() { front++; }, drawElements: draw,
+      drawArraysInstanced() {}, drawElementsInstanced() {},
+    };
+    const tour = { frames: 0, errors: [], mode: 'walk', pixelRatio: 0.7 };
+    const ride = { click() {}, dataset: { kind: 'car' }, getAttribute: () => 'true' };
+    const page = {
+      window: { __campus: tour },
+      document: { getElementById: (id) => id === 'scene' ? { getContext: () => gl } : ride },
+      requestAnimationFrame: (fn) => { step = fn; }, cancelAnimationFrame() {},
+      setTimeout() {}, clearTimeout() {},
+      pass, done: (r) => { result = r; },
+    };
+    runInNewContext('(' + compareMirrors + ')(pass, done)', page);
+    for (let ms = 0; ms < 12000 && !result; ms += 50) {
+      gl.viewport(0, 0, 256, 112);
+      gl.drawElements();
+      gl.viewport(0, 0, 800, 400);
+      gl.drawArrays();
+      tour.frames++;
+      step(ms);
+    }
+    assert.equal(result.live, 20);
+    assert.equal(result.frozen, 20);
+    assert.equal(result.calls, 1);
+    assert.equal(result.minRatio, 0.7);
+    assert.equal(result.maxRatio, 0.7);
+    assert.equal(rear, front - 60);
+    assert.equal(front, tour.frames);
+    assert.equal(gl.drawElements, draw);
+  }
 });

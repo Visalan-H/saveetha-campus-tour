@@ -69,6 +69,13 @@ export async function testTour(request, { name, browserName, tiers, watch, slow,
             const label = `${route} ${pass}`;
             try {
               await readyView({ open, run, wait }, tier, route);
+              if (route === 'drive') {
+                const mirror = await request('POST', path + '/execute/async', {
+                  script: `(${compareMirrors})(arguments[0], arguments[1])`, args: [pass],
+                });
+                if (!mirror || mirror.pageError) throw new Error(mirror?.pageError || 'No mirror result.');
+                speeds[speeds.length - 1] += ` | parked ${pass}: live ${mirror.live} fps, frozen ${mirror.frozen} fps, mirror calls/frame ${mirror.calls}, pixel ratio ${mirror.minRatio}-${mirror.maxRatio}`;
+              }
               const result = await request('POST', path + '/execute/async', {
                 script: `(${measureRoute})(arguments[0], arguments[1])`, args: [route],
               });
@@ -153,13 +160,75 @@ async function renderTier(browser, tier) {
   return `${tier} ${Math.round((last.frames - first.frames) * 1000 / (last.at - first.at))} fps`;
 }
 
+// Compare the same parked cockpit in both orders. Suppress only the mirror's
+// GPU submissions. Three.js still traverses the scene and prepares each draw.
+export function compareMirrors(pass, done) {
+  const tour = window.__campus, ride = document.getElementById('ride');
+  const gl = document.getElementById('scene').getContext('webgl2');
+  document.getElementById('cam-1st').click();
+  ride.click();
+  if (!gl || ride.dataset.kind !== 'car' || ride.getAttribute('aria-pressed') !== 'true') {
+    return done({ pageError: 'Could not start the parked car comparison.' });
+  }
+  const original = { viewport: gl.viewport };
+  let rear = false, freeze = false, draws = 0;
+  gl.viewport = function (x, y, width, height) {
+    // The shared rear-view texture is the only 256 by 112 target.
+    rear = width === 256 && height === 112;
+    original.viewport.call(gl, x, y, width, height);
+  };
+  for (const name of ['clear', 'drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+    original[name] = gl[name];
+    gl[name] = function () {
+      if (rear) {
+        if (name !== 'clear') draws++;
+        if (freeze) return;
+      }
+      original[name].apply(gl, arguments);
+    };
+  }
+
+  const order = pass === 1 ? ['live', 'frozen'] : ['frozen', 'live'];
+  const result = { minRatio: Infinity, maxRatio: 0 };
+  let start, frame, phase = -1;
+  const timeout = setTimeout(() => finish({ pageError: 'Parked comparison stalled.' }), 15000);
+  let pending = requestAnimationFrame(sample);
+  function finish(value) {
+    clearTimeout(timeout);
+    cancelAnimationFrame(pending);
+    Object.assign(gl, original);
+    done(value);
+  }
+  function sample(now) {
+    if (tour.errors.length || tour.mode !== 'walk') {
+      return finish({ pageError: tour.errors[0]?.replace(/\s+/g, ' ').slice(0, 400) || 'Left the car.' });
+    }
+    pending = requestAnimationFrame(sample);
+    start ??= now;
+    if (phase >= 0) {
+      result.minRatio = Math.min(result.minRatio, tour.pixelRatio);
+      result.maxRatio = Math.max(result.maxRatio, tour.pixelRatio);
+    }
+    if (now - start < (phase < 0 ? 2000 : 3000)) return;
+    if (phase >= 0) {
+      if (!draws || tour.frames === frame) return finish({ pageError: 'Missing mirror frames.' });
+      result[order[phase]] = Math.round((tour.frames - frame) * 1000 / (now - start));
+      if (!freeze) result.calls = Math.round(draws / (tour.frames - frame));
+    }
+    if (++phase === order.length) return finish(result);
+    freeze = order[phase] === 'frozen';
+    start = now;
+    frame = tour.frames;
+    draws = 0;
+  }
+}
+
 // WebDriver runs this function in the page. Keep the clock and input on the phone.
 function measureRoute(route, done) {
   const tour = window.__campus, ride = document.getElementById('ride');
   const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyW' }));
   const drive = route === 'drive';
   document.getElementById('cam-1st').click();
-  if (drive) ride.click();
   const inCar = () => ride.dataset.kind === 'car' && ride.getAttribute('aria-pressed') === 'true';
   if (drive && !inCar()) return done({ pageError: 'Could not enter the parked car.' });
 
