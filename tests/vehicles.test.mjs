@@ -8,11 +8,12 @@ import { moveAndDetect, moveLongAndDetect } from '../src/collision.js';
 import { rng } from '../src/rng.js';
 import { BOUND, bikeSlots, LOT, lotPoint, PARKING, busBays, divider, secBikes, secCars, treeBeds } from '../src/site.js';
 import { carSurfaceAt, createDriftEffects } from '../src/car-drift.js';
-import { createGarage, parkVehicle, vehicleBox, VEHICLES } from '../src/vehicles.js';
+import { createGarage, parkVehicle, vehicleBox, vehicleNear, VEHICLES } from '../src/vehicles.js';
 import { carPieces } from '../src/cars.js';
 import { bikePieces } from '../src/bikes.js';
 import { NIGHT } from '../src/materials.js';
 import { createCampusMap } from '../src/map.js';
+import { DRIVER_START } from './browserstack.mjs';
 
 const EXIT_DISTANCE = 15;
 const MAX_REVERSALS = 2;
@@ -140,6 +141,17 @@ test('a narrow post cannot pass through the side between the bus centre and bump
   const pos = { x: 0, z: 0 };
   assert.ok(moveLongAndDetect(pos, 0.3, 0, { ux: 0, uz: -1, reach, radius }, world).hit);
   assert.ok(pos.x < 0.1);
+});
+
+test('the phone benchmark reaches the fourth car and has a clear straight exit', () => {
+  const [x, z] = DRIVER_START;
+  const start = cars[3];
+  const list = parked.map(({ spot, box }) => ({ ...spot, box }));
+  assert.equal(vehicleNear({ x, z }, list)?.label, start.label);
+  const { reach, radius } = VEHICLES[start.kind];
+  const ux = -Math.sin(start.heading), uz = -Math.cos(start.heading);
+  const world = openWorld(parkingObstacles(start, reach, radius));
+  assert.equal(moveLongAndDetect({ ...start }, 9 * ux, 9 * uz, { ux, uz, reach, radius }, world).hit, false);
 });
 
 test('every car can drive at least 15 m from its bay with at most two reversals', () => {

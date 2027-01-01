@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { DEVICES, checkExpiry, checkPlan, testTour } from './browserstack.mjs';
 
@@ -89,4 +90,57 @@ test('devices load only the qualities the tour picks for them', async () => {
     assert.ok(!('tiers' in opened[0]['bstack:options']) && !('watch' in opened[0]['bstack:options']) && !('slow' in opened[0]['bstack:options']));
   }
   assert.deepEqual(DEVICES.filter((d) => !d.realMobile).map((d) => d.name), ['Mac Safari', 'Windows Chrome']);
+});
+
+test('phone benchmarks repeat both routes at each quality and keep the aerial result', async () => {
+  const browser = fakeBrowser();
+  const routes = [];
+  const request = async (method, path, body) => {
+    if (!path.endsWith('/execute/async')) return browser.request(method, path, body);
+    routes.push(body.args[0]);
+    return { fps: 20, p95: 80, calls: 210, triangles: 350000 };
+  };
+  const results = await testTour(request, DEVICES[1], noWait, true);
+  assert.deepEqual(routes, ['walk', 'drive', 'walk', 'drive', 'walk', 'drive', 'walk', 'drive']);
+  assert.match(results[0], /^low 30 fps/);
+  assert.match(results[1], /mid 30 fps.*drive 2: 20 fps, p95 80 ms, 210 calls, 350000 triangles/);
+});
+
+test('the page counts drawn frames, includes a long pause and releases the key on a stall', async () => {
+  const browser = fakeBrowser();
+  const inputs = [];
+  const request = async (method, path, body) => {
+    if (!path.endsWith('/execute/async')) return browser.request(method, path, body);
+    const route = body.args[0];
+    const tour = { mode: 'walk', frames: 0, position: [0, 0], errors: [], calls: 150, triangles: 8000 };
+    let tick, timeout, result;
+    const button = { click() {}, dataset: { kind: 'car' }, getAttribute: () => 'true' };
+    const page = {
+      window: { __campus: tour, dispatchEvent: (event) => inputs.push(event.type) },
+      document: { getElementById: () => button },
+      KeyboardEvent: class { constructor(type) { this.type = type; } },
+      setTimeout: (callback) => { timeout = callback; }, clearTimeout() {},
+      requestAnimationFrame: (callback) => { tick = callback; }, cancelAnimationFrame() {},
+      arguments: [route, (value) => { result = value; }],
+    };
+    runInNewContext(body.script, page);
+    tour.frames++;
+    tick(0);
+    tour.frames++;
+    tick(1500);
+    tick(1550);
+    if (route === 'drive') timeout();
+    else {
+      for (let i = 1; i <= 10; i++) {
+        tour.frames++;
+        tour.position = [i * 0.6, 0];
+        tick(1500 + i * 100 + (i === 10 ? 250 : 0));
+      }
+    }
+    return result;
+  };
+  await assert.rejects(testTour(request, DEVICES[0], noWait, true),
+    /drive 1: Route stalled.*walk 1: 8 fps, p95 350 ms, 150 calls, 8000 triangles/);
+  assert.deepEqual(inputs, ['keydown', 'keyup', 'keydown', 'keyup']);
+  assert.deepEqual(browser.calls.at(-1), ['DELETE', '/session/one']);
 });

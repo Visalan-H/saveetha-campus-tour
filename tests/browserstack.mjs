@@ -1,5 +1,8 @@
 const env = process.env;
 
+// Fixed viewpoint beside the fourth SEC car. The device runner has no Three.js install.
+export const DRIVER_START = [583.55, -188.91, 585.19, 1.65, -188.70];
+
 // The qualities the tour can pick by itself. Safari hides its memory size, so an iPhone always gets low.
 const IPHONE = ['low'];
 const ANDROID = ['low', 'mid'];
@@ -35,7 +38,7 @@ export function checkExpiry(date, now = Date.now()) {
 const LATE = 'not ready in 90 seconds';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function testTour(request, { name, browserName, tiers, watch, slow, ...device }, wait = pause) {
+export async function testTour(request, { name, browserName, tiers, watch, slow, ...device }, wait = pause, routes = false) {
   const { sessionId } = await request('POST', '/session', {
     capabilities: { alwaysMatch: {
       browserName,
@@ -60,6 +63,23 @@ export async function testTour(request, { name, browserName, tiers, watch, slow,
         }
         throw new Error(`${tier}, ${error.message} Before that: ${speeds.join(' | ') || 'nothing'}.`);
       }));
+      if (routes && device.realMobile) {
+        for (let pass = 1; pass <= 2; pass++) {
+          for (const route of ['walk', 'drive']) {
+            const label = `${route} ${pass}`;
+            try {
+              await readyView({ open, run, wait }, tier, route);
+              const result = await request('POST', path + '/execute/async', {
+                script: `(${measureRoute})(arguments[0], arguments[1])`, args: [route],
+              });
+              if (!result || result.error) throw new Error(result?.error || 'No route result.');
+              speeds[speeds.length - 1] += ` | ${label}: ${result.fps} fps, p95 ${result.p95} ms, ${result.calls} calls, ${result.triangles} triangles`;
+            } catch (error) {
+              throw new Error(`${tier} ${label}: ${error.message} Before that: ${speeds.join(' | ')}.`);
+            }
+          }
+        }
+      }
     }
     await open('walk=1');
     if (!await run("return !!document.querySelector('details input[type=checkbox]');")) {
@@ -77,15 +97,18 @@ export async function testTour(request, { name, browserName, tiers, watch, slow,
 
 // Waits for the full campus. While a saved campus still arrives, the tour skips frames.
 // Only a page that builds its own campus adds the photo script.
-async function renderTier({ open, run, wait }, tier) {
-  await open('intro=0&focus=block&q=' + tier);
+async function readyView({ open, run, wait }, tier, route) {
+  let query = 'intro=0&focus=block&q=' + tier;
+  if (route) query += '&mode=walk';
+  if (route === 'drive') query += '&at=' + DRIVER_START.join(',');
+  await open(query);
   const script = `
     const tour = window.__campus;
     if (!tour) return { error: 'the tour script did not start' };
     if (document.querySelector('script[src^=surface-photos]')) return { error: 'the page built its own campus instead of opening the ready-made one' };
     return {
       error: tour.errors[0], ready: tour.ready && document.body.dataset.sharp === '1', quality: tour.quality, frames: tour.frames, at: performance.now(),
-      drawn: tour.mode === 'aerial' && tour.view === 'block' && tour.calls > 0 && tour.triangles > 0,
+      drawn: tour.mode === '${route ? 'walk' : 'aerial'}' && tour.view === 'block' && tour.calls > 0 && tour.triangles > 0,
     };
   `;
   // A busy phone sometimes answers with nothing.
@@ -106,10 +129,66 @@ async function renderTier({ open, run, wait }, tier) {
   if (first.error || !first.ready || !first.drawn || first.quality !== tier) {
     throw new Error(`The campus did not render: ${first.error ?? (first.ready ? 'wrong view or quality' : LATE)}.`);
   }
-  await wait(3000);
+  return { first, read };
+}
+
+async function renderTier(browser, tier) {
+  const { first, read } = await readyView(browser, tier);
+  await browser.wait(3000);
   const last = await read();
   if (last.error) throw new Error(`The campus broke: ${last.error}.`);
   return `${tier} ${Math.round((last.frames - first.frames) * 1000 / (last.at - first.at))} fps`;
+}
+
+// WebDriver runs this function in the page. Keep the clock and input on the phone.
+function measureRoute(route, done) {
+  const tour = window.__campus, ride = document.getElementById('ride');
+  const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyW' }));
+  const drive = route === 'drive';
+  document.getElementById('cam-1st').click();
+  if (drive) ride.click();
+  const inCar = () => ride.dataset.kind === 'car' && ride.getAttribute('aria-pressed') === 'true';
+  if (drive && !inCar()) return done({ error: 'Could not enter the parked car.' });
+
+  const intervals = [];
+  let start, origin, previous, frame = tour.frames, calls = 0, triangles = 0;
+  const timeout = setTimeout(() => finish({ error: 'Route stalled.' }), 15000);
+  let pending = requestAnimationFrame(sample);
+  function finish(result) {
+    cancelAnimationFrame(pending);
+    clearTimeout(timeout);
+    key('keyup');
+    done(result);
+  }
+  function sample(now) {
+    if (tour.errors.length || tour.mode !== 'walk' || (drive && !inCar())) {
+      return finish({ error: tour.errors[0] || 'Left the route.' });
+    }
+    pending = requestAnimationFrame(sample);
+    if (tour.frames === frame) return;
+    frame = tour.frames;
+    // Let the camera settle before counting movement from the driver's seat.
+    if (!origin) {
+      start ??= now;
+      if (now - start < 1500) return;
+      origin = tour.position;
+      start = previous = now;
+      key('keydown');
+      return;
+    }
+    intervals.push(now - previous);
+    previous = now;
+    calls += tour.calls;
+    triangles += tour.triangles;
+    const distance = Math.hypot(tour.position[0] - origin[0], tour.position[1] - origin[1]);
+    if (distance < (drive ? 8 : 6)) return;
+    const n = intervals.length;
+    intervals.sort((a, b) => a - b);
+    finish({
+      fps: Math.round(n * 1000 / (now - start)), p95: Math.round(intervals[Math.ceil(n * 0.95) - 1]),
+      calls: Math.round(calls / n), triangles: Math.round(triangles / n),
+    });
+  }
 }
 
 async function api(url, method, body, limit = 75_000) {
@@ -151,7 +230,10 @@ if (import.meta.main) {
   for (const device of DEVICES) {
     const start = Date.now();
     try {
-      const speeds = await testTour(request, device);
+      // Extra page loads share one student slot. Keep routine pushes short.
+      const routes = (env.GITHUB_REF_NAME === 'test/route-fps' || process.argv.includes('--routes')) &&
+        ['Galaxy M32', 'Moto G71 5G'].includes(device.name);
+      const speeds = await testTour(request, device, pause, routes);
       console.log(`Passed on ${device.name}: ${speeds.join(' | ')}. Took ${Math.round((Date.now() - start) / 1000)} seconds.`);
     } catch (error) {
       failed ||= !device.watch;
